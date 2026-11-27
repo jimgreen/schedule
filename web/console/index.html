@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="sci-fi-cyan" data-color-scheme="dark">
+<html lang="zh-CN" translate="no" class="notranslate" data-theme="sci-fi-cyan" data-color-scheme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="google" content="notranslate">
   <title>南极秦岭站微电网 MILP 调度控制台</title>
-  <link rel="stylesheet" href="/static/theme.css">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/shared/ui-theme.css">
+  <link rel="stylesheet" href="/static/console/console.css">
 </head>
 <body>
 <div class="cockpit-corners" aria-hidden="true">
@@ -22,6 +23,7 @@
         <path d="M12 9v5m0 3h.01"/>
       </svg>
       <h1 data-i18n="app.title">南极秦岭站微电网调度台</h1>
+      <span id="polar-badge" class="polar-badge" title="74°56'S, 163°42'E">74°56'S</span>
       <span id="mode-badge" class="pill pill-ok" data-i18n="mode.islanded">孤岛模式</span>
       <span id="conn-badge" class="pill pill-info" data-i18n="status.connecting">连接中</span>
     </div>
@@ -33,6 +35,9 @@
         <option value="cbc">CBC</option>
       </select>
       <button id="btn-cascade" class="btn btn-primary" data-i18n="action.cascade">三层联动求解</button>
+      <button id="btn-theme-swatch" class="btn btn-sm btn-swatch" type="button" aria-expanded="false" title="14 UI Themes Palette">
+        <span class="swatch-dot-pair"><i></i><i></i></span>
+      </button>
       <select id="theme-select" class="ctl-select" aria-label="Theme" title="14 UI Themes"></select>
       <button id="btn-cmd" class="btn btn-ghost btn-sm" title="Command Palette (Ctrl+K)">⌘K</button>
       <select id="lang-select" class="ctl-select" aria-label="Language">
@@ -433,8 +438,7 @@
   </div>
 </div>
 
-<script src="/static/theme.js"></script>
-<script src="/static/ui-prefs.js"></script>
-<script src="/static/app.js"></script>
+<script src="/static/shared/ui-i18n.js"></script>
+<script src="/static/console/console.js"></script>
 </body>
 </html>

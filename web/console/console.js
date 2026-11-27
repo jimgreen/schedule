@@ -36,6 +36,7 @@
       'action.screen_weekly': '周前大屏',
       'action.screen_daily': '日前大屏',
       'action.screen_intraday': '日内大屏',
+      'action.export_csv': '导出 CSV',
       'action.refresh': '刷新',
       'action.solve_weekly': '求解周前 MILP',
       'action.solve_daily': '求解日前 MILP',
@@ -55,6 +56,7 @@
       'action.confirm': '确认执行',
       'panel.power_balance': '源-氢-储-柴-荷功率平衡',
       'panel.h2_soc_fuel': '储氢 / SOC / 柴油消耗轨迹',
+      'panel.energy_mix': '发电结构',
       'panel.metrics_summary': '多能协同与减柴统计明细',
       'panel.weekly_chart': '7日风光氢储柴功率与储氢轨迹',
       'panel.daily_chart': '24h 多能平衡与柴油消耗曲线',
@@ -123,6 +125,9 @@
       'toast.solved': '{name} 求解完成（{sec}s）',
       'toast.saved': '配置已持久化至 SQLite',
       'toast.sim_done': '日内 {n} 步闭环滚动仿真完成',
+      'toast.exported': '已导出 CSV：{name}',
+      'cmd.screen': '大屏',
+      'cmd.dispatch': '调度',
     },
     'en-US': {
       'app.title': 'Qinling Station Microgrid MILP Console',
@@ -158,6 +163,7 @@
       'action.screen_weekly': 'Weekly Screen',
       'action.screen_daily': 'Daily Screen',
       'action.screen_intraday': 'Intraday Screen',
+      'action.export_csv': 'Export CSV',
       'action.refresh': 'Refresh',
       'action.solve_weekly': 'Solve Weekly',
       'action.solve_daily': 'Solve Daily',
@@ -177,6 +183,7 @@
       'action.confirm': 'Confirm',
       'panel.power_balance': 'Wind / PV / H2 / BESS / Diesel / Load Balance',
       'panel.h2_soc_fuel': 'H2 Level / SOC / Diesel Trajectory',
+      'panel.energy_mix': 'Energy Mix',
       'panel.metrics_summary': 'Multi-Energy & Diesel Saving Metrics',
       'panel.weekly_chart': '7-Day Dispatch & Hydrogen Storage',
       'panel.daily_chart': '24h Multi-Energy & Fuel Profile',
@@ -245,6 +252,9 @@
       'toast.solved': '{name} solved ({sec}s)',
       'toast.saved': 'Saved to SQLite',
       'toast.sim_done': 'Completed {n}-step rolling simulation',
+      'toast.exported': 'Exported CSV: {name}',
+      'cmd.screen': 'Screen',
+      'cmd.dispatch': 'MILP',
     },
     'ru-RU': {
       'app.title': 'Микросеть ст. Циньлин (MILP)',
@@ -280,6 +290,7 @@
       'action.screen_weekly': 'Экран недели',
       'action.screen_daily': 'Экран суток',
       'action.screen_intraday': 'Опер. экран',
+      'action.export_csv': 'Экспорт CSV',
       'action.refresh': 'Обновить',
       'action.solve_weekly': 'Решить неделю',
       'action.solve_daily': 'Решить сутки',
@@ -299,6 +310,7 @@
       'action.confirm': 'Подтвердить',
       'panel.power_balance': 'Баланс мощности ВИЭ / H2 / АКБ / ДГУ',
       'panel.h2_soc_fuel': 'Уровень H2 / SOC / Расход дизеля',
+      'panel.energy_mix': 'Структура',
       'panel.metrics_summary': 'Показатели ВИЭ и экономии топлива',
       'panel.weekly_chart': 'График 7 сут. и запас водорода',
       'panel.daily_chart': 'Суточный баланс и расход топлива',
@@ -367,6 +379,9 @@
       'toast.solved': '{name} решён ({sec}с)',
       'toast.saved': 'Сохранено в SQLite',
       'toast.sim_done': 'Симуляция {n} шагов завершена',
+      'toast.exported': 'Экспорт CSV: {name}',
+      'cmd.screen': 'Экран',
+      'cmd.dispatch': 'MILP',
     },
   };
 
@@ -403,6 +418,7 @@
       if (el.classList.contains('tab')) el.title = t(k);
     });
     window.ScheduleTheme?.populateThemeSelect($('#theme-select'), state.lang);
+    window.ScheduleTheme?.updatePolarBadge($('#polar-badge'), state.lang);
     $('#lang-select').value = state.lang;
     renderAll();
   }
@@ -446,12 +462,26 @@
     };
   }
 
-  /* 通用 Canvas 2D 多序列折线图（含主题同步、物理单位、十字准星与半透明胶囊提示） */
+  /* 通用 Canvas 2D 多序列折线图（含主题同步、面积渐变、图例显隐切换、十字准星与发光数据节点） */
   const chartCache = new WeakMap();
+
+  function withAlpha(color, alpha) {
+    if (!color) return `rgba(56,189,248,${alpha})`;
+    if (color.startsWith('#')) {
+      const hex = color.slice(1);
+      const full = hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex.slice(0, 6);
+      const r = parseInt(full.slice(0, 2), 16) || 0;
+      const g = parseInt(full.slice(2, 4), 16) || 0;
+      const b = parseInt(full.slice(4, 6), 16) || 0;
+      return `rgba(${r},${g},${b},${alpha})`;
+    }
+    return color;
+  }
 
   function drawLineChart(canvas, config) {
     if (!canvas) return;
     chartCache.set(canvas, config);
+    if (!canvas._hiddenSeries) canvas._hiddenSeries = new Set();
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 10 || rect.height < 10) return;
     const dpr = window.devicePixelRatio || 1;
@@ -466,8 +496,8 @@
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, W, H);
 
-    const series = (config.series || []).filter((s) => s.values && s.values.length);
-    if (!series.length) {
+    const allSeries = (config.series || []).filter((s) => s.values && s.values.length);
+    if (!allSeries.length) {
       ctx.fillStyle = pal.axis;
       ctx.font = '12px Inter, sans-serif';
       ctx.textAlign = 'center';
@@ -475,10 +505,13 @@
       return;
     }
 
+    const visibleSeries = allSeries.filter((s, idx) => !canvas._hiddenSeries.has(s.key || idx));
+    const series = visibleSeries.length ? visibleSeries : allSeries;
+
     const pad = { l: 48, r: 14, t: 24, b: 24 };
     const pw = Math.max(20, W - pad.l - pad.r);
     const ph = Math.max(20, H - pad.t - pad.b);
-    const n = series[0].values.length;
+    const n = allSeries[0].values.length;
 
     let minV = config.minVal ?? Infinity;
     let maxV = config.maxVal ?? -Infinity;
@@ -519,18 +552,35 @@
       ctx.fillText(config.unit, 6, 13);
     }
 
-    // 顶部紧凑图例
+    // 顶部可交互紧凑图例（点击切换显隐）
     let lx = pad.l + 36;
+    const legendHits = [];
     ctx.font = '11px Inter, sans-serif';
-    series.forEach((s) => {
-      if (lx > W - 70) return;
+    allSeries.forEach((s, idx) => {
+      const key = s.key || idx;
+      const tw = ctx.measureText(s.label).width;
+      const itemW = tw + 22;
+      if (lx + itemW > W - 8) return;
+      const hidden = canvas._hiddenSeries.has(key);
+      ctx.globalAlpha = hidden ? 0.35 : 1;
       ctx.fillStyle = s.color;
       ctx.fillRect(lx, 7, 10, 3);
       ctx.fillStyle = pal.axis;
       ctx.textAlign = 'left';
       ctx.fillText(s.label, lx + 14, 12);
-      lx += ctx.measureText(s.label).width + 26;
+      if (hidden) {
+        ctx.strokeStyle = pal.axis;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(lx + 14, 9);
+        ctx.lineTo(lx + 14 + tw, 9);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      legendHits.push({ x1: lx - 2, x2: lx + itemW, y1: 0, y2: 20, key });
+      lx += itemW + 6;
     });
+    canvas._legendHits = legendHits;
 
     // X 轴刻度
     ctx.fillStyle = pal.axis;
@@ -543,6 +593,26 @@
       const lbl = config.labels ? config.labels[idx] : String(idx);
       ctx.fillText(lbl, x, H - 6);
     }
+
+    // 柔和垂直面积渐变填充
+    series.forEach((s) => {
+      if (!s.area) return;
+      const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + ph);
+      grad.addColorStop(0, withAlpha(s.color, pal.dark ? 0.24 : 0.17));
+      grad.addColorStop(1, withAlpha(s.color, 0.01));
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      s.values.forEach((v, idx) => {
+        const x = pad.l + (idx / Math.max(1, n - 1)) * pw;
+        const y = pad.t + ph * (1 - (v - minV) / span);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.lineTo(pad.l + pw, pad.t + ph);
+      ctx.lineTo(pad.l, pad.t + ph);
+      ctx.closePath();
+      ctx.fill();
+    });
 
     // 绘制折线
     series.forEach((s) => {
@@ -561,7 +631,7 @@
       ctx.setLineDash([]);
     });
 
-    // 悬停十字准星与半透明圆角胶囊浮标
+    // 悬停十字准星、发光节点与半透明圆角胶囊浮标
     if (typeof config.hoverIdx === 'number' && config.hoverIdx >= 0 && config.hoverIdx < n) {
       const idx = config.hoverIdx;
       const hx = pad.l + (idx / Math.max(1, n - 1)) * pw;
@@ -571,6 +641,21 @@
       ctx.moveTo(hx, pad.t);
       ctx.lineTo(hx, pad.t + ph);
       ctx.stroke();
+
+      series.forEach((s) => {
+        const hy = pad.t + ph * (1 - (s.values[idx] - minV) / span);
+        ctx.fillStyle = withAlpha(s.color, 0.28);
+        ctx.beginPath();
+        ctx.arc(hx, hy, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = s.color;
+        ctx.strokeStyle = pal.bg;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 3.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
 
       const lines = [config.labels ? config.labels[idx] : `#${idx}`];
       series.forEach((s) => lines.push(`${s.label}: ${s.values[idx].toFixed(1)}`));
@@ -602,9 +687,25 @@
         if (!cfg || !cfg.series?.length) return;
         const r = canvas.getBoundingClientRect();
         const x = ev.clientX - r.left;
+        const y = ev.clientY - r.top;
+        const hit = (canvas._legendHits || []).find((h) => x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2);
+        canvas.style.cursor = hit ? 'pointer' : 'crosshair';
+        if (y <= 22) return;
         const len = cfg.series[0].values.length;
         const frac = Math.min(1, Math.max(0, (x - 48) / Math.max(1, r.width - 62)));
         cfg.hoverIdx = Math.round(frac * (len - 1));
+        drawLineChart(canvas, cfg);
+      });
+      canvas.addEventListener('click', (ev) => {
+        const cfg = chartCache.get(canvas);
+        if (!cfg || !canvas._legendHits?.length) return;
+        const r = canvas.getBoundingClientRect();
+        const x = ev.clientX - r.left;
+        const y = ev.clientY - r.top;
+        const hit = canvas._legendHits.find((h) => x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2);
+        if (!hit) return;
+        if (canvas._hiddenSeries.has(hit.key)) canvas._hiddenSeries.delete(hit.key);
+        else canvas._hiddenSeries.add(hit.key);
         drawLineChart(canvas, cfg);
       });
       canvas.addEventListener('mouseleave', () => {
@@ -694,29 +795,58 @@
     const pal = chartPalette();
     if (plan && plan.dispatch?.length) {
       const s = extractRowsSeries(plan.dispatch);
+      const m = plan.energy_metrics || {};
+      const dt = (plan.interval_minutes || 60) / 60;
+      const windE = s.wind.reduce((a, v) => a + v * dt, 0);
+      const pvE = s.pv.reduce((a, v) => a + v * dt, 0);
+      window.ScheduleTheme?.renderMixDonut(
+        $('#svg-ov-mix'),
+        [
+          { label: t('chart.wind'), value: windE, color: pal.wind },
+          { label: t('chart.pv'), value: pvE, color: pal.pv },
+          { label: t('chart.fc'), value: m.fuel_cell_generation_kwh || 0, color: pal.fc },
+          { label: t('chart.diesel'), value: m.diesel_generation_kwh || 0, color: pal.diesel },
+        ],
+        { centerText: `${(m.renewable_penetration_pct ?? 0).toFixed(0)}%`, centerSub: 'REN' }
+      );
+      window.ScheduleTheme?.renderArcGauge($('#svg-ov-pen'), m.renewable_penetration_pct ?? 0, {
+        max: 100,
+        unit: '%',
+        label: t('kpi.penetration'),
+        color: pal.wind,
+      });
+      window.ScheduleTheme?.renderArcGauge($('#svg-ov-zero'), m.zero_diesel_ratio_pct ?? 0, {
+        max: 100,
+        unit: '%',
+        label: t('kpi.zero_dg'),
+        color: pal.ok,
+      });
       $('#ov-plan-meta').textContent = `${plan.plan_id} | ${plan.solver_report.solver.toUpperCase()} | ${plan.solver_report.elapsed_seconds}s`;
       drawLineChart($('#cv-ov-power'), {
         unit: 'kW',
         labels: s.labels,
         series: [
-          { label: t('chart.load'), values: s.totalLoad, color: pal.load, width: 2.0 },
-          { label: t('chart.wind'), values: s.wind, color: pal.wind },
-          { label: t('chart.pv'), values: s.pv, color: pal.pv },
-          { label: t('chart.fc'), values: s.fc, color: pal.fc },
-          { label: t('chart.ely'), values: s.ely, color: pal.ely, dashed: true },
-          { label: t('chart.diesel'), values: s.diesel, color: pal.diesel, width: 2.0 },
+          { key: 'load', label: t('chart.load'), values: s.totalLoad, color: pal.load, width: 2.0 },
+          { key: 'wind', label: t('chart.wind'), values: s.wind, color: pal.wind, area: true },
+          { key: 'pv', label: t('chart.pv'), values: s.pv, color: pal.pv, area: true },
+          { key: 'fc', label: t('chart.fc'), values: s.fc, color: pal.fc, area: true },
+          { key: 'ely', label: t('chart.ely'), values: s.ely, color: pal.ely, dashed: true },
+          { key: 'diesel', label: t('chart.diesel'), values: s.diesel, color: pal.diesel, width: 2.0 },
         ],
       });
       drawLineChart($('#cv-ov-energy'), {
         unit: '% / kg',
         labels: s.labels,
         series: [
-          { label: t('chart.soc'), values: s.soc, color: pal.bat },
-          { label: t('chart.h2'), values: s.h2, color: pal.fc },
-          { label: t('chart.fuel'), values: plan.fuel_summary?.interval_liters || [], color: pal.diesel, dashed: true },
+          { key: 'soc', label: t('chart.soc'), values: s.soc, color: pal.bat, area: true },
+          { key: 'h2', label: t('chart.h2'), values: s.h2, color: pal.fc, area: true },
+          { key: 'fuel', label: t('chart.fuel'), values: plan.fuel_summary?.interval_liters || [], color: pal.diesel, dashed: true },
         ],
       });
     } else {
+      window.ScheduleTheme?.renderMixDonut($('#svg-ov-mix'), [], { centerText: '—', centerSub: 'REN' });
+      window.ScheduleTheme?.renderArcGauge($('#svg-ov-pen'), 0, { label: t('kpi.penetration'), color: pal.wind });
+      window.ScheduleTheme?.renderArcGauge($('#svg-ov-zero'), 0, { label: t('kpi.zero_dg'), color: pal.ok });
       drawLineChart($('#cv-ov-power'), { series: [] });
       drawLineChart($('#cv-ov-energy'), { series: [] });
     }
@@ -1238,18 +1368,59 @@
     };
   });
 
+  function exportDispatchCsv(kind) {
+    const plan = kind === 'hourly' && state.rollingSim ? null : state.plans[kind];
+    const rows = kind === 'hourly' && state.rollingSim ? state.rollingSim.executed_trajectory : plan?.dispatch || [];
+    if (!rows.length) return toast('—', 'warn');
+    const header = ['step', 'load_kw', 'wind_kw', 'pv_kw', 'electrolyzer_kw', 'fuel_cell_kw', 'diesel_kw', 'soc_pct', 'h2_kg'];
+    const lines = [header.join(',')];
+    rows.forEach((r) => {
+      const load = Number(r.demand_kw || 0) + Object.values(r.flexible_loads || {}).reduce((a, v) => a + Number(v || 0), 0);
+      const dg = Object.values(r.generators || {}).reduce((a, g) => a + Number(g.power_kw || 0), 0);
+      const ely = Object.values(r.hydrogen || {}).reduce((a, h) => a + Number(h.electrolyzer_kw || 0), 0);
+      const fc = Object.values(r.hydrogen || {}).reduce((a, h) => a + Number(h.fuel_cell_kw || 0), 0);
+      const bat = Object.values(r.batteries || {})[0];
+      const h2 = Object.values(r.hydrogen || {})[0];
+      lines.push([
+        `T${r.step}`,
+        load.toFixed(2),
+        Number(r.renewables?.wind || 0).toFixed(2),
+        Number(r.renewables?.pv || 0).toFixed(2),
+        ely.toFixed(2),
+        fc.toFixed(2),
+        dg.toFixed(2),
+        bat ? Number(bat.soc_pct).toFixed(2) : '',
+        h2 ? Number(h2.level_kg).toFixed(3) : '',
+      ].join(','));
+    });
+    const filename = `qinling_${kind}_${(plan?.plan_id || state.rollingSim?.simulation_id || 'dispatch')}.csv`;
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 200);
+    toast(t('toast.exported', { name: filename }), 'ok');
+  }
+
+  $$('.btn-export-csv').forEach((btn) => {
+    btn.onclick = () => exportDispatchCsv(btn.dataset.exportKind);
+  });
+
+  window.ScheduleTheme?.mountThemeSwatchButton($('#btn-theme-swatch'));
   window.addEventListener('schedule:themechange', () => requestAnimationFrame(() => renderCharts()));
 
   const cmdPalette = window.ScheduleTheme?.createCommandPalette(() => [
-    { group: '大屏', title: t('action.open_screen'), sub: '/screen/system', action: () => (window.location.href = '/screen/system') },
-    { group: '大屏', title: t('action.screen_weekly'), sub: '/screen/weekly', action: () => (window.location.href = '/screen/weekly') },
-    { group: '大屏', title: t('action.screen_daily'), sub: '/screen/daily', action: () => (window.location.href = '/screen/daily') },
-    { group: '大屏', title: t('action.screen_intraday'), sub: '/screen/intraday', action: () => (window.location.href = '/screen/intraday') },
-    { group: '调度', title: t('action.cascade'), sub: 'MILP', action: () => $('#btn-cascade').click() },
-    { group: '调度', title: t('action.solve_weekly'), sub: '168×1h', action: () => solveTier('weekly') },
-    { group: '调度', title: t('action.solve_daily'), sub: '96×15m', action: () => solveTier('daily') },
-    { group: '调度', title: t('action.solve_hourly'), sub: '16×15m', action: () => solveTier('hourly') },
-    { group: '调度', title: t('action.sim_rolling'), sub: 'Closed-Loop', action: () => $('#btn-sim-rolling').click() },
+    { group: t('cmd.screen'), title: t('action.open_screen'), sub: '/screen/system', action: () => (window.location.href = '/screen/system') },
+    { group: t('cmd.screen'), title: t('action.screen_weekly'), sub: '/screen/weekly', action: () => (window.location.href = '/screen/weekly') },
+    { group: t('cmd.screen'), title: t('action.screen_daily'), sub: '/screen/daily', action: () => (window.location.href = '/screen/daily') },
+    { group: t('cmd.screen'), title: t('action.screen_intraday'), sub: '/screen/intraday', action: () => (window.location.href = '/screen/intraday') },
+    { group: t('cmd.dispatch'), title: t('action.cascade'), sub: 'MILP', action: () => $('#btn-cascade').click() },
+    { group: t('cmd.dispatch'), title: t('action.solve_weekly'), sub: '168×1h', action: () => solveTier('weekly') },
+    { group: t('cmd.dispatch'), title: t('action.solve_daily'), sub: '96×15m', action: () => solveTier('daily') },
+    { group: t('cmd.dispatch'), title: t('action.solve_hourly'), sub: '16×15m', action: () => solveTier('hourly') },
+    { group: t('cmd.dispatch'), title: t('action.sim_rolling'), sub: 'Closed-Loop', action: () => $('#btn-sim-rolling').click() },
   ]);
   $('#btn-cmd').onclick = () => cmdPalette?.open();
 

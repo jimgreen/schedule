@@ -40,7 +40,7 @@ button, input, select {
 }
 
 select option {
-  background: var(--bg-surface);
+  background: var(--bg-surface-solid);
   color: var(--text-primary);
 }
 

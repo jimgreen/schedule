@@ -24,10 +24,8 @@ uvicorn api.main:app --host 0.0.0.0 --port 8000
 ```
 
 浏览器访问：
-- **调度控制台**：`http://localhost:8000/`
-- **整站全景大屏**：`http://localhost:8000/screen/system`（默认 `/screen`）
-- **周前调度大屏**：`http://localhost:8000/screen/weekly`
-- **日前调度大屏**：`http://localhost:8000/screen/daily`
-- **日内滚动大屏**：`http://localhost:8000/screen/intraday`
+- **统一门户（SCADA 风格全息首页 + 悬浮/固定双模式侧栏）**：`http://localhost:8000/`
+- **整站 / 周前 / 日前 / 日内大屏直达**：`/screen/system`、`/screen/weekly`、`/screen/daily`、`/screen/intraday`
+- **独立工程配置台**：`http://localhost:8000/console`
 
-全站支持**北欧极夜 / 极地冰蓝**双主题与**简体中文 / English / Русский**三语实时切换。
+Web 目录按 SCADA 同源分层组织：`web/shared/`（14 套多风格与公共图表）+ `web/assets/`（秦岭站实景底图）+ `web/portal/`（统一门户）+ `web/console/`（工程配置台）。支持 **14 套多风格切换**、**`Ctrl+K` 命令面板**与**简体中文 / English / Русский**三语实时切换。

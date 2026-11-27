@@ -34,16 +34,21 @@ def test_unknown_solver_returns_milp_error():
     assert "MILP" in response.json()["detail"]
 
 
-def test_dashboard_snapshot_and_four_screen_routes():
+def test_dashboard_snapshot_portal_screen_and_console_routes():
     snap = client.get("/api/dashboard/snapshot")
     assert snap.status_code == 200
     body = snap.json()
     assert {"case", "runtime_state", "control", "solvers", "plans"}.issubset(body)
     assert {"weekly", "daily", "hourly"}.issubset(body["plans"])
 
-    for path in ("/screen", "/screen/system", "/screen/weekly", "/screen/daily", "/screen/intraday"):
+    for path in ("/", "/screen", "/screen/system", "/screen/weekly", "/screen/daily", "/screen/intraday"):
         resp = client.get(path)
         assert resp.status_code == 200
+        assert "portal-sidebar" in resp.text
         assert "sys-topo-svg" in resp.text
+
+    console = client.get("/console")
+    assert console.status_code == 200
+    assert "confirm-modal" in console.text
 
     assert client.get("/screen/unknown").status_code == 404
