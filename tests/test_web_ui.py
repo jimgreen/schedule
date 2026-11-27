@@ -1,48 +1,148 @@
-from html.parser import HTMLParser
 from pathlib import Path
 
 
-def test_module_navigation_and_no_duplicate_ids():
-    class Parser(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.ids, self.modules, self.functions = [], [], []
-        def handle_starttag(self, tag, attrs):
-            attrs = dict(attrs)
-            if 'id' in attrs: self.ids.append(attrs['id'])
-            if 'data-module' in attrs: self.modules.append(attrs['data-module'])
-            if 'data-function' in attrs: self.functions.append(attrs['data-function'])
-    html = Path('web/index.html').read_text(encoding='utf-8')
-    parser=Parser()
-    parser.feed(html)
-    assert len(parser.ids)==len(set(parser.ids))
-    assert parser.modules==[] and parser.functions==[]
-    assert 'weekly_plan/optimization.html' in html and 'daily_plan/inputs.html' in html and 'hourly_plan/control.html' in html
-    assert '共享设备参数' in html and '共享电网模型' in html
-    assert len(list(Path('web').glob('*_plan/*.html')))==12
-    assert Path('web/shared/devices.html').exists() and Path('web/shared/network.html').exists()
-    assert all('styles.css' in page.read_text(encoding='utf-8') for page in Path('web').glob('*_plan/*.html'))
-    css=Path('web/styles.css').read_text(encoding='utf-8')
-    assert 'overflow:hidden' in css
-    assert 'overflow:auto' not in css
-from fastapi.testclient import TestClient
-from api.main import app
+ALL_14_THEMES = (
+    "minimalist-light",
+    "arctic-frost",
+    "warm-paper",
+    "slate-daylight",
+    "bento-grid",
+    "editorial",
+    "precision-dark",
+    "ocean-slate",
+    "nord-dark",
+    "industrial-amber",
+    "glassmorphism",
+    "sci-fi-cyan",
+    "sci-fi-purple",
+    "sci-fi-matrix",
+)
 
-def test_each_function_is_a_real_html_page():
-    client=TestClient(app)
-    paths=['/','/weekly_plan/optimization.html','/weekly_plan/inputs.html','/weekly_plan/results.html','/weekly_plan/control.html','/daily_plan/optimization.html','/daily_plan/inputs.html','/daily_plan/results.html','/daily_plan/control.html','/hourly_plan/optimization.html','/hourly_plan/inputs.html','/hourly_plan/results.html','/hourly_plan/control.html','/shared/devices.html','/shared/network.html']
-    for path in paths:
-        response=client.get(path,follow_redirects=True)
-        assert response.status_code==200,path
-        assert '<html' in response.text and 'overflow:hidden' not in response.text
-    assert client.get('/weekly_plan/unknown.html').status_code==404
 
-def test_page_scoped_config_endpoints_are_independent():
-    client=TestClient(app)
-    old=client.get('/api/modules/hourly/optimization').json()
-    updated={**old,'time_limit_seconds':11,'mip_gap':0.02}
-    assert client.put('/api/modules/hourly/optimization',json=updated).status_code==200
-    assert client.get('/api/modules/weekly/optimization').json()['time_limit_seconds'] != 11
-    inputs=client.get('/api/modules/hourly/inputs').json()
-    assert client.put('/api/modules/hourly/inputs',json=inputs).status_code==200
-    assert client.get('/api/modules/hourly/inputs').json()['input_interval_minutes']==15
+def test_scada_aligned_web_directory_structure_and_14_themes():
+    for rel in (
+        "web/shared/ui-theme.css",
+        "web/shared/ui-i18n.js",
+        "web/shared/charts.js",
+        "web/assets/qinling-hero.jpg",
+        "web/portal/index.html",
+        "web/portal/portal.css",
+        "web/portal/portal.js",
+        "web/console/index.html",
+        "web/console/console.css",
+        "web/console/console.js",
+    ):
+        assert Path(rel).exists(), f"缺少 SCADA 分层目录文件: {rel}"
+
+    theme_css = Path("web/shared/ui-theme.css").read_text(encoding="utf-8")
+    theme_js = Path("web/shared/ui-i18n.js").read_text(encoding="utf-8")
+    for theme in ALL_14_THEMES:
+        assert f'[data-theme="{theme}"]' in theme_css
+        assert f"'{theme}'" in theme_js
+    assert "theme-swatch-pop" in theme_css
+    assert "mini-viz-strip" in theme_css
+    assert "mountThemeSwatchButton" in theme_js
+    assert "renderArcGauge" in theme_js
+    assert "renderMixDonut" in theme_js
+
+
+def test_portal_has_cockpit_home_dual_mode_sidebar_and_four_screens():
+    html = Path("web/portal/index.html").read_text(encoding="utf-8")
+    css = Path("web/portal/portal.css").read_text(encoding="utf-8")
+    js = Path("web/portal/portal.js").read_text(encoding="utf-8")
+
+    for marker in (
+        "cockpit-backdrop",
+        "qinling-hero.jpg",
+        "bridge-crest",
+        "sidebar-edge-trigger",
+        "portal-sidebar",
+        "view-home",
+        "view-system",
+        "view-weekly",
+        "view-daily",
+        "view-intraday",
+        "view-assets",
+        "view-solver",
+        "view-control",
+        "sys-topo-svg",
+        "cv-wk-gantt",
+        "cv-dy-reserve",
+        "cv-id-stitch",
+        "confirm-modal",
+        "btn-theme-swatch",
+        "polar-badge",
+        "svg-sys-mix",
+        "svg-sys-pen",
+        "cv-home-meteo",
+        "home-couple-svg",
+        "home-cascade-row",
+        "cv-home-wk",
+        "cv-home-dy",
+        "cv-home-id",
+        "nav-tree-group",
+        "nav-tree-children",
+        "sys-polar-banner",
+        "wk-polar-banner",
+        "dy-polar-banner",
+        "id-polar-banner",
+    ):
+        assert marker in html, f"门户缺少关键元素: {marker}"
+
+    assert "overflow:hidden" in css.replace(" ", "")
+    assert "vertical-align:middle" in css.replace(" ", "")
+    assert "sidebar-docked" in css
+    for lang in ("'zh-CN'", "'en-US'", "'ru-RU'"):
+        assert lang in js
+
+
+def test_console_exposes_fuel_curve_and_links_to_shared_layer():
+    html = Path("web/console/index.html").read_text(encoding="utf-8")
+    portal_html = Path("web/portal/index.html").read_text(encoding="utf-8")
+    shared_js = Path("web/shared/ui-i18n.js").read_text(encoding="utf-8")
+    assert "/static/shared/ui-theme.css" in html
+    assert "/static/shared/ui-i18n.js" in html
+    assert "油耗曲线" in html
+    assert "柴油消耗量统计" in html
+    assert "h-resizer" in html
+    assert "h-resizer" in portal_html
+    assert "sys-kpi-grid" in portal_html
+    assert "initVerticalSplitters" in shared_js
+
+
+def test_12_module_subpages_editable_curve_and_css_vars():
+    import re
+
+    for module in ("weekly", "daily", "intraday"):
+        for subpage in ("input", "run", "output", "logs"):
+            p = Path(f"web/{module}/{subpage}/index.html")
+            assert p.exists(), f"缺少独立子页面文件: {p}"
+            text = p.read_text(encoding="utf-8")
+            assert f'data-module="{module}"' in text
+            assert f'data-page="{subpage}"' in text
+
+    assert Path("web/shared/module-page.css").exists()
+    assert Path("web/shared/module-app.js").exists()
+
+    charts_js = Path("web/shared/charts.js").read_text(encoding="utf-8")
+    assert "drawEditableCurve" in charts_js
+
+    # 验证 4 份 CSS 文件引用的 var(--*) 全部在 ui-theme.css 中定义
+    theme_css = Path("web/shared/ui-theme.css").read_text(encoding="utf-8")
+    defined_vars = set(re.findall(r"(--[a-zA-Z0-9_-]+)\s*:", theme_css))
+    for css_path in (
+        "web/shared/ui-theme.css",
+        "web/portal/portal.css",
+        "web/console/console.css",
+        "web/shared/module-page.css",
+    ):
+        css_text = Path(css_path).read_text(encoding="utf-8")
+        used_vars = set(re.findall(r"var\(\s*(--[a-zA-Z0-9_-]+)", css_text))
+        missing = used_vars - defined_vars
+        assert not missing, f"{css_path} 引用了未定义的 CSS 变量: {sorted(missing)}"
+
+    # 门户侧栏与工具栏具备 12 子页面入口链接
+    portal_html = Path("web/portal/index.html").read_text(encoding="utf-8")
+    for link in ("/weekly/input", "/weekly/run", "/weekly/output", "/weekly/logs", "/daily/input", "/intraday/output"):
+        assert link in portal_html
+

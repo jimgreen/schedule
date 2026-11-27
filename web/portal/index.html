@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="zh-CN" translate="no" class="notranslate" data-theme="sci-fi-cyan" data-color-scheme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="google" content="notranslate">
+  <title>南极秦岭站高比例新能源微电网调度中心</title>
+  <link rel="stylesheet" href="/static/shared/ui-theme.css">
+  <link rel="stylesheet" href="/static/portal/portal.css">
+</head>
+<body class="view-home">
+  <!-- 全屏秦岭站实景底图与全息舷窗叠层 -->
+  <div class="cockpit-backdrop" aria-hidden="true">
+    <img class="cockpit-bg-img" src="/static/assets/qinling-hero.jpg" alt="" draggable="false">
+    <div class="cockpit-vignette"></div>
+    <div class="cockpit-grid-overlay"></div>
+  </div>
+  <div class="cockpit-corners" aria-hidden="true">
+    <div class="cockpit-corner tl"></div>
+    <div class="cockpit-corner tr"></div>
+    <div class="cockpit-corner bl"></div>
+    <div class="cockpit-corner br"></div>
+  </div>
+
+  <!-- 三段式星舰主桥顶栏 -->
+  <header class="portal-topbar">
+    <div class="topbar-left">
+      <div class="portal-brand">
+        <span class="brand-badge" aria-hidden="true">Q</span>
+        <div class="brand-titles">
+          <span class="brand-tag">SCHEDULE BRIDGE</span>
+          <small id="station-scene">qinling · milp</small>
+        </div>
+      </div>
+      <div class="topbar-controls">
+        <select id="global-solver" class="ctl-select" title="MILP Solver">
+          <option value="highs">HiGHS</option>
+          <option value="cplex">CPLEX</option>
+          <option value="cbc">CBC</option>
+        </select>
+        <button id="btn-refresh" type="button" class="btn btn-sm" title="刷新" data-i18n="act.refresh">刷新</button>
+        <span id="mode-pill" class="pill pill-ok" data-i18n="mode.islanded">孤岛模式</span>
+        <span id="polar-badge" class="polar-badge" title="74°56'S, 163°42'E">74°56'S</span>
+        <span id="conn-pill" class="pill pill-info" data-i18n="status.connecting">连接中</span>
+      </div>
+    </div>
+
+    <div class="bridge-crest">
+      <span class="crest-wing left" aria-hidden="true"></span>
+      <strong data-i18n="portal.title">南极秦岭站高比例新能源微电网调度中心</strong>
+      <span class="crest-wing right" aria-hidden="true"></span>
+    </div>
+
+    <div class="topbar-right">
+      <button id="btn-cascade" type="button" class="btn btn-primary btn-sm" data-i18n="act.cascade">三层联动</button>
+      <button id="btn-theme-swatch" class="btn btn-sm btn-swatch" type="button" aria-expanded="false" title="14 UI Themes Palette">
+        <span class="swatch-dot-pair"><i></i><i></i></span>
+      </button>
+      <select id="theme-select" class="ctl-select" aria-label="Theme" title="14 UI Themes"></select>
+      <select id="lang-select" class="ctl-select" aria-label="Language">
+        <option value="zh-CN">中文</option>
+        <option value="en-US">English</option>
+        <option value="ru-RU">Русский</option>
+      </select>
+      <button id="btn-cmd" type="button" class="btn btn-sm" title="Command Palette (Ctrl+K)">⌘K</button>
+      <button id="btn-full" type="button" class="btn btn-sm" data-i18n="act.fullscreen">全屏</button>
+      <a href="/console" class="btn btn-sm link-btn" title="工程配置台 (/console)" data-i18n="act.console">配置台</a>
+      <span id="live-clock" class="mono-dim live-clock">--:--:--</span>
+    </div>
+  </header>
+
+  <!-- 全悬浮式主体骨架（左栏默认悬浮，边缘悬停呼出，可切为内嵌固定） -->
+  <div class="portal-shell" id="portal-shell">
+    <div class="sidebar-edge-trigger" id="sidebar-edge-trigger" title="展开主导航"><span></span></div>
+
+    <aside class="portal-sidebar" id="portal-sidebar" aria-label="主导航">
+      <div class="sidebar-mode-bar">
+        <div class="seg-group">
+          <button type="button" class="seg active" data-sb-mode="floating" data-i18n="sb.floating">悬浮</button>
+          <button type="button" class="seg" data-sb-mode="docked" data-i18n="sb.docked">固定</button>
+        </div>
+        <button type="button" class="btn btn-xs" id="sidebar-hide-btn" title="收起导航">‹</button>
+      </div>
+
+      <nav class="portal-nav" id="portal-nav">
+        <button type="button" class="nav-item active" data-view="home"><span class="nav-num">1</span><span data-i18n="nav.home">系统首页</span></button>
+        <button type="button" class="nav-item" data-view="system"><span class="nav-num">2</span><span data-i18n="nav.system">整站大屏</span></button>
+
+        <div class="nav-tree-group is-open" data-tree="weekly">
+          <div class="nav-tree-head">
+            <button type="button" class="nav-item nav-tree-main" data-view="weekly"><span class="nav-num">3</span><span data-i18n="nav.weekly">周前计划</span></button>
+            <button type="button" class="nav-caret" data-tree-toggle="weekly" aria-label="展开或收起周前计划">▾</button>
+          </div>
+          <div class="nav-tree-children">
+            <button type="button" class="nav-tree-leaf" data-view="weekly"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
+            <a class="nav-tree-leaf" href="/weekly/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
+            <a class="nav-tree-leaf" href="/weekly/run"><span class="leaf-dot"></span><span data-i18n="tree.run">启动算法</span></a>
+            <a class="nav-tree-leaf" href="/weekly/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
+            <a class="nav-tree-leaf" href="/weekly/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">运行日志</span></a>
+          </div>
+        </div>
+
+        <div class="nav-tree-group is-open" data-tree="daily">
+          <div class="nav-tree-head">
+            <button type="button" class="nav-item nav-tree-main" data-view="daily"><span class="nav-num">4</span><span data-i18n="nav.daily">日前计划</span></button>
+            <button type="button" class="nav-caret" data-tree-toggle="daily" aria-label="展开或收起日前计划">▾</button>
+          </div>
+          <div class="nav-tree-children">
+            <button type="button" class="nav-tree-leaf" data-view="daily"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
+            <a class="nav-tree-leaf" href="/daily/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
+            <a class="nav-tree-leaf" href="/daily/run"><span class="leaf-dot"></span><span data-i18n="tree.run">启动算法</span></a>
+            <a class="nav-tree-leaf" href="/daily/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
+            <a class="nav-tree-leaf" href="/daily/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">运行日志</span></a>
+          </div>
+        </div>
+
+        <div class="nav-tree-group is-open" data-tree="intraday">
+          <div class="nav-tree-head">
+            <button type="button" class="nav-item nav-tree-main" data-view="intraday"><span class="nav-num">5</span><span data-i18n="nav.intraday">日内滚动</span></button>
+            <button type="button" class="nav-caret" data-tree-toggle="intraday" aria-label="展开或收起日内滚动">▾</button>
+          </div>
+          <div class="nav-tree-children">
+            <button type="button" class="nav-tree-leaf" data-view="intraday"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
+            <a class="nav-tree-leaf" href="/intraday/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
+            <a class="nav-tree-leaf" href="/intraday/run"><span class="leaf-dot"></span><span data-i18n="tree.run">启动算法</span></a>
+            <a class="nav-tree-leaf" href="/intraday/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
+            <a class="nav-tree-leaf" href="/intraday/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">运行日志</span></a>
+          </div>
+        </div>
+
+        <button type="button" class="nav-item" data-view="assets"><span class="nav-num">6</span><span data-i18n="nav.assets">柴油与风光氢储</span></button>
+        <button type="button" class="nav-item" data-view="solver"><span class="nav-num">7</span><span data-i18n="nav.solver">安全与求解器</span></button>
+        <button type="button" class="nav-item" data-view="control"><span class="nav-num">8</span><span data-i18n="nav.control">控制与审计</span></button>
+      </nav>
+
+      <div class="sidebar-health">
+        <div class="h-row"><span data-i18n="kpi.pen">绿电渗透</span><strong id="sb-pen">—</strong></div>
+        <div class="h-row"><span data-i18n="kpi.util">消纳率</span><strong id="sb-util">—</strong></div>
+        <div class="h-row"><span data-i18n="kpi.diesel">柴油消耗</span><strong id="sb-diesel">—</strong></div>
+        <div class="h-row"><span data-i18n="kpi.saved">估算节油</span><strong id="sb-saved">—</strong></div>
+        <div class="h-row"><span data-i18n="kpi.h2">储氢余量</span><strong id="sb-h2">—</strong></div>
+        <div class="h-row"><span data-i18n="kpi.soc">储能 SOC</span><strong id="sb-soc">—</strong></div>
+        <div class="h-row"><span data-i18n="kpi.sec">安全校核</span><span id="sb-sec" class="pill pill-info">—</span></div>
+      </div>
+    </aside>
+
+    <main class="portal-main">
+      <!-- ==================== 1. 系统首页（极地气象-能源深度耦合 + 周前/日前/日内三层协同调度总控） ==================== -->
+      <section id="view-home" class="portal-view vsplit-view active">
+        <!-- 顶部单行紧凑指标与实时极地气象态条 -->
+        <div class="hero-kpi-strip">
+          <div class="kpi-cell"><span data-i18n="kpi.pen">绿电渗透</span><strong id="hk-pen">—</strong><small>%</small></div>
+          <div class="kpi-cell"><span data-i18n="kpi.util">消纳率</span><strong id="hk-util">—</strong><small>%</small></div>
+          <div class="kpi-cell"><span data-i18n="kpi.diesel">柴油消耗</span><strong id="hk-diesel">—</strong><small>L</small></div>
+          <div class="kpi-cell"><span data-i18n="kpi.saved">估算节油</span><strong id="hk-saved">—</strong><small>L</small></div>
+          <div class="kpi-cell meteo-cell"><span data-i18n="meteo.ws">风速</span><strong id="hk-ws">—</strong><small>m/s</small></div>
+          <div class="kpi-cell meteo-cell"><span data-i18n="meteo.irr">辐照</span><strong id="hk-irr">—</strong><small>W/m²</small></div>
+          <div class="kpi-cell meteo-cell"><span data-i18n="meteo.temp">气温</span><strong id="hk-temp">—</strong><small>°C</small></div>
+          <div class="kpi-cell"><span id="hk-regime" class="pill pill-info">—</span></div>
+          <div class="kpi-cell">
+            <div class="seg-group" id="home-src-seg">
+              <button class="seg active" data-hsrc="weekly" data-i18n="tier.weekly">周前</button>
+              <button class="seg" data-hsrc="daily" data-i18n="tier.daily">日前</button>
+              <button class="seg" data-hsrc="hourly" data-i18n="tier.hourly">日内</button>
+            </div>
+            <button id="home-play-btn" class="btn btn-xs">▶</button>
+            <input id="home-step-slider" type="range" min="0" max="0" value="0" class="step-slider">
+            <span id="home-step-lbl" class="mono-dim">T0</span>
+          </div>
+        </div>
+
+        <!-- 上半部：气象-能源深度耦合时空走廊（左） + 气象驱动闭环多能流驾驶舱（右） -->
+        <div class="home-top-grid">
+          <div class="sc-panel home-glass">
+            <div class="panel-head">
+              <h2 data-i18n="home.meteo_corridor">极地气象 × 风光氢储荷深度耦合时空走廊</h2>
+              <div class="inline-tools">
+                <div class="seg-group" id="home-focus-seg">
+                  <button class="seg active" data-hfocus="all" data-i18n="home.f_all">全耦合</button>
+                  <button class="seg" data-hfocus="wind_h2" data-i18n="home.f_wind">风速↔制氢</button>
+                  <button class="seg" data-hfocus="temp_heat" data-i18n="home.f_temp">气温↔采暖</button>
+                  <button class="seg" data-hfocus="irr_pv" data-i18n="home.f_irr">辐照↔光伏</button>
+                </div>
+                <span id="home-meteo-meta" class="mono-dim">—</span>
+              </div>
+            </div>
+            <div class="canvas-wrap"><canvas id="cv-home-meteo"></canvas></div>
+          </div>
+
+          <div class="sc-panel home-glass home-couple-panel">
+            <div class="panel-head">
+              <h2 data-i18n="home.couple_flow">气象驱动多能流闭环（当前游标）</h2>
+              <span id="home-flow-badge" class="mono-dim">—</span>
+            </div>
+            <div class="home-svg-wrap"><svg id="home-couple-svg" viewBox="0 0 560 250" preserveAspectRatio="xMidYMid meet"></svg></div>
+            <div id="home-couple-bars" class="bar-list home-couple-bars"></div>
+          </div>
+        </div>
+
+        <!-- 可拖拽上下分割条 -->
+        <div class="h-resizer" data-split-key="portal_home" data-default-top="57"></div>
+
+        <!-- 下半部：周前 → 日前 → 日内 三层协同调度瀑布 -->
+        <div class="home-cascade-row">
+          <!-- 周前卡片 -->
+          <div class="sc-panel home-glass tier-card" data-tier-card="weekly">
+            <div class="panel-head">
+              <div class="inline-tools">
+                <span class="tier-badge tier-wk">L1</span>
+                <h2 data-i18n="home.wk_title">周前统筹 · 168 × 1h</h2>
+              </div>
+              <span id="tc-wk-guide" class="pill pill-info">—</span>
+            </div>
+            <div class="tier-kpi-row" id="tc-wk-kpis"></div>
+            <div class="canvas-wrap tier-mini-cv"><canvas id="cv-home-wk"></canvas></div>
+            <div class="tier-foot">
+              <button type="button" class="btn btn-xs btn-primary" data-go="weekly" data-i18n="home.open_screen">大屏</button>
+              <a href="/weekly/input" class="btn btn-xs link-btn" data-i18n="sub.input">输入</a>
+              <a href="/weekly/run" class="btn btn-xs link-btn" data-i18n="sub.run">算法</a>
+              <a href="/weekly/output" class="btn btn-xs link-btn" data-i18n="sub.output">输出</a>
+              <a href="/weekly/logs" class="btn btn-xs link-btn" data-i18n="sub.logs">日志</a>
+            </div>
+          </div>
+
+          <div class="cascade-arrow" aria-hidden="true" title="周前日末储氢/SOC 软引导传递至日前"><span>▸</span></div>
+
+          <!-- 日前卡片 -->
+          <div class="sc-panel home-glass tier-card" data-tier-card="daily">
+            <div class="panel-head">
+              <div class="inline-tools">
+                <span class="tier-badge tier-dy">L2</span>
+                <h2 data-i18n="home.dy_title">日前编排 · 96 × 15m</h2>
+              </div>
+              <span id="tc-dy-guide" class="pill pill-ok">—</span>
+            </div>
+            <div class="tier-kpi-row" id="tc-dy-kpis"></div>
+            <div class="canvas-wrap tier-mini-cv"><canvas id="cv-home-dy"></canvas></div>
+            <div class="tier-foot">
+              <button type="button" class="btn btn-xs btn-primary" data-go="daily" data-i18n="home.open_screen">大屏</button>
+              <a href="/daily/input" class="btn btn-xs link-btn" data-i18n="sub.input">输入</a>
+              <a href="/daily/run" class="btn btn-xs link-btn" data-i18n="sub.run">算法</a>
+              <a href="/daily/output" class="btn btn-xs link-btn" data-i18n="sub.output">输出</a>
+              <a href="/daily/logs" class="btn btn-xs link-btn" data-i18n="sub.logs">日志</a>
+            </div>
+          </div>
+
+          <div class="cascade-arrow" aria-hidden="true" title="日前基线与超短期气象扰动传递至日内滚动"><span>▸</span></div>
+
+          <!-- 日内卡片 -->
+          <div class="sc-panel home-glass tier-card" data-tier-card="intraday">
+            <div class="panel-head">
+              <div class="inline-tools">
+                <span class="tier-badge tier-id">L3</span>
+                <h2 data-i18n="home.id_title">日内滚动 · 16 × 15m → 1</h2>
+              </div>
+              <span id="tc-id-guide" class="pill pill-warn">—</span>
+            </div>
+            <div class="tier-kpi-row" id="tc-id-kpis"></div>
+            <div class="canvas-wrap tier-mini-cv"><canvas id="cv-home-id"></canvas></div>
+            <div class="tier-foot">
+              <button type="button" class="btn btn-xs btn-primary" data-go="intraday" data-i18n="home.open_screen">大屏</button>
+              <a href="/intraday/input" class="btn btn-xs link-btn" data-i18n="sub.input">输入</a>
+              <a href="/intraday/run" class="btn btn-xs link-btn" data-i18n="sub.run">算法</a>
+              <a href="/intraday/output" class="btn btn-xs link-btn" data-i18n="sub.output">输出</a>
+              <a href="/intraday/logs" class="btn btn-xs link-btn" data-i18n="sub.logs">日志</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 2. 整站全景大屏 ==================== -->
+      <section id="view-system" class="portal-view vsplit-view">
+        <div class="polar-banner" id="sys-polar-banner"></div>
+        <div class="sys-top-grid">
+          <div class="sc-panel polar-glass sys-side-panel">
+            <div class="panel-head"><h2 data-i18n="sys.tier_cmp">三层协同运行对比</h2><span id="sys-plan-tag" class="mono-dim">—</span></div>
+            <div class="table-wrap compact-tbl">
+              <table class="data-table">
+                <thead><tr><th data-i18n="col.tier">层级</th><th class="num" data-i18n="col.pen">渗透(%)</th><th class="num" data-i18n="col.util">消纳(%)</th><th class="num" data-i18n="col.diesel">柴油(L)</th><th data-i18n="col.sec">安全</th></tr></thead>
+                <tbody id="sys-tier-tbody"></tbody>
+              </table>
+            </div>
+            <div class="panel-subhead" data-i18n="sys.mix">一次电源发电结构</div>
+            <div class="mini-viz-strip" style="grid-template-columns:1.25fr 1fr">
+              <div class="mini-viz-card"><svg id="svg-sys-mix"></svg></div>
+              <div class="mini-viz-card"><svg id="svg-sys-pen"></svg></div>
+            </div>
+            <div id="sys-mix-bars" class="bar-list"></div>
+            <div class="panel-subhead" data-i18n="sys.kpi_grid">绿电消纳与减柴绩效</div>
+            <div id="sys-kpi-grid" class="sys-metric-grid"></div>
+          </div>
+
+          <div class="sc-panel polar-glass">
+            <div class="panel-head">
+              <h2 data-i18n="sys.topology">秦岭站风-光-氢-储-柴-荷多能流拓扑</h2>
+              <div class="inline-tools">
+                <div class="seg-group" id="sys-src-seg">
+                  <button class="seg active" data-src="weekly" data-i18n="tier.weekly">周前</button>
+                  <button class="seg" data-src="daily" data-i18n="tier.daily">日前</button>
+                  <button class="seg" data-src="hourly" data-i18n="tier.hourly">日内</button>
+                </div>
+                <input id="sys-step-slider" type="range" min="0" max="0" value="0" class="step-slider">
+                <span id="sys-step-lbl" class="mono-dim">T0</span>
+              </div>
+            </div>
+            <div class="topo-wrap"><svg id="sys-topo-svg" viewBox="0 0 820 350" preserveAspectRatio="xMidYMid meet"></svg></div>
+          </div>
+
+          <div class="sc-panel polar-glass sys-side-panel">
+            <div class="panel-head"><h2 data-i18n="sys.storage_sec">氢储液位与孤岛安全裕度</h2><span id="sys-sec-pill" class="pill pill-ok">—</span></div>
+            <div class="tank-gauges" id="sys-gauges"></div>
+            <div class="panel-subhead" data-i18n="sys.sec_bars">安全边界余量</div>
+            <div id="sys-sec-bars" class="bar-list"></div>
+            <div class="panel-subhead" data-i18n="sys.unit_status">当前步长机组出力与负载率</div>
+            <div id="sys-unit-grid" class="unit-grid"></div>
+          </div>
+        </div>
+        <div class="h-resizer" data-split-key="portal_system" data-default-top="60"></div>
+        <div class="sc-panel polar-glass sys-bottom">
+          <div class="panel-head"><h2 data-i18n="sys.trend">全站气象 × 源-氢-储-柴-荷耦合运行走廊</h2><span id="sys-trend-meta" class="mono-dim">—</span></div>
+          <div class="canvas-wrap"><canvas id="cv-sys-trend"></canvas></div>
+        </div>
+      </section>
+
+      <!-- ==================== 3. 周前调度大屏 ==================== -->
+      <section id="view-weekly" class="portal-view vsplit-view">
+        <div class="polar-banner" id="wk-polar-banner"></div>
+        <div class="tier-row-top">
+          <div class="sc-panel polar-glass">
+            <div class="panel-head">
+              <h2 data-i18n="wk.balance">7日（168 × 1h）极地气象 × 风光氢储柴功率平衡</h2>
+              <div class="inline-tools">
+                <span id="wk-meta" class="mono-dim">—</span>
+                <div class="sub-link-grp">
+                  <a href="/weekly/input" class="btn btn-xs link-btn">输入数据</a>
+                  <a href="/weekly/run" class="btn btn-xs link-btn">启动算法</a>
+                  <a href="/weekly/output" class="btn btn-xs link-btn">输出结果</a>
+                  <a href="/weekly/logs" class="btn btn-xs link-btn">运行日志</a>
+                </div>
+                <button id="wk-solve-btn" class="btn btn-primary btn-xs" data-i18n="act.solve_weekly">求解周前</button>
+              </div>
+            </div>
+            <div class="canvas-wrap"><canvas id="cv-wk-balance"></canvas></div>
+          </div>
+          <div class="sc-panel polar-glass">
+            <div class="panel-head"><h2 data-i18n="wk.daily_bars">D1–D7 分日绿电 / 制氢 / 柴油对比</h2></div>
+            <div class="canvas-wrap"><canvas id="cv-wk-bars"></canvas></div>
+          </div>
+        </div>
+        <div class="h-resizer" data-split-key="portal_weekly" data-default-top="54"></div>
+        <div class="tier-row-bot">
+          <div class="sc-panel polar-glass">
+            <div class="panel-head"><h2 data-i18n="wk.h2_soc">跨日储氢罐 (kg) &amp; 储能 SOC (%) × 寒潮气温大循环</h2></div>
+            <div class="canvas-wrap"><canvas id="cv-wk-h2soc"></canvas></div>
+          </div>
+          <div class="sc-panel polar-glass">
+            <div class="panel-head"><h2 data-i18n="wk.gantt">168h 关键机组启停甘特图与累计油耗</h2></div>
+            <div class="canvas-wrap"><canvas id="cv-wk-gantt"></canvas></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 4. 日前调度大屏 ==================== -->
+      <section id="view-daily" class="portal-view vsplit-view">
+        <div class="polar-banner" id="dy-polar-banner"></div>
+        <div class="tier-row-top">
+          <div class="sc-panel polar-glass">
+            <div class="panel-head">
+              <h2 data-i18n="dy.balance">24h（96 × 15m）气象耦合精细化多能功率平衡</h2>
+              <div class="inline-tools">
+                <select id="dy-day-sel" class="ctl-select ctl-xs">
+                  <option value="0">D1</option><option value="1">D2</option><option value="2">D3</option>
+                  <option value="3">D4</option><option value="4">D5</option><option value="5">D6</option><option value="6">D7</option>
+                </select>
+                <span id="dy-meta" class="mono-dim">—</span>
+                <div class="sub-link-grp">
+                  <a href="/daily/input" class="btn btn-xs link-btn">输入数据</a>
+                  <a href="/daily/run" class="btn btn-xs link-btn">启动算法</a>
+                  <a href="/daily/output" class="btn btn-xs link-btn">输出结果</a>
+                  <a href="/daily/logs" class="btn btn-xs link-btn">运行日志</a>
+                </div>
+                <button id="dy-solve-btn" class="btn btn-primary btn-xs" data-i18n="act.solve_daily">求解日前</button>
+              </div>
+            </div>
+            <div class="canvas-wrap"><canvas id="cv-dy-balance"></canvas></div>
+          </div>
+          <div class="sc-panel polar-glass">
+            <div class="panel-head"><h2 data-i18n="dy.guidance">周前引导目标跟踪与柴油消耗</h2></div>
+            <div id="dy-guide-bars" class="bar-list"></div>
+            <div class="canvas-wrap"><canvas id="cv-dy-fuel"></canvas></div>
+          </div>
+        </div>
+        <div class="h-resizer" data-split-key="portal_daily" data-default-top="54"></div>
+        <div class="tier-row-bot">
+          <div class="sc-panel polar-glass">
+            <div class="panel-head"><h2 data-i18n="dy.loads">寒潮气温 × 分级负荷响应（基荷 / 柔性电采暖 / 可平移）</h2></div>
+            <div class="canvas-wrap"><canvas id="cv-dy-loads"></canvas></div>
+          </div>
+          <div class="sc-panel polar-glass">
+            <div class="panel-head"><h2 data-i18n="dy.reserve">96点孤岛旋转备用安全走廊（可用备用 vs 动态需求）</h2></div>
+            <div class="canvas-wrap"><canvas id="cv-dy-reserve"></canvas></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 5. 日内滚动大屏 ==================== -->
+      <section id="view-intraday" class="portal-view vsplit-view">
+        <div class="polar-banner" id="id-polar-banner"></div>
+        <div class="tier-row-top">
+          <div class="sc-panel polar-glass">
+            <div class="panel-head">
+              <h2 data-i18n="id.stitch">超短期风速 × 已执行轨迹与 16×15m 滚动窗口（首步 T0）</h2>
+              <div class="inline-tools">
+                <select id="id-roll-steps" class="ctl-select ctl-xs"><option value="4">4×15m</option><option value="8" selected>8×15m</option><option value="16">16×15m</option></select>
+                <select id="id-wind-delta" class="ctl-select ctl-xs"><option value="0">Wind 0%</option><option value="-0.15">Wind -15%</option><option value="-0.30">Wind -30%</option><option value="0.15">Wind +15%</option></select>
+                <div class="sub-link-grp">
+                  <a href="/intraday/input" class="btn btn-xs link-btn">输入数据</a>
+                  <a href="/intraday/run" class="btn btn-xs link-btn">启动算法</a>
+                  <a href="/intraday/output" class="btn btn-xs link-btn">输出结果</a>
+                  <a href="/intraday/logs" class="btn btn-xs link-btn">运行日志</a>
+                </div>
+                <button id="id-step-btn" class="btn btn-primary btn-xs" data-i18n="act.solve_hourly">单步滚动</button>
+                <button id="id-sim-btn" class="btn btn-xs" data-i18n="act.sim_rolling">闭环仿真</button>
+              </div>
+            </div>
+            <div class="canvas-wrap"><canvas id="cv-id-stitch"></canvas></div>
+          </div>
+          <div class="sc-panel polar-glass">
+            <div class="panel-head"><h2 data-i18n="id.exec_cmd">当前执行步（T0）精确下发定值</h2><span id="id-meta" class="mono-dim">—</span></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th data-i18n="col.device">设备 / 资源</th><th data-i18n="col.state">状态</th><th class="num" data-i18n="col.setpoint">下发定值</th></tr></thead>
+                <tbody id="id-cmd-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="h-resizer" data-split-key="portal_intraday" data-default-top="54"></div>
+        <div class="tier-row-bot">
+          <div class="sc-panel polar-glass">
+            <div class="panel-head"><h2 data-i18n="id.h2soc">滚动窗口实时 SOC (%) &amp; 储氢 (kg) 动态轨迹</h2></div>
+            <div class="canvas-wrap"><canvas id="cv-id-h2soc"></canvas></div>
+          </div>
+          <div class="sc-panel polar-glass">
+            <div class="panel-head"><h2 data-i18n="id.contrib">扰动吸收与多能实时贡献分解</h2></div>
+            <div class="canvas-wrap"><canvas id="cv-id-contrib"></canvas></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 6. 柴油机与风光氢储资产 ==================== -->
+      <section id="view-assets" class="portal-view">
+        <div class="toolbar-row">
+          <div class="inline-tools"><h2 data-i18n="nav.assets">柴油与风光氢储</h2><span class="mono-dim" data-i18n="panel.fuel_curve">油耗曲线</span></div>
+          <div class="inline-tools">
+            <button id="btn-save-case" class="btn btn-primary btn-sm" data-i18n="act.save_case">保存配置</button>
+            <button id="btn-reset-case" class="btn btn-danger btn-sm" data-i18n="act.reset_case">恢复默认算例</button>
+          </div>
+        </div>
+        <div class="assets-grid">
+          <div class="sc-panel">
+            <div class="panel-head"><h2 data-i18n="panel.diesel_list">柴油发电机组与多能设备参数</h2></div>
+            <div class="table-wrap">
+              <table class="data-table edit-table">
+                <thead><tr><th data-i18n="col.device">设备</th><th data-i18n="col.type">类型</th><th class="num" data-i18n="col.min_p">最小(kW)</th><th class="num" data-i18n="col.max_p">最大(kW)</th><th class="num" data-i18n="col.cap_param">容量/油价</th><th class="num" data-i18n="col.eff_param">效率/系数</th></tr></thead>
+                <tbody id="tb-assets"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="sc-panel">
+            <div class="panel-head"><h2 data-i18n="panel.fuel_curve_title">分段线性油耗曲线 (kW / L·h⁻¹)</h2><select id="dg-curve-select" class="ctl-select ctl-xs"></select></div>
+            <div class="curve-vsplit">
+              <div class="canvas-wrap"><canvas id="cv-fuel-curve"></canvas></div>
+              <div class="h-resizer" data-split-key="portal_fuel_curve" data-default-top="56"></div>
+              <div class="table-wrap">
+                <table class="data-table edit-table">
+                  <thead><tr><th>#</th><th class="num" data-i18n="col.power_kw">出力(kW)</th><th class="num" data-i18n="col.lph">油耗(L/h)</th><th class="num" data-i18n="col.sfc">比油耗</th></tr></thead>
+                  <tbody id="tb-fuel-curve"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 7. 安全与求解器 ==================== -->
+      <section id="view-solver" class="portal-view">
+        <div class="toolbar-row">
+          <div class="inline-tools"><h2 data-i18n="nav.solver">安全与求解器</h2></div>
+          <div class="inline-tools">
+            <button id="btn-save-security" class="btn btn-primary btn-sm" data-i18n="act.save_sec">保存安全参数</button>
+          </div>
+        </div>
+        <div class="sc-panel form-panel">
+          <div class="compact-form-grid">
+            <label><span data-i18n="fld.time_limit">求解时限(s)</span><input id="inp-timelimit" type="number" min="1" max="300" value="30"></label>
+            <label><span data-i18n="fld.mip_gap">MIP Gap</span><input id="inp-mipgap" type="number" min="0" max="0.2" step="0.005" value="0.015"></label>
+            <label><span data-i18n="fld.islanded">运行模式</span><select id="inp-islanded"><option value="true" data-i18n="mode.islanded">孤岛模式</option><option value="false" data-i18n="mode.grid">并网联络</option></select></label>
+            <label><span data-i18n="fld.load_res">负荷备用比</span><input id="inp-load-res" type="number" min="0" max="0.5" step="0.01"></label>
+            <label><span data-i18n="fld.wind_res">风电备用比</span><input id="inp-wind-res" type="number" min="0" max="0.5" step="0.01"></label>
+            <label><span data-i18n="fld.pv_res">光伏备用比</span><input id="inp-pv-res" type="number" min="0" max="0.5" step="0.01"></label>
+            <label><span data-i18n="fld.gf_ratio">构网占比</span><input id="inp-gf-ratio" type="number" min="0" max="1" step="0.05"></label>
+            <label><span data-i18n="fld.curt_pen">弃电惩罚</span><input id="inp-curt-pen" type="number" min="0" max="50" step="0.05"></label>
+          </div>
+        </div>
+        <div class="tier-row-bot">
+          <div class="sc-panel">
+            <div class="panel-head"><h2 data-i18n="panel.solvers">严格 MILP 求解器状态</h2></div>
+            <div class="table-wrap"><table class="data-table"><thead><tr><th data-i18n="col.solver">求解器</th><th data-i18n="col.state">状态</th><th data-i18n="col.backend">接口</th><th data-i18n="col.detail">诊断</th></tr></thead><tbody id="tb-solvers"></tbody></table></div>
+          </div>
+          <div class="sc-panel">
+            <div class="panel-head"><h2 data-i18n="panel.runtime">实时设备状态快照</h2><button id="btn-reset-rt" class="btn btn-danger btn-xs" data-i18n="act.reset_rt">重置实时状态</button></div>
+            <div class="table-wrap"><table class="data-table"><thead><tr><th data-i18n="col.device">设备</th><th data-i18n="col.state">状态</th><th class="num" data-i18n="col.val">当前值</th></tr></thead><tbody id="tb-runtime"></tbody></table></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 8. 控制与审计 ==================== -->
+      <section id="view-control" class="portal-view">
+        <div class="toolbar-row">
+          <div class="inline-tools"><h2 data-i18n="nav.control">控制与审计</h2><span id="ctrl-auto-badge" class="pill pill-ok">—</span><span id="ctrl-refs" class="mono-dim">—</span></div>
+          <div class="inline-tools">
+            <button class="btn btn-sm" data-control="pause" data-i18n="act.pause">暂停自动滚动</button>
+            <button class="btn btn-sm" data-control="resume" data-i18n="act.resume">恢复自动滚动</button>
+            <button class="btn btn-danger btn-sm" data-control="rollback" data-i18n="act.rollback">版本回退</button>
+          </div>
+        </div>
+        <div class="sc-panel" style="flex:1">
+          <div class="panel-head"><h2 data-i18n="panel.audit">调度操作与柴油消耗量统计审计</h2></div>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th data-i18n="col.time">时间 (UTC)</th><th data-i18n="col.action">动作</th><th data-i18n="col.plan_id">关联计划</th><th data-i18n="col.detail">详情</th></tr></thead><tbody id="tb-audit"></tbody></table></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 高危操作确认弹窗 -->
+  <div id="confirm-modal" class="modal-backdrop" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div class="modal-head"><h3 id="modal-title">—</h3></div>
+      <div class="modal-body" id="modal-body">—</div>
+      <div class="modal-foot">
+        <button id="modal-cancel" class="btn btn-sm" data-i18n="act.cancel">取消</button>
+        <button id="modal-confirm" class="btn btn-danger btn-sm" data-i18n="act.confirm">确认执行</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/shared/ui-i18n.js"></script>
+  <script src="/static/shared/charts.js"></script>
+  <script src="/static/portal/portal.js"></script>
+</body>
+</html>

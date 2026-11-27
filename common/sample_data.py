@@ -6,93 +6,352 @@ from .schemas import (
     Battery,
     CaseData,
     DieselGenerator,
+    Electrolyzer,
     FlexibleLoad,
     Forecast,
+    FuelCell,
     FuelCurvePoint,
     GridConnection,
-    HorizonConfig,
-    HorizonName,
-    NetworkModel,
-    OptimizationParameters,
+    GridSecurityConfig,
+    HydrogenSystem,
+    HydrogenTank,
     Renewable,
 )
 
 
-def _profile(base: float, amplitude: float, phase: float = 0.0) -> list[float]:
-    values = []
+def _qinling_demand_profile() -> list[float]:
+    """南极秦岭站 168 小时刚性基荷曲线 (kW)。
+
+    包含站区科研实验、生命保障、通信导航及低温伴热等刚性负荷：
+    日间科考与站务高峰 ~210 kW，夜间低谷 ~145 kW，叠加周内寒潮低温负荷抬升。
+    """
+    values: list[float] = []
     for hour in range(168):
-        daily = math.sin((hour % 24 - 7) * math.pi / 12)
-        weekly = 0.08 * math.sin((hour / 168 + phase) * math.pi * 2)
-        values.append(round(max(0.0, base + amplitude * daily + base * weekly), 3))
+        hod = hour % 24
+        # 日内双峰特征：上午科研作业 + 傍晚生活采暖峰
+        diurnal = 26.0 * math.sin((hod - 7) * math.pi / 12.0) + 12.0 * math.sin((hod - 15) * math.pi / 6.0)
+        # 第 4~5 天遭遇寒潮降温，刚性保温负荷略增
+        cold_snap = 24.0 * math.exp(-((hour - 108.0) / 18.0) ** 2)
+        values.append(round(max(120.0, 172.0 + diurnal + cold_snap), 2))
     return values
 
 
+def _qinling_wind_profile() -> list[float]:
+    """南极罗斯海恩克斯堡岛（秦岭站）168 小时风电可用出力曲线 (kW)。
+
+    恩克斯堡岛以强下降风著称，同时伴随阶段性静风窗口（第 3~4 天低风期，考验氢储长时支撑能力）。
+    """
+    values: list[float] = []
+    for hour in range(168):
+        # 第 1~2 天强风富余（利于电解槽制氢蓄能），第 4~5 天静风/弱风，第 6~7 天风力恢复
+        synoptic = 135.0 + 75.0 * math.cos((hour - 18.0) * math.pi / 72.0)
+        katabatic = 38.0 * math.sin((hour + 3.0) * math.pi / 12.0)
+        # 第 96~116 小时深度低风窗口
+        calm_dip = -95.0 * math.exp(-((hour - 104.0) / 11.0) ** 2)
+        val = max(8.0, min(250.0, synoptic + katabatic + calm_dip))
+        values.append(round(val, 2))
+    return values
+
+
+def _qinling_pv_profile() -> list[float]:
+    """南极秦岭站南半球夏季高日照 168 小时光伏可用出力曲线 (kW)。
+
+    高纬度极昼期日照时间长（每日有效光照约 18~20 小时），叠加第 4~5 天阴雪云层衰减。
+    """
+    values: list[float] = []
+    for hour in range(168):
+        hod = hour % 24
+        # 南极夏季高纬度宽日照波峰，午夜仍有低仰角散射光照
+        solar_angle = max(0.0, math.sin((hod - 3.5) * math.pi / 19.0))
+        base_pv = 22.0 + 225.0 * (solar_angle**1.35)
+        # 第 4~5 天暴雪云层遮挡导致光照减半
+        blizzard_cloud = 1.0 - 0.58 * math.exp(-((hour - 108.0) / 16.0) ** 2)
+        val = max(0.0, min(260.0, base_pv * blizzard_cloud))
+        values.append(round(val, 2))
+    return values
+
+
+def qinling_weather_profile(
+    steps: int,
+    interval_minutes: int,
+    start_hour: float = 0.0,
+    wind_kw: list[float] | None = None,
+    pv_kw: list[float] | None = None,
+) -> dict:
+    """生成与南极秦岭站风光荷物理自洽的极地气象场序列与极端窗口标注。
+
+    物理耦合机制：
+    1. 恩克斯堡岛下降风速 (m/s) 与风电可用出力三次方/额定特性耦合；
+    2. 南极夏季极昼太阳辐照度 (W/m²) 与光伏可用出力耦合（含 D4~D5 暴雪云层衰减）；
+    3. 站区环境气温 (°C) 在 D4~D5 寒潮谷底骤降至 -23°C 以下，驱动站区电采暖与保温负荷抬升。
+    """
+    wind_speed_ms: list[float] = []
+    irradiance_wm2: list[float] = []
+    temperature_c: list[float] = []
+    regimes: list[str] = []
+
+    dt_h = interval_minutes / 60.0
+    for idx in range(steps):
+        hour = (start_hour + idx * dt_h) % 168.0
+        hod = hour % 24.0
+
+        # 风速反演（若提供了风电序列则与之严格对齐）
+        if wind_kw is not None and idx < len(wind_kw):
+            w_ratio = max(0.0, min(1.0, float(wind_kw[idx]) / 250.0))
+            if w_ratio >= 0.96:
+                ws = 13.8 + 4.2 * max(0.0, math.sin((hour + 3.0) * math.pi / 12.0))
+            else:
+                ws = 2.8 + 10.7 * (w_ratio ** 0.36)
+        else:
+            synoptic = 10.2 + 4.8 * math.cos((hour - 18.0) * math.pi / 72.0)
+            katabatic = 2.2 * math.sin((hour + 3.0) * math.pi / 12.0)
+            calm_dip = -6.2 * math.exp(-((hour - 104.0) / 11.0) ** 2)
+            ws = max(2.2, min(19.5, synoptic + katabatic + calm_dip))
+
+        # 辐照度反演（与光伏序列对齐）
+        if pv_kw is not None and idx < len(pv_kw):
+            irr = max(0.0, float(pv_kw[idx]) * 3.55)
+        else:
+            solar_angle = max(0.0, math.sin((hod - 3.5) * math.pi / 19.0))
+            blizzard_cloud = 1.0 - 0.58 * math.exp(-((hour - 108.0) / 16.0) ** 2)
+            irr = max(0.0, (78.0 + 810.0 * (solar_angle ** 1.35)) * blizzard_cloud)
+
+        # 环境温度（南极夏季基线 -7.5°C + 日变化 + D4~D5 寒潮暴雪骤降）
+        diurnal_t = 3.2 * math.sin((hod - 8.5) * math.pi / 12.0)
+        cold_snap_t = -14.8 * math.exp(-((hour - 108.0) / 17.5) ** 2)
+        temp = -7.5 + diurnal_t + cold_snap_t
+
+        wind_speed_ms.append(round(ws, 2))
+        irradiance_wm2.append(round(irr, 1))
+        temperature_c.append(round(temp, 1))
+
+        if temp <= -15.5 or (90.0 <= hour <= 124.0):
+            regimes.append("blizzard")
+        elif ws >= 11.4:
+            regimes.append("katabatic_wind")
+        else:
+            regimes.append("polar_day")
+
+    # 聚合连续极端天气走廊区间，供前端 Canvas 底图高亮
+    windows: list[dict] = []
+    cur_kind: str | None = None
+    cur_start = 0
+    for idx, reg in enumerate(regimes):
+        if reg in ("blizzard", "katabatic_wind"):
+            if cur_kind != reg:
+                if cur_kind is not None:
+                    windows.append({"kind": cur_kind, "start_idx": cur_start, "end_idx": idx - 1})
+                cur_kind = reg
+                cur_start = idx
+        else:
+            if cur_kind is not None:
+                windows.append({"kind": cur_kind, "start_idx": cur_start, "end_idx": idx - 1})
+                cur_kind = None
+    if cur_kind is not None:
+        windows.append({"kind": cur_kind, "start_idx": cur_start, "end_idx": len(regimes) - 1})
+
+    return {
+        "steps": steps,
+        "interval_minutes": interval_minutes,
+        "wind_speed_ms": wind_speed_ms,
+        "irradiance_wm2": irradiance_wm2,
+        "temperature_c": temperature_c,
+        "regimes": regimes,
+        "windows": windows,
+    }
+
+
 def default_case() -> CaseData:
-    base_forecast = Forecast(
-        demand_kw=_profile(520, 120),
-        wind_kw=[max(0.0, 135 + 80 * math.sin((h + 4) * math.pi / 12)) for h in range(168)],
-        pv_kw=[max(0.0, 300 * math.sin((h % 24 - 6) * math.pi / 12)) for h in range(168)],
-        reserve_fraction=0.1,
-    )
-    daily_forecast = Forecast(
-        demand_kw=[round(v, 3) for v in _quarter_hour_profile(base_forecast.demand_kw[:24])],
-        wind_kw=[round(v, 3) for v in _quarter_hour_profile(base_forecast.wind_kw[:24])],
-        pv_kw=[round(v, 3) for v in _quarter_hour_profile(base_forecast.pv_kw[:24])],
-        reserve_fraction=0.1,
-    )
-    hourly_forecast = Forecast(
-        demand_kw=daily_forecast.demand_kw[:16], wind_kw=daily_forecast.wind_kw[:16], pv_kw=daily_forecast.pv_kw[:16], reserve_fraction=0.1,
-    )
+    """构建南极秦岭站风-光-氢-储-柴-荷高比例新能源孤岛微电网典型算例。"""
     return CaseData(
+        station_name="南极秦岭站高比例新能源微电网",
         generators=[
             DieselGenerator(
-                id="dg1", name="柴油机组 1", min_power_kw=80, max_power_kw=420,
-                ramp_up_kw_per_step=180, ramp_down_kw_per_step=180,
-                min_up_steps=2, min_down_steps=2, startup_cost=28, shutdown_cost=6,
-                fuel_price_per_liter=7.5, initial_on=True, initial_power_kw=160,
-                fuel_curve=[FuelCurvePoint(power_kw=80, liters_per_hour=25), FuelCurvePoint(power_kw=200, liters_per_hour=43), FuelCurvePoint(power_kw=320, liters_per_hour=65), FuelCurvePoint(power_kw=420, liters_per_hour=86)],
+                id="dg1",
+                name="主用极寒柴油机组 1#",
+                min_power_kw=50.0,
+                max_power_kw=250.0,
+                ramp_up_kw_per_step=200.0,
+                ramp_down_kw_per_step=200.0,
+                ramp_up_kw_per_hour=240.0,
+                ramp_down_kw_per_hour=240.0,
+                min_up_steps=2,
+                min_down_steps=2,
+                min_up_minutes=60,
+                min_down_minutes=60,
+                startup_cost=45.0,
+                shutdown_cost=12.0,
+                fuel_price_per_liter=14.5,
+                grid_forming=True,
+                initial_on=False,
+                initial_power_kw=0.0,
+                initial_down_steps=4,
+                fuel_curve=[
+                    FuelCurvePoint(power_kw=50.0, liters_per_hour=16.5),
+                    FuelCurvePoint(power_kw=120.0, liters_per_hour=31.0),
+                    FuelCurvePoint(power_kw=190.0, liters_per_hour=47.5),
+                    FuelCurvePoint(power_kw=250.0, liters_per_hour=63.0),
+                ],
             ),
             DieselGenerator(
-                id="dg2", name="柴油机组 2", min_power_kw=50, max_power_kw=260,
-                ramp_up_kw_per_step=120, ramp_down_kw_per_step=120,
-                min_up_steps=2, min_down_steps=2, startup_cost=20, shutdown_cost=5,
-                fuel_price_per_liter=7.5, initial_on=False,
-                fuel_curve=[FuelCurvePoint(power_kw=50, liters_per_hour=17), FuelCurvePoint(power_kw=120, liters_per_hour=28), FuelCurvePoint(power_kw=200, liters_per_hour=43), FuelCurvePoint(power_kw=260, liters_per_hour=56)],
+                id="dg2",
+                name="备用极寒柴油机组 2#",
+                min_power_kw=30.0,
+                max_power_kw=150.0,
+                ramp_up_kw_per_step=150.0,
+                ramp_down_kw_per_step=150.0,
+                ramp_up_kw_per_hour=180.0,
+                ramp_down_kw_per_hour=180.0,
+                min_up_steps=2,
+                min_down_steps=2,
+                min_up_minutes=60,
+                min_down_minutes=60,
+                startup_cost=30.0,
+                shutdown_cost=8.0,
+                fuel_price_per_liter=14.5,
+                grid_forming=True,
+                initial_on=False,
+                initial_power_kw=0.0,
+                initial_down_steps=4,
+                fuel_curve=[
+                    FuelCurvePoint(power_kw=30.0, liters_per_hour=10.8),
+                    FuelCurvePoint(power_kw=75.0, liters_per_hour=20.6),
+                    FuelCurvePoint(power_kw=115.0, liters_per_hour=30.2),
+                    FuelCurvePoint(power_kw=150.0, liters_per_hour=39.8),
+                ],
             ),
         ],
         renewables=[
-            Renewable(id="wind", name="风电", kind="wind", capacity_kw=240),
-            Renewable(id="pv", name="光伏", kind="pv", capacity_kw=300),
+            Renewable(
+                id="wind",
+                name="抗极寒风电阵列",
+                kind="wind",
+                capacity_kw=250.0,
+                curtailment_cost_per_kwh=0.75,
+                forecast_uncertainty_fraction=0.14,
+            ),
+            Renewable(
+                id="pv",
+                name="极昼双面光伏阵列",
+                kind="pv",
+                capacity_kw=260.0,
+                curtailment_cost_per_kwh=0.70,
+                forecast_uncertainty_fraction=0.10,
+            ),
         ],
         batteries=[
-            Battery(id="bat1", name="储能 1", capacity_kwh=600, max_charge_kw=180, max_discharge_kw=180,
-                    charge_efficiency=0.95, discharge_efficiency=0.95, min_soc=0.1, max_soc=0.95,
-                    initial_soc=0.5, terminal_soc=0.5, degradation_cost_per_kwh=0.04),
+            Battery(
+                id="bat1",
+                name="构网型磷酸铁锂储能 1#",
+                capacity_kwh=800.0,
+                max_charge_kw=260.0,
+                max_discharge_kw=260.0,
+                charge_efficiency=0.95,
+                discharge_efficiency=0.95,
+                min_soc=0.15,
+                max_soc=0.92,
+                initial_soc=0.55,
+                terminal_soc=0.50,
+                degradation_cost_per_kwh=0.04,
+                grid_forming=True,
+                reserve_duration_hours=0.5,
+            ),
         ],
-        flexible_loads=[FlexibleLoad(id="flex1", name="可调负荷", min_kw=20, max_kw=100, shiftable_energy_kwh=1440)],
-        grid=GridConnection(import_limit_kw=500, export_limit_kw=220, import_price_per_kwh=0.9, export_price_per_kwh=0.25),
-        forecast=base_forecast,
-        fuel_price_per_liter=7.5,
-        optimization=OptimizationParameters(),
-        network_model=NetworkModel(
-            name="默认园区电网模型", base_mva=1.0,
-            buses=[{"id": "B1", "name": "园区母线", "voltage_kv": 10.0}],
-            lines=[], parameters={"frequency_hz": 50, "operating_mode": "island_or_grid"},
+        hydrogen_systems=[
+            HydrogenSystem(
+                id="h2_sys1",
+                name="绿电制氢-储氢-燃料电池系统",
+                electrolyzer=Electrolyzer(
+                    id="ely1",
+                    name="PEM 电解槽 1#",
+                    min_power_kw=15.0,
+                    max_power_kw=180.0,
+                    kwh_per_kg_h2=52.0,
+                    ramp_up_kw_per_hour=360.0,
+                    ramp_down_kw_per_hour=360.0,
+                    startup_cost=3.0,
+                    om_cost_per_kwh=0.015,
+                    initial_on=False,
+                    initial_power_kw=0.0,
+                ),
+                tank=HydrogenTank(
+                    id="tank1",
+                    name="高压固态/气态储氢罐组",
+                    capacity_kg=120.0,
+                    min_level_fraction=0.12,
+                    max_level_fraction=0.95,
+                    initial_level_fraction=0.45,
+                    terminal_level_fraction=0.42,
+                    self_discharge_per_hour=0.0,
+                ),
+                fuel_cell=FuelCell(
+                    id="fc1",
+                    name="氢燃料电池热电联产机组",
+                    min_power_kw=10.0,
+                    max_power_kw=120.0,
+                    kg_h2_per_kwh=0.060,
+                    ramp_up_kw_per_hour=240.0,
+                    ramp_down_kw_per_hour=240.0,
+                    startup_cost=4.0,
+                    om_cost_per_kwh=0.025,
+                    grid_forming=False,
+                    initial_on=False,
+                    initial_power_kw=0.0,
+                ),
+                allow_simultaneous_operation=False,
+            )
+        ],
+        flexible_loads=[
+            FlexibleLoad(
+                id="flex_heat",
+                name="站区柔性电采暖/融雪负荷",
+                category="thermal_flexible",
+                priority="flexible",
+                min_kw=15.0,
+                max_kw=65.0,
+                nominal_kw=38.0,
+                shiftable_energy_kwh=912.0,
+                energy_tolerance_fraction=0.10,
+                adjustment_cost_per_kwh=0.03,
+            ),
+            FlexibleLoad(
+                id="flex_lab",
+                name="可平移科研/制冰后勤负荷",
+                category="shiftable",
+                priority="deferrable",
+                min_kw=0.0,
+                max_kw=45.0,
+                nominal_kw=18.0,
+                shiftable_energy_kwh=432.0,
+                energy_tolerance_fraction=0.0,
+                adjustment_cost_per_kwh=0.02,
+            ),
+        ],
+        grid=GridConnection(
+            islanded=True,
+            import_limit_kw=0.0,
+            export_limit_kw=0.0,
+            import_price_per_kwh=0.0,
+            export_price_per_kwh=0.0,
         ),
-        horizon_configs={
-            HorizonName.weekly: HorizonConfig(input_interval_minutes=60, forecast=base_forecast),
-            HorizonName.daily: HorizonConfig(input_interval_minutes=15, forecast=daily_forecast),
-            HorizonName.hourly: HorizonConfig(input_interval_minutes=15, forecast=hourly_forecast),
-        },
+        security=GridSecurityConfig(
+            load_reserve_fraction=0.10,
+            wind_reserve_fraction=0.14,
+            pv_reserve_fraction=0.10,
+            min_grid_forming_ratio=0.35,
+            min_grid_forming_kw=80.0,
+            max_renewable_penetration=1.0,
+            max_lost_load_fraction=0.25,
+            renewable_curtailment_penalty=0.70,
+            lost_load_penalty=20000.0,
+            diesel_carbon_kg_per_liter=2.68,
+            baseline_diesel_l_per_kwh=0.28,
+        ),
+        forecast=Forecast(
+            demand_kw=_qinling_demand_profile(),
+            wind_kw=_qinling_wind_profile(),
+            pv_kw=_qinling_pv_profile(),
+            reserve_fraction=0.10,
+        ),
+        fuel_price_per_liter=14.5,
     )
-
-
-def _quarter_hour_profile(values: list[float]) -> list[float]:
-    result: list[float] = []
-    for index in range(len(values) * 4):
-        position = index / 4
-        lower = min(int(position), len(values) - 1)
-        upper = min(lower + 1, len(values) - 1)
-        fraction = position - lower
-        result.append(values[lower] + (values[upper] - values[lower]) * fraction)
-    return result
