@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="sci-fi-cyan" data-color-scheme="dark">
+<html lang="zh-CN" translate="no" class="notranslate" data-theme="sci-fi-cyan" data-color-scheme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="google" content="notranslate">
   <title>南极秦岭站高比例新能源微电网调度中心</title>
   <link rel="stylesheet" href="/static/shared/ui-theme.css">
   <link rel="stylesheet" href="/static/portal/portal.css">
@@ -39,6 +40,7 @@
         </select>
         <button id="btn-refresh" type="button" class="btn btn-sm" title="刷新" data-i18n="act.refresh">刷新</button>
         <span id="mode-pill" class="pill pill-ok" data-i18n="mode.islanded">孤岛模式</span>
+        <span id="polar-badge" class="polar-badge" title="74°56'S, 163°42'E">74°56'S</span>
         <span id="conn-pill" class="pill pill-info" data-i18n="status.connecting">连接中</span>
       </div>
     </div>
@@ -51,6 +53,9 @@
 
     <div class="topbar-right">
       <button id="btn-cascade" type="button" class="btn btn-primary btn-sm" data-i18n="act.cascade">三层联动</button>
+      <button id="btn-theme-swatch" class="btn btn-sm btn-swatch" type="button" aria-expanded="false" title="14 UI Themes Palette">
+        <span class="swatch-dot-pair"><i></i><i></i></span>
+      </button>
       <select id="theme-select" class="ctl-select" aria-label="Theme" title="14 UI Themes"></select>
       <select id="lang-select" class="ctl-select" aria-label="Language">
         <option value="zh-CN">中文</option>
@@ -201,6 +206,10 @@
               </table>
             </div>
             <div class="panel-subhead" data-i18n="sys.mix">一次电源发电结构</div>
+            <div class="mini-viz-strip" style="grid-template-columns:1.25fr 1fr">
+              <div class="mini-viz-card"><svg id="svg-sys-mix"></svg></div>
+              <div class="mini-viz-card"><svg id="svg-sys-pen"></svg></div>
+            </div>
             <div id="sys-mix-bars" class="bar-list"></div>
           </div>
 

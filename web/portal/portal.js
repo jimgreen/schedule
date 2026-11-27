@@ -20,8 +20,9 @@
       'kpi.pen': '绿电渗透', 'kpi.util': '消纳率', 'kpi.diesel': '柴油消耗', 'kpi.saved': '估算节油',
       'kpi.carbon': '减碳量', 'kpi.h2': '储氢余量', 'kpi.soc': '储能 SOC', 'kpi.zero': '零柴时段', 'kpi.sec': '安全校核',
       'sec.pass': '安全通过', 'sec.warn': '存在告警',
-      'sys.tier_cmp': '三层协同运行对比', 'sys.mix': '一次电源发电结构', 'sys.topology': '秦岭站风-光-氢-储-柴-荷多能流拓扑',
-      'sys.storage_sec': '氢储液位与孤岛安全裕度', 'sys.sec_bars': '安全边界余量', 'sys.unit_status': '当前步长机组出力', 'sys.trend': '全站源-氢-储-柴-荷联合运行曲线',
+      'sys.tier_cmp': '三层协同运行对比', 'sys.mix': '一次电源发电结构', 'sys.kpi_grid': '绿电消纳与减柴绩效', 'sys.topology': '秦岭站风-光-氢-储-柴-荷多能流拓扑',
+      'sys.storage_sec': '氢储液位与孤岛安全裕度', 'sys.sec_bars': '安全边界余量', 'sys.unit_status': '当前步长机组出力与负载率', 'sys.trend': '全站源-氢-储-柴-荷联合运行曲线',
+      'm.ren_used': '绿电消纳', 'm.curtail': '弃风弃光', 'm.h2_prod': '绿电制氢',
       'wk.balance': '7日（168 × 1h）全景风光氢储柴功率平衡', 'wk.daily_bars': 'D1–D7 分日绿电 / 制氢 / 柴油对比',
       'wk.h2_soc': '跨日储氢罐 (kg) & 储能 SOC (%) 大循环轨迹', 'wk.gantt': '168h 关键机组启停甘特图与累计油耗',
       'dy.balance': '24h（96 × 15m）精细化多能功率平衡', 'dy.guidance': '周前引导目标跟踪与柴油消耗',
@@ -62,8 +63,9 @@
       'kpi.pen': 'Green Share', 'kpi.util': 'Utilization', 'kpi.diesel': 'Diesel', 'kpi.saved': 'Saved',
       'kpi.carbon': 'CO2 Saved', 'kpi.h2': 'H2 Tank', 'kpi.soc': 'BESS SOC', 'kpi.zero': 'Zero-DG', 'kpi.sec': 'Security',
       'sec.pass': 'PASS', 'sec.warn': 'ALERT',
-      'sys.tier_cmp': '3-Tier Coordination', 'sys.mix': 'Primary Supply Mix', 'sys.topology': 'Wind-PV-H2-BESS-Diesel-Load Live Topology',
-      'sys.storage_sec': 'H2 / BESS & Islanded Security', 'sys.sec_bars': 'Security Margins', 'sys.unit_status': 'Step Power Snapshot', 'sys.trend': 'Station Multi-Energy Curve',
+      'sys.tier_cmp': '3-Tier Coordination', 'sys.mix': 'Primary Supply Mix', 'sys.kpi_grid': 'Green Utilization & Savings', 'sys.topology': 'Wind-PV-H2-BESS-Diesel-Load Live Topology',
+      'sys.storage_sec': 'H2 / BESS & Islanded Security', 'sys.sec_bars': 'Security Margins', 'sys.unit_status': 'Step Output & Load Factor', 'sys.trend': 'Station Multi-Energy Curve',
+      'm.ren_used': 'Green Used', 'm.curtail': 'Curtailment', 'm.h2_prod': 'H2 Produced',
       'wk.balance': '7-Day (168×1h) Power Balance', 'wk.daily_bars': 'D1–D7 Green / H2 / Diesel Breakdown',
       'wk.h2_soc': 'Multi-Day H2 Tank (kg) & SOC (%)', 'wk.gantt': '168h Unit Commitment Gantt & Fuel',
       'dy.balance': '24h (96×15m) Power Balance', 'dy.guidance': 'Weekly Guidance & Diesel Rate',
@@ -103,8 +105,9 @@
       'kpi.pen': 'Доля ВИЭ', 'kpi.util': 'Освоение', 'kpi.diesel': 'Дизель', 'kpi.saved': 'Экономия',
       'kpi.carbon': 'CO2', 'kpi.h2': 'Запас H2', 'kpi.soc': 'АКБ SOC', 'kpi.zero': 'Без ДГУ', 'kpi.sec': 'Защита',
       'sec.pass': 'НОРМА', 'sec.warn': 'ТРЕВОГА',
-      'sys.tier_cmp': 'Сравнение 3 уровней', 'sys.mix': 'Структура генерации', 'sys.topology': 'Потоки мощности ВИЭ–H2–АКБ–ДГУ',
-      'sys.storage_sec': 'Уровни H2/АКБ и защита', 'sys.sec_bars': 'Запасы надёжности', 'sys.unit_status': 'Мощности шага', 'sys.trend': 'Сводный график станции',
+      'sys.tier_cmp': 'Сравнение 3 уровней', 'sys.mix': 'Структура генерации', 'sys.kpi_grid': 'ВИЭ и экономия топлива', 'sys.topology': 'Потоки мощности ВИЭ–H2–АКБ–ДГУ',
+      'sys.storage_sec': 'Уровни H2/АКБ и защита', 'sys.sec_bars': 'Запасы надёжности', 'sys.unit_status': 'Мощность и загрузка узлов', 'sys.trend': 'Сводный график станции',
+      'm.ren_used': 'Освоено ВИЭ', 'm.curtail': 'Ограничение', 'm.h2_prod': 'Выраб. H2',
       'wk.balance': 'Баланс 7 сут. (168×1ч)', 'wk.daily_bars': 'Дни D1–D7: ВИЭ / H2 / Дизель',
       'wk.h2_soc': 'Цикл H2 (кг) и SOC (%)', 'wk.gantt': 'Гант 168ч и расход топлива',
       'dy.balance': 'Суточный баланс (96×15м)', 'dy.guidance': 'Недельный ориентир и расход',
@@ -413,19 +416,34 @@
     const line = (x1, y1, x2, y2, kw, color, rev = false) => {
       const act = Math.abs(kw) > 0.5;
       const sw = act ? Math.min(5, 1.8 + Math.abs(kw) / 70) : 1.4;
-      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${act ? color : P.grid}" stroke-width="${sw}" class="${act ? (rev ? 'flow-rev' : 'flow-anim') : ''}" stroke-linecap="round"/>`;
+      const glow = act && P.dark ? 'filter="url(#topo-glow)"' : '';
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${act ? color : P.grid}" stroke-width="${sw}" class="${act ? (rev ? 'flow-rev' : 'flow-anim') : ''}" ${glow} stroke-linecap="round"/>`;
     };
-    const node = (x, y, wb, hb, title, val, sub, color) => `
+    const node = (x, y, wb, hb, title, val, sub, color, pct = 0) => {
+      const barW = ((wb - 20) * Math.max(0, Math.min(100, Number(pct || 0)))) / 100;
+      return `
       <g transform="translate(${x},${y})">
         <rect width="${wb}" height="${hb}" rx="7" fill="${P.bg}" stroke="${color}" stroke-width="1.5"/>
         <rect width="4" height="${hb}" rx="2" fill="${color}"/>
-        <text x="12" y="18" fill="${P.axis}" font-size="11" font-family="Inter,sans-serif">${title}</text>
-        <text x="12" y="38" fill="${P.text}" font-size="15" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
-        <text x="12" y="53" fill="${P.axis}" font-size="10.5" font-family="JetBrains Mono,Consolas,monospace">${sub}</text>
+        <text x="12" y="17" fill="${P.axis}" font-size="10.5" font-family="Inter,sans-serif">${title}</text>
+        <text x="12" y="36" fill="${P.text}" font-size="14.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
+        <text x="12" y="50" fill="${P.axis}" font-size="10" font-family="JetBrains Mono,Consolas,monospace">${sub}</text>
+        <rect x="12" y="${hb - 7}" width="${wb - 20}" height="3" rx="1.5" fill="${P.subtle}"/>
+        <rect x="12" y="${hb - 7}" width="${barW.toFixed(1)}" height="3" rx="1.5" fill="${color}"/>
       </g>`;
+    };
+    const h2Cap = st.snapshot?.case?.hydrogen_systems?.[0]?.tank?.capacity_kg || 120;
+    const windAvail = Math.max(1, Number(row?.wind_available_kw || 300));
+    const pvAvail = Math.max(1, Number(row?.pv_available_kw || 150));
 
     svg.innerHTML = `
-      <rect x="245" y="148" width="330" height="32" rx="6" fill="${P.subtle}" stroke="${P.wind}" stroke-width="1.8"/>
+      <defs>
+        <filter id="topo-glow" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="2.4" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <rect x="245" y="148" width="330" height="32" rx="6" fill="${P.subtle}" stroke="${P.wind}" stroke-width="1.8" ${P.dark ? 'filter="url(#topo-glow)"' : ''}/>
       <text x="410" y="168" text-anchor="middle" fill="${P.text}" font-size="12" font-weight="700">${t('s.bus')} · 400V AC</text>
       ${line(130, 86, 300, 148, w, P.wind)}
       ${line(410, 86, 410, 148, pv, P.pv)}
@@ -433,12 +451,12 @@
       ${line(130, 240, 300, 180, batNet, P.bess, batNet < 0)}
       ${line(410, 240, 410, 180, h2Net, h2Net >= 0 ? P.fc : P.ely, h2Net < 0)}
       ${line(520, 180, 690, 240, baseLoad + flexLoad, P.load)}
-      ${node(45, 22, 170, 64, t('s.wind'), `${w.toFixed(1)} kW`, `Avail ${(row?.wind_available_kw ?? 0).toFixed(0)} kW`, P.wind)}
-      ${node(325, 22, 170, 64, t('s.pv'), `${pv.toFixed(1)} kW`, `Avail ${(row?.pv_available_kw ?? 0).toFixed(0)} kW`, P.pv)}
-      ${node(605, 22, 170, 64, t('s.diesel'), `${dg.toFixed(1)} kW`, dg > 0.5 ? 'ONLINE' : 'STANDBY', P.diesel)}
-      ${node(45, 240, 170, 66, `${t('s.bess')} (VSG)`, `${batNet >= 0 ? '+' : ''}${batNet.toFixed(1)} kW`, `SOC ${Number(batSoc).toFixed(1)}%`, P.bess)}
-      ${node(315, 240, 190, 66, `${t('s.ely')} / ${t('s.fc')}`, ely > 0.5 ? `-${ely.toFixed(1)} kW` : `+${fc.toFixed(1)} kW`, `H2 ${Number(h2Kg).toFixed(1)} kg`, ely > 0.5 ? P.ely : P.fc)}
-      ${node(605, 240, 170, 66, t('s.load'), `${(baseLoad + flexLoad).toFixed(1)} kW`, `Base ${baseLoad.toFixed(0)} + Flex ${flexLoad.toFixed(0)}`, P.load)}
+      ${node(45, 22, 170, 64, t('s.wind'), `${w.toFixed(1)} kW`, `Avail ${(row?.wind_available_kw ?? 0).toFixed(0)} kW`, P.wind, (w / windAvail) * 100)}
+      ${node(325, 22, 170, 64, t('s.pv'), `${pv.toFixed(1)} kW`, `Avail ${(row?.pv_available_kw ?? 0).toFixed(0)} kW`, P.pv, (pv / pvAvail) * 100)}
+      ${node(605, 22, 170, 64, t('s.diesel'), `${dg.toFixed(1)} kW`, dg > 0.5 ? 'ONLINE' : 'STANDBY', P.diesel, (dg / 300) * 100)}
+      ${node(45, 240, 170, 66, `${t('s.bess')} (VSG)`, `${batNet >= 0 ? '+' : ''}${batNet.toFixed(1)} kW`, `SOC ${Number(batSoc).toFixed(1)}%`, P.bess, Number(batSoc))}
+      ${node(315, 240, 190, 66, `${t('s.ely')} / ${t('s.fc')}`, ely > 0.5 ? `-${ely.toFixed(1)} kW` : `+${fc.toFixed(1)} kW`, `H2 ${Number(h2Kg).toFixed(1)} kg`, ely > 0.5 ? P.ely : P.fc, (Number(h2Kg) / h2Cap) * 100)}
+      ${node(605, 240, 170, 66, t('s.load'), `${(baseLoad + flexLoad).toFixed(1)} kW`, `Base ${baseLoad.toFixed(0)} + Flex ${flexLoad.toFixed(0)}`, P.load, ((baseLoad + flexLoad) / 400) * 100)}
     `;
   }
 
@@ -464,10 +482,20 @@
       let wE = 0, pE = 0;
       rows.forEach((r) => { wE += Number(r.renewables?.wind || 0) * dt; pE += Number(r.renewables?.pv || 0) * dt; });
       const tot = Math.max(1, wE + pE + m.fuel_cell_generation_kwh + m.diesel_generation_kwh);
-      $('#sys-mix-bars').innerHTML = [
-        [t('s.wind'), (100 * wE) / tot, P.wind], [t('s.pv'), (100 * pE) / tot, P.pv],
-        [t('s.fc'), (100 * m.fuel_cell_generation_kwh) / tot, P.fc], [t('s.diesel'), (100 * m.diesel_generation_kwh) / tot, P.diesel],
-      ].map(([l, pct, col]) => `<div class="bar-row"><span>${l}</span><div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%;background:${col}"></div></div><strong>${pct.toFixed(1)}%</strong></div>`).join('');
+      const mixItems = [
+        { label: t('s.wind'), value: wE, pct: (100 * wE) / tot, color: P.wind },
+        { label: t('s.pv'), value: pE, pct: (100 * pE) / tot, color: P.pv },
+        { label: t('s.fc'), value: m.fuel_cell_generation_kwh, pct: (100 * m.fuel_cell_generation_kwh) / tot, color: P.fc },
+        { label: t('s.diesel'), value: m.diesel_generation_kwh, pct: (100 * m.diesel_generation_kwh) / tot, color: P.diesel },
+      ];
+      $('#sys-mix-bars').innerHTML = mixItems
+        .map((it) => `<div class="bar-row"><span>${it.label}</span><div class="bar-track"><div class="bar-fill" style="width:${it.pct.toFixed(1)}%;background:${it.color}"></div></div><strong>${it.pct.toFixed(1)}%</strong></div>`)
+        .join('');
+      window.ScheduleTheme?.renderMixDonut($('#svg-sys-mix'), mixItems, { centerText: `${(m.renewable_penetration_pct ?? 0).toFixed(0)}%`, centerSub: 'REN' });
+      window.ScheduleTheme?.renderArcGauge($('#svg-sys-pen'), m.renewable_penetration_pct ?? 0, { max: 100, unit: '%', label: t('kpi.pen'), color: P.wind });
+    } else {
+      window.ScheduleTheme?.renderMixDonut($('#svg-sys-mix'), [], { centerText: '—', centerSub: 'REN' });
+      window.ScheduleTheme?.renderArcGauge($('#svg-sys-pen'), 0, { label: t('kpi.pen'), color: P.wind });
     }
 
     const slider = $('#sys-step-slider');
@@ -509,9 +537,12 @@
       C.drawLine($('#cv-sys-trend'), {
         unit: 'kW', labels: s.labels, highlightIdx: st.step, emptyText: t('s.empty'),
         series: [
-          { label: t('s.load'), values: s.load, color: P.load, width: 2 }, { label: t('s.wind'), values: s.wind, color: P.wind },
-          { label: t('s.pv'), values: s.pv, color: P.pv }, { label: t('s.fc'), values: s.fc, color: P.fc },
-          { label: t('s.ely'), values: s.ely, color: P.ely, dashed: true }, { label: t('s.diesel'), values: s.diesel, color: P.diesel, width: 2 },
+          { key: 'load', label: t('s.load'), values: s.load, color: P.load, width: 2 },
+          { key: 'wind', label: t('s.wind'), values: s.wind, color: P.wind, area: true },
+          { key: 'pv', label: t('s.pv'), values: s.pv, color: P.pv, area: true },
+          { key: 'fc', label: t('s.fc'), values: s.fc, color: P.fc, area: true },
+          { key: 'ely', label: t('s.ely'), values: s.ely, color: P.ely, dashed: true },
+          { key: 'diesel', label: t('s.diesel'), values: s.diesel, color: P.diesel, width: 2 },
         ],
       });
     } else C.drawLine($('#cv-sys-trend'), { series: [], emptyText: t('s.empty') });
@@ -526,14 +557,20 @@
       C.drawLine($('#cv-wk-balance'), {
         unit: 'kW', labels: s.labels, vMarks: dm, emptyText: t('s.empty'),
         series: [
-          { label: t('s.load'), values: s.load, color: P.load, width: 2 }, { label: t('s.wind'), values: s.wind, color: P.wind },
-          { label: t('s.pv'), values: s.pv, color: P.pv }, { label: t('s.fc'), values: s.fc, color: P.fc },
-          { label: t('s.ely'), values: s.ely, color: P.ely, dashed: true }, { label: t('s.diesel'), values: s.diesel, color: P.diesel, width: 2 },
+          { key: 'load', label: t('s.load'), values: s.load, color: P.load, width: 2 },
+          { key: 'wind', label: t('s.wind'), values: s.wind, color: P.wind, area: true },
+          { key: 'pv', label: t('s.pv'), values: s.pv, color: P.pv, area: true },
+          { key: 'fc', label: t('s.fc'), values: s.fc, color: P.fc, area: true },
+          { key: 'ely', label: t('s.ely'), values: s.ely, color: P.ely, dashed: true },
+          { key: 'diesel', label: t('s.diesel'), values: s.diesel, color: P.diesel, width: 2 },
         ],
       });
       C.drawLine($('#cv-wk-h2soc'), {
         unit: 'kg / %', labels: s.labels, vMarks: dm, emptyText: t('s.empty'),
-        series: [{ label: t('s.h2'), values: s.h2, color: P.fc, width: 2.2 }, { label: t('s.soc'), values: s.soc, color: P.bess, width: 1.8 }],
+        series: [
+          { key: 'h2', label: t('s.h2'), values: s.h2, color: P.fc, width: 2.2, area: true },
+          { key: 'soc', label: t('s.soc'), values: s.soc, color: P.bess, width: 1.8, area: true },
+        ],
       });
     } else {
       C.drawLine($('#cv-wk-balance'), { series: [], emptyText: t('s.empty') });
@@ -675,6 +712,7 @@
     document.documentElement.lang = st.lang;
     $$('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
     window.ScheduleTheme?.populateThemeSelect($('#theme-select'), st.lang);
+    window.ScheduleTheme?.updatePolarBadge($('#polar-badge'), st.lang);
     $('#lang-select').value = st.lang;
     renderActiveView();
   }
@@ -862,19 +900,26 @@
     applyI18n();
   };
 
-  // 数字快捷键 1..8 切换视图（对齐 SCADA 快捷键体验）
+  // 数字快捷键 1..8 切换视图，Space 播放/暂停能量流（对齐 SCADA 快捷键体验）
   document.addEventListener('keydown', (e) => {
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.getElementById('schedule-cmd-palette')?.open) return;
     const idx = Number(e.key) - 1;
     if (idx >= 0 && idx < VALID_VIEWS.length) switchView(VALID_VIEWS[idx]);
+    else if (e.key === ' ' && (st.view === 'home' || st.view === 'system')) {
+      e.preventDefault();
+      $('#home-play-btn')?.click();
+    }
   });
 
+  window.ScheduleTheme?.mountThemeSwatchButton($('#btn-theme-swatch'));
+
   const palette = window.ScheduleTheme?.createCommandPalette(() => [
-    ...VALID_VIEWS.map((v, i) => ({ group: '视图', title: t(`nav.${v}`), sub: String(i + 1), action: () => switchView(v) })),
-    { group: '导航', title: t('act.console'), sub: '/console', action: () => (window.location.href = '/console') },
-    { group: '调度', title: t('act.cascade'), sub: 'MILP', action: () => $('#btn-cascade').click() },
-    { group: '调度', title: t('act.sim_rolling'), sub: 'Closed-Loop', action: () => $('#id-sim-btn').click() },
+    ...VALID_VIEWS.map((v, i) => ({ group: st.lang === 'en-US' ? 'View' : st.lang === 'ru-RU' ? 'Экран' : '视图', title: t(`nav.${v}`), sub: String(i + 1), action: () => switchView(v) })),
+    { group: st.lang === 'en-US' ? 'Nav' : st.lang === 'ru-RU' ? 'Навиг.' : '导航', title: t('act.console'), sub: '/console', action: () => (window.location.href = '/console') },
+    { group: st.lang === 'en-US' ? 'MILP' : st.lang === 'ru-RU' ? 'MILP' : '调度', title: t('act.cascade'), sub: 'MILP', action: () => $('#btn-cascade').click() },
+    { group: st.lang === 'en-US' ? 'MILP' : st.lang === 'ru-RU' ? 'MILP' : '调度', title: t('act.sim_rolling'), sub: 'Closed-Loop', action: () => $('#id-sim-btn').click() },
   ]);
   $('#btn-cmd').onclick = () => palette?.open();
 

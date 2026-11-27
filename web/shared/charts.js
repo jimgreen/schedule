@@ -1,4 +1,4 @@
-/* 南极秦岭站微电网调度平台 · 公共 Canvas 2D 图表渲染引擎（全量接入 14 套动态主题调色板） */
+/* 南极秦岭站微电网调度平台 · 公共 Canvas 2D 图表渲染引擎（14 套动态主题 + 面积渐变 + 图例显隐 + 发光节点 + 圆角柱图） */
 (() => {
   'use strict';
 
@@ -14,6 +14,19 @@
           cross: '#00E5FF', wind: '#00E5FF', pv: '#FFB020', fc: '#00E6A8',
           ely: '#67E8F9', diesel: '#FF4D6D', bess: '#A78BFA', load: '#E8F8FF', ok: '#00E6A8', warn: '#FFB020',
         };
+  }
+
+  function withAlpha(color, alpha) {
+    if (!color) return `rgba(56,189,248,${alpha})`;
+    if (color.startsWith('#')) {
+      const hex = color.slice(1);
+      const full = hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex.slice(0, 6);
+      const r = parseInt(full.slice(0, 2), 16) || 0;
+      const g = parseInt(full.slice(2, 4), 16) || 0;
+      const b = parseInt(full.slice(4, 6), 16) || 0;
+      return `rgba(${r},${g},${b},${alpha})`;
+    }
+    return color;
   }
 
   function rowsMetrics(rows) {
@@ -49,6 +62,7 @@
   function drawLine(canvas, cfg) {
     if (!canvas) return;
     chartCache.set(canvas, cfg);
+    if (!canvas._hiddenSeries) canvas._hiddenSeries = new Set();
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 12 || rect.height < 12) return;
     const dpr = window.devicePixelRatio || 1;
@@ -61,8 +75,8 @@
     ctx.fillStyle = P.bg;
     ctx.fillRect(0, 0, W, H);
 
-    const series = (cfg.series || []).filter((s) => s.values && s.values.length);
-    if (!series.length) {
+    const allSeries = (cfg.series || []).filter((s) => s.values && s.values.length);
+    if (!allSeries.length) {
       ctx.fillStyle = P.axis;
       ctx.font = '12px Inter, sans-serif';
       ctx.textAlign = 'center';
@@ -70,10 +84,13 @@
       return;
     }
 
+    const visible = allSeries.filter((s, idx) => !canvas._hiddenSeries.has(s.key || idx));
+    const series = visible.length ? visible : allSeries;
+
     const pad = { l: 46, r: 12, t: 24, b: 22 };
     const pw = Math.max(20, W - pad.l - pad.r);
     const ph = Math.max(20, H - pad.t - pad.b);
-    const n = series[0].values.length;
+    const n = allSeries[0].values.length;
 
     let minV = cfg.minV ?? Infinity, maxV = cfg.maxV ?? -Infinity;
     series.forEach((s) => s.values.forEach((v) => { if (v < minV) minV = v; if (v > maxV) maxV = v; }));
@@ -114,7 +131,7 @@
     if (typeof cfg.highlightIdx === 'number' && cfg.highlightIdx >= 0 && cfg.highlightIdx < n) {
       const hx = pad.l + (cfg.highlightIdx / Math.max(1, n - 1)) * pw;
       const bw = Math.max(10, pw / Math.max(1, n));
-      ctx.fillStyle = P.warn + '28';
+      ctx.fillStyle = withAlpha(P.warn, 0.18);
       ctx.fillRect(hx - bw / 2, pad.t, bw, ph);
       ctx.strokeStyle = P.warn;
       ctx.lineWidth = 1.5;
@@ -127,17 +144,35 @@
       ctx.fillText(cfg.unit, 5, 13);
     }
 
+    // 顶部可交互紧凑图例（点击切换单条曲线显隐）
     let lx = pad.l + 30;
+    const legendHits = [];
     ctx.font = '10.5px Inter, sans-serif';
-    series.forEach((s) => {
-      if (lx > W - 64) return;
+    allSeries.forEach((s, idx) => {
+      const key = s.key || idx;
+      const tw = ctx.measureText(s.label).width;
+      const itemW = tw + 20;
+      if (lx + itemW > W - 8) return;
+      const hidden = canvas._hiddenSeries.has(key);
+      ctx.globalAlpha = hidden ? 0.35 : 1;
       ctx.fillStyle = s.color;
       ctx.fillRect(lx, 7, 10, 3);
       ctx.fillStyle = P.axis;
       ctx.textAlign = 'left';
       ctx.fillText(s.label, lx + 13, 12);
-      lx += ctx.measureText(s.label).width + 24;
+      if (hidden) {
+        ctx.strokeStyle = P.axis;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(lx + 13, 9);
+        ctx.lineTo(lx + 13 + tw, 9);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      legendHits.push({ x1: lx - 2, x2: lx + itemW, y1: 0, y2: 20, key });
+      lx += itemW + 6;
     });
+    canvas._legendHits = legendHits;
 
     ctx.fillStyle = P.axis;
     ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
@@ -148,6 +183,25 @@
       const x = pad.l + (idx / Math.max(1, n - 1)) * pw;
       ctx.fillText(cfg.labels ? cfg.labels[idx] : `T${idx}`, x, H - 5);
     }
+
+    // 柔和垂直面积渐变填充
+    series.forEach((s) => {
+      if (!s.area) return;
+      const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + ph);
+      grad.addColorStop(0, withAlpha(s.color, P.dark ? 0.24 : 0.16));
+      grad.addColorStop(1, withAlpha(s.color, 0.01));
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      s.values.forEach((v, i) => {
+        const x = pad.l + (i / Math.max(1, n - 1)) * pw;
+        const y = pad.t + ph * (1 - (v - minV) / span);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.lineTo(pad.l + pw, pad.t + ph);
+      ctx.lineTo(pad.l, pad.t + ph);
+      ctx.closePath();
+      ctx.fill();
+    });
 
     series.forEach((s) => {
       ctx.strokeStyle = s.color;
@@ -190,6 +244,16 @@
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
 
+      series.forEach((s) => {
+        const hy = pad.t + ph * (1 - (s.values[idx] - minV) / span);
+        ctx.fillStyle = withAlpha(s.color, 0.28);
+        ctx.beginPath(); ctx.arc(hx, hy, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = s.color;
+        ctx.strokeStyle = P.bg;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(hx, hy, 2.9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      });
+
       const lines = [cfg.labels ? cfg.labels[idx] : `T${idx}`];
       series.forEach((s) => lines.push(`${s.label}: ${s.values[idx].toFixed(1)}`));
       ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
@@ -211,8 +275,25 @@
         const c = chartCache.get(canvas);
         if (!c?.series?.length) return;
         const r = canvas.getBoundingClientRect();
-        const frac = Math.min(1, Math.max(0, (ev.clientX - r.left - 46) / Math.max(1, r.width - 58)));
+        const x = ev.clientX - r.left;
+        const y = ev.clientY - r.top;
+        const hit = (canvas._legendHits || []).find((h) => x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2);
+        canvas.style.cursor = hit ? 'pointer' : 'crosshair';
+        if (y <= 22) return;
+        const frac = Math.min(1, Math.max(0, (x - 46) / Math.max(1, r.width - 58)));
         c.hoverIdx = Math.round(frac * (c.series[0].values.length - 1));
+        drawLine(canvas, c);
+      });
+      canvas.addEventListener('click', (ev) => {
+        const c = chartCache.get(canvas);
+        if (!c || !canvas._legendHits?.length) return;
+        const r = canvas.getBoundingClientRect();
+        const x = ev.clientX - r.left;
+        const y = ev.clientY - r.top;
+        const hit = canvas._legendHits.find((h) => x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2);
+        if (!hit) return;
+        if (canvas._hiddenSeries.has(hit.key)) canvas._hiddenSeries.delete(hit.key);
+        else canvas._hiddenSeries.add(hit.key);
         drawLine(canvas, c);
       });
       canvas.addEventListener('mouseleave', () => {
@@ -279,15 +360,32 @@
     ctx.setLineDash([]);
 
     const gw = pw / 7;
-    const bw = Math.max(4, (gw - 12) / 3);
+    const bw = Math.max(5, (gw - 12) / 3);
     days.forEach((d, i) => {
       const gx = pad.l + i * gw + 6;
       [{ v: d.ren, c: P.wind }, { v: d.h2, c: P.fc }, { v: d.dg, c: P.diesel }].forEach((b, bi) => {
-        const bh = (b.v / maxV) * ph;
-        ctx.fillStyle = b.c;
-        ctx.fillRect(gx + bi * (bw + 1), pad.t + ph - bh, bw, bh);
+        const bh = Math.max(0, (b.v / maxV) * ph);
+        const bx = gx + bi * (bw + 1.5);
+        const by = pad.t + ph - bh;
+        if (bh > 1) {
+          const grad = ctx.createLinearGradient(0, by, 0, pad.t + ph);
+          grad.addColorStop(0, b.c);
+          grad.addColorStop(1, withAlpha(b.c, 0.45));
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, bh, [3, 3, 0, 0]);
+          ctx.fill();
+          if (b.v >= 1 && bw >= 11) {
+            ctx.fillStyle = P.axis;
+            ctx.font = '9px "JetBrains Mono", Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(b.v.toFixed(0), bx + bw / 2, Math.max(pad.t + 8, by - 3));
+          }
+        }
       });
-      ctx.fillStyle = P.axis; ctx.textAlign = 'center';
+      ctx.fillStyle = P.axis;
+      ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'center';
       ctx.fillText(d.label, gx + bw * 1.5, H - 6);
     });
   }

@@ -39,6 +39,11 @@ def test_scada_aligned_web_directory_structure_and_14_themes():
     for theme in ALL_14_THEMES:
         assert f'[data-theme="{theme}"]' in theme_css
         assert f"'{theme}'" in theme_js
+    assert "theme-swatch-pop" in theme_css
+    assert "mini-viz-strip" in theme_css
+    assert "mountThemeSwatchButton" in theme_js
+    assert "renderArcGauge" in theme_js
+    assert "renderMixDonut" in theme_js
 
 
 def test_portal_has_cockpit_home_dual_mode_sidebar_and_four_screens():
@@ -65,6 +70,10 @@ def test_portal_has_cockpit_home_dual_mode_sidebar_and_four_screens():
         "cv-dy-reserve",
         "cv-id-stitch",
         "confirm-modal",
+        "btn-theme-swatch",
+        "polar-badge",
+        "svg-sys-mix",
+        "svg-sys-pen",
     ):
         assert marker in html, f"门户缺少关键元素: {marker}"
 

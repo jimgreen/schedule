@@ -1,4 +1,4 @@
-/* 南极秦岭站微电网调度平台 · 统一 14 套多风格主题引擎、动态调色板、非阻塞 Toast 与 Ctrl+K 命令面板 */
+/* 南极秦岭站微电网调度平台 · 统一 14 套 SCADA 多风格主题引擎、色点快选、SVG 仪表盘、极昼微标、Toast 与 Ctrl+K 命令面板 */
 (() => {
   'use strict';
 
@@ -28,10 +28,31 @@
   const ALL_THEMES = [...DARK_THEMES, ...LIGHT_THEMES];
   const DARK_SET = new Set(DARK_THEMES);
 
+  /** 每套风格的 [背景主色, 强调色] 预览色点，供快选面板与 Ctrl+K 展示 */
+  const THEME_SWATCHES = {
+    'sci-fi-cyan': ['#040812', '#00E5FF'],
+    'precision-dark': ['#0B0F19', '#38BDF8'],
+    'ocean-slate': ['#071422', '#38BDF8'],
+    'nord-dark': ['#242933', '#88C0D0'],
+    'industrial-amber': ['#121110', '#F59E0B'],
+    'glassmorphism': ['#0F172A', '#60A5FA'],
+    'sci-fi-purple': ['#090614', '#C084FC'],
+    'sci-fi-matrix': ['#040D08', '#00E676'],
+    'minimalist-light': ['#F4F6F8', '#2563EB'],
+    'arctic-frost': ['#F0F6FB', '#0284C7'],
+    'warm-paper': ['#F6F2E9', '#15803D'],
+    'slate-daylight': ['#EDF1F5', '#1D4ED8'],
+    'bento-grid': ['#F5F5F7', '#0071E3'],
+    'editorial': ['#FAF9F6', '#9F1239'],
+  };
+
   const THEME_NAMES = {
     'zh-CN': {
-      _dark: '暗色 / 控制室风格',
-      _light: '浅色 / 日间风格',
+      _dark: '暗色 / 控制室风格 (8)',
+      _light: '浅色 / 日间工程风格 (6)',
+      _polarDay: '☀ 极昼期',
+      _polarNight: '☾ 极夜期',
+      _polarMix: '◐ 昼夜交替',
       'minimalist-light': '极简明亮',
       'arctic-frost': '极地冰蓝',
       'warm-paper': '护眼暖纸',
@@ -48,8 +69,11 @@
       'sci-fi-matrix': '科幻 · 矩阵绿',
     },
     'en-US': {
-      _dark: 'Dark / Control Room',
-      _light: 'Light / Daylight',
+      _dark: 'Dark / Control Room (8)',
+      _light: 'Light / Daylight (6)',
+      _polarDay: '☀ Polar Day',
+      _polarNight: '☾ Polar Night',
+      _polarMix: '◐ Equinox',
       'minimalist-light': 'Minimalist Light',
       'arctic-frost': 'Arctic Frost',
       'warm-paper': 'Warm Paper',
@@ -66,8 +90,11 @@
       'sci-fi-matrix': 'Sci-Fi Matrix',
     },
     'ru-RU': {
-      _dark: 'Тёмные темы',
-      _light: 'Светлые темы',
+      _dark: 'Тёмные темы (8)',
+      _light: 'Светлые темы (6)',
+      _polarDay: '☀ Поляр. день',
+      _polarNight: '☾ Поляр. ночь',
+      _polarMix: '◐ Смена дня',
       'minimalist-light': 'Светлый минимал',
       'arctic-frost': 'Арктический лёд',
       'warm-paper': 'Тёплая бумага',
@@ -104,16 +131,34 @@
     return DARK_SET.has(themeId);
   }
 
+  const swatchRegistry = [];
+
+  function syncSwatchUIs() {
+    const cur = getTheme();
+    const pair = THEME_SWATCHES[cur] || ['#040812', '#00E5FF'];
+    swatchRegistry.forEach(({ btn, renderPop }) => {
+      const dots = btn.querySelectorAll('i');
+      if (dots.length >= 2) {
+        dots[0].style.background = pair[0];
+        dots[1].style.background = pair[1];
+      }
+      renderPop();
+    });
+  }
+
   function applyTheme(themeId) {
     const next = ALL_THEMES.includes(themeId) ? themeId : 'sci-fi-cyan';
     const scheme = isDark(next) ? 'dark' : 'light';
     document.documentElement.dataset.theme = next;
     document.documentElement.dataset.colorScheme = scheme;
-    localStorage.setItem(THEME_KEY, next);
-    localStorage.setItem('qinling_theme', next);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+      localStorage.setItem('qinling_theme', next);
+    } catch (_) {}
     document.querySelectorAll('select[data-theme-picker]').forEach((sel) => {
       if (sel.value !== next) sel.value = next;
     });
+    syncSwatchUIs();
     window.dispatchEvent(new CustomEvent('schedule:themechange', { detail: { theme: next, scheme } }));
     return next;
   }
@@ -134,6 +179,93 @@
       selectEl._themeBound = true;
       selectEl.addEventListener('change', (e) => applyTheme(e.target.value));
     }
+    syncSwatchUIs();
+  }
+
+  /** 绑定 SCADA 同款可视化双色预览网格主题弹层 */
+  function mountThemeSwatchButton(btn) {
+    if (!btn || btn._swatchMounted) return;
+    btn._swatchMounted = true;
+    const pop = document.createElement('div');
+    pop.className = 'theme-swatch-pop';
+    pop.hidden = true;
+    document.body.appendChild(pop);
+
+    const renderPop = () => {
+      const lang = getLang();
+      const dict = THEME_NAMES[lang] || THEME_NAMES['zh-CN'];
+      const cur = getTheme();
+      const chip = (id) => {
+        const [bg, acc] = THEME_SWATCHES[id] || ['#0B0F19', '#38BDF8'];
+        return `<button type="button" class="theme-swatch-chip ${cur === id ? 'active' : ''}" data-pick-theme="${id}">
+          <span class="swatch-dot-pair"><i style="background:${bg}"></i><i style="background:${acc}"></i></span>
+          <span class="theme-swatch-name">${dict[id] || id}</span>
+        </button>`;
+      };
+      pop.innerHTML =
+        `<div class="theme-swatch-sec"><span>${dict._dark}</span></div>` +
+        `<div class="theme-swatch-grid">${DARK_THEMES.map(chip).join('')}</div>` +
+        `<div class="theme-swatch-sec"><span>${dict._light}</span></div>` +
+        `<div class="theme-swatch-grid">${LIGHT_THEMES.map(chip).join('')}</div>`;
+      pop.querySelectorAll('[data-pick-theme]').forEach((item) => {
+        item.onclick = () => {
+          applyTheme(item.dataset.pickTheme);
+          pop.hidden = true;
+          btn.setAttribute('aria-expanded', 'false');
+        };
+      });
+    };
+
+    const position = () => {
+      const r = btn.getBoundingClientRect();
+      pop.style.top = `${Math.min(window.innerHeight - 24, r.bottom + 6)}px`;
+      pop.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+    };
+
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = pop.hidden;
+      if (willOpen) {
+        renderPop();
+        position();
+        pop.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+      } else {
+        pop.hidden = true;
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) {
+        pop.hidden = true;
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !pop.hidden) {
+        pop.hidden = true;
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    window.addEventListener('resize', () => {
+      if (!pop.hidden) position();
+    });
+
+    swatchRegistry.push({ btn, renderPop });
+    syncSwatchUIs();
+  }
+
+  /** 南极秦岭站（74°56'S, 163°42'E）极昼 / 极夜状态动态徽标 */
+  function updatePolarBadge(el, lang = getLang()) {
+    if (!el) return;
+    const now = new Date();
+    const start = new Date(now.getFullYear(), 0, 0);
+    const doy = Math.floor((now - start) / 86400000);
+    const decl = -23.44 * Math.cos((2 * Math.PI * (doy + 10)) / 365);
+    const dict = THEME_NAMES[lang] || THEME_NAMES['zh-CN'];
+    const phase = decl <= -15.1 ? dict._polarDay : decl >= 15.1 ? dict._polarNight : dict._polarMix;
+    el.textContent = `74°56'S · ${phase}`;
   }
 
   /** 动态读取当前 CSS 主题变量，供 Canvas 2D 与 SVG 图表 100% 融合 14 套风格 */
@@ -151,6 +283,7 @@
       dark,
       bg: bgSolid,
       canvas,
+      accent,
       subtle: v('--bg-subtle', dark ? '#1E293B' : '#E6F0F8'),
       grid: v('--border-color', dark ? 'rgba(255,255,255,0.10)' : '#E2E8F0'),
       axis: v('--text-secondary', dark ? '#94A3B8' : '#4B6A82'),
@@ -170,7 +303,74 @@
       load: v('--text-primary', dark ? '#F8FAFC' : '#0F172A'),
       ok,
       warn,
+      danger,
     };
+  }
+
+  /** 共享 SVG 弧形仪表盘（高可读主题联动弧线 + 中央等宽大字） */
+  function renderArcGauge(svg, value, { max = 100, unit = '%', label = '', color = null } = {}) {
+    if (!svg) return;
+    const P = readChartPalette();
+    const num = Number(value || 0);
+    const pct = Math.max(0, Math.min(1, num / Math.max(1e-6, max)));
+    const stroke = color || P.accent;
+    const cx = 60, cy = 54, r = 36;
+    const startA = Math.PI * 0.82;
+    const endA = Math.PI * 2.18;
+    const curA = startA + (endA - startA) * pct;
+    const pt = (a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+    const [sx, sy] = pt(startA);
+    const [ex, ey] = pt(endA);
+    const [vx, vy] = pt(curA);
+    const largeBg = endA - startA > Math.PI ? 1 : 0;
+    const largeVal = curA - startA > Math.PI ? 1 : 0;
+
+    svg.setAttribute('viewBox', '0 0 120 76');
+    svg.innerHTML = `
+      <path d="M ${sx.toFixed(1)} ${sy.toFixed(1)} A ${r} ${r} 0 ${largeBg} 1 ${ex.toFixed(1)} ${ey.toFixed(1)}"
+            fill="none" stroke="${P.grid}" stroke-width="6.5" stroke-linecap="round"/>
+      ${pct > 0.005 ? `<path d="M ${sx.toFixed(1)} ${sy.toFixed(1)} A ${r} ${r} 0 ${largeVal} 1 ${vx.toFixed(1)} ${vy.toFixed(1)}"
+            fill="none" stroke="${stroke}" stroke-width="6.5" stroke-linecap="round"/>` : ''}
+      <text x="${cx}" y="${cy - 1}" text-anchor="middle" fill="${P.text}" font-size="15.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${num.toFixed(1)}${unit}</text>
+      <text x="${cx}" y="${cy + 14}" text-anchor="middle" fill="${P.axis}" font-size="9.5" font-family="Inter,sans-serif">${label}</text>
+    `;
+  }
+
+  /** 共享 SVG 能源构成环形图（风光氢柴占比 + 右侧精细图例） */
+  function renderMixDonut(svg, items, { centerText = '', centerSub = '' } = {}) {
+    if (!svg) return;
+    const P = readChartPalette();
+    const total = items.reduce((a, x) => a + Math.max(0, Number(x.value || 0)), 0);
+    svg.setAttribute('viewBox', '0 0 164 78');
+    const cx = 36, cy = 41, r = 23, sw = 8.5;
+    const circ = 2 * Math.PI * r;
+    let offset = 0;
+    const segs = total > 0.01
+      ? items.map((it) => {
+          const val = Math.max(0, Number(it.value || 0));
+          const len = (val / total) * circ;
+          const s = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${it.color}" stroke-width="${sw}" stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>`;
+          offset += len;
+          return s;
+        }).join('')
+      : `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${P.grid}" stroke-width="${sw}"/>`;
+
+    const leg = items.slice(0, 4).map((it, i) => {
+      const pct = total > 0.01 ? (Math.max(0, Number(it.value || 0)) / total) * 100 : 0;
+      const y = 20 + i * 16;
+      return `
+        <rect x="74" y="${y - 7}" width="7" height="7" rx="2" fill="${it.color}"/>
+        <text x="85" y="${y}" fill="${P.axis}" font-size="9.5" font-family="Inter,sans-serif">${it.label}</text>
+        <text x="160" y="${y}" text-anchor="end" fill="${P.text}" font-size="9.5" font-weight="600" font-family="JetBrains Mono,Consolas,monospace">${pct.toFixed(0)}%</text>
+      `;
+    }).join('');
+
+    svg.innerHTML = `
+      ${segs}
+      <text x="${cx}" y="${cy + 1}" text-anchor="middle" fill="${P.text}" font-size="11" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${centerText}</text>
+      <text x="${cx}" y="${cy + 12}" text-anchor="middle" fill="${P.axis}" font-size="8.2" font-family="Inter,sans-serif">${centerSub}</text>
+      ${leg}
+    `;
   }
 
   /** SCADA 同款右上角非阻塞 Toast 通知栈 */
@@ -254,6 +454,7 @@
         group: lang === 'en-US' ? 'Theme' : lang === 'ru-RU' ? 'Тема' : '风格',
         title: themeLabel(id, lang),
         sub: id,
+        swatch: THEME_SWATCHES[id],
         action: () => applyTheme(id),
       }));
       const all = [...baseItems, ...themeItems];
@@ -267,14 +468,18 @@
       }
       if (activeIdx >= filtered.length) activeIdx = 0;
       list.innerHTML = filtered
-        .map(
-          (it, idx) =>
+        .map((it, idx) => {
+          const sw = it.swatch
+            ? `<span class="cmd-swatch"><i style="background:${it.swatch[0]}"></i><i style="background:${it.swatch[1]}"></i></span>`
+            : '';
+          return (
             `<button type="button" class="cmd-item ${idx === activeIdx ? 'active' : ''}" data-ci="${idx}">` +
             `<span class="cmd-item-group">${it.group}</span>` +
-            `<span>${it.title}</span>` +
+            `<span>${sw}${it.title}</span>` +
             `<small class="cmd-item-sub">${it.sub || ''}</small>` +
             `</button>`
-        )
+          );
+        })
         .join('');
       list.querySelectorAll('[data-ci]').forEach((btn) => {
         btn.onclick = () => {
@@ -325,12 +530,17 @@
     ALL_THEMES,
     LIGHT_THEMES,
     DARK_THEMES,
+    THEME_SWATCHES,
     getTheme,
     isDark,
     applyTheme,
     themeLabel,
     populateThemeSelect,
+    mountThemeSwatchButton,
+    updatePolarBadge,
     readChartPalette,
+    renderArcGauge,
+    renderMixDonut,
     showToast,
     createCommandPalette,
   };
