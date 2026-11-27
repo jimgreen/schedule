@@ -19,6 +19,10 @@ from .schemas import (
     GridConnection,
     GridSecurityConfig,
     HydrogenSystem,
+    ModuleLogEntry,
+    ModuleModeConfig,
+    ModuleName,
+    ModuleRunRecord,
     PlanResult,
     Renewable,
     RuntimeState,
@@ -114,6 +118,35 @@ CREATE TABLE IF NOT EXISTS audit_events (
     detail TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS module_modes (
+    module TEXT NOT NULL,
+    mode_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (module, mode_id)
+);
+CREATE TABLE IF NOT EXISTS module_runs (
+    run_id TEXT PRIMARY KEY,
+    module TEXT NOT NULL,
+    mode_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    total_liters REAL NOT NULL,
+    created_at TEXT NOT NULL,
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_module_runs_lookup ON module_runs(module, mode_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS module_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    module TEXT NOT NULL,
+    mode_id TEXT,
+    run_id TEXT,
+    level TEXT NOT NULL DEFAULT 'INFO',
+    event TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_module_logs_lookup ON module_logs(module, id DESC);
 """
 
 
@@ -331,5 +364,115 @@ class ScheduleStore:
             ).fetchall()
             return [
                 ControlEvent(action=row["action"], plan_id=row["plan_id"], detail=row["detail"], created_at=row["created_at"])
+                for row in rows
+            ]
+
+    # ==================== 三模块多计算模式隔离持久化 ====================
+
+    def save_module_mode(self, mode: ModuleModeConfig) -> None:
+        ts = mode.updated_at or _now()
+        stored = mode.model_copy(update={"updated_at": ts})
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO module_modes(module,mode_id,name,updated_at,payload) VALUES(?,?,?,?,?)",
+                (stored.module.value, stored.mode_id, stored.name, ts, stored.model_dump_json()),
+            )
+            connection.commit()
+
+    def get_module_mode(self, module: str, mode_id: str) -> ModuleModeConfig | None:
+        with self._lock, self._connect() as connection:
+            row = connection.execute(
+                "SELECT payload FROM module_modes WHERE module=? AND mode_id=?", (module, mode_id)
+            ).fetchone()
+            return None if row is None else ModuleModeConfig.model_validate_json(row["payload"])
+
+    def list_module_modes(self, module: str) -> list[ModuleModeConfig]:
+        with self._lock, self._connect() as connection:
+            rows = connection.execute(
+                "SELECT payload FROM module_modes WHERE module=? ORDER BY rowid ASC", (module,)
+            ).fetchall()
+            return [ModuleModeConfig.model_validate_json(row["payload"]) for row in rows]
+
+    def delete_module_mode(self, module: str, mode_id: str) -> bool:
+        with self._lock, self._connect() as connection:
+            cur = connection.execute("DELETE FROM module_modes WHERE module=? AND mode_id=?", (module, mode_id))
+            connection.commit()
+            return cur.rowcount > 0
+
+    def save_module_run(self, record: ModuleRunRecord) -> None:
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                """INSERT OR REPLACE INTO module_runs(run_id,module,mode_id,status,total_liters,created_at,payload)
+                VALUES(?,?,?,?,?,?,?)""",
+                (
+                    record.run_id,
+                    record.module.value,
+                    record.mode_id,
+                    record.status,
+                    record.fuel_summary.total_liters,
+                    record.created_at,
+                    record.model_dump_json(),
+                ),
+            )
+            connection.commit()
+
+    def latest_module_run(self, module: str, mode_id: str | None = None) -> ModuleRunRecord | None:
+        with self._lock, self._connect() as connection:
+            if mode_id:
+                row = connection.execute(
+                    "SELECT payload FROM module_runs WHERE module=? AND mode_id=? ORDER BY created_at DESC LIMIT 1",
+                    (module, mode_id),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    "SELECT payload FROM module_runs WHERE module=? ORDER BY created_at DESC LIMIT 1", (module,)
+                ).fetchone()
+            return None if row is None else ModuleRunRecord.model_validate_json(row["payload"])
+
+    def list_module_runs(self, module: str, mode_id: str | None = None, limit: int = 30) -> list[ModuleRunRecord]:
+        with self._lock, self._connect() as connection:
+            if mode_id:
+                rows = connection.execute(
+                    "SELECT payload FROM module_runs WHERE module=? AND mode_id=? ORDER BY created_at DESC LIMIT ?",
+                    (module, mode_id, limit),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT payload FROM module_runs WHERE module=? ORDER BY created_at DESC LIMIT ?",
+                    (module, limit),
+                ).fetchall()
+            return [ModuleRunRecord.model_validate_json(row["payload"]) for row in rows]
+
+    def add_module_log(self, entry: ModuleLogEntry) -> None:
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                "INSERT INTO module_logs(module,mode_id,run_id,level,event,message,created_at) VALUES(?,?,?,?,?,?,?)",
+                (entry.module.value, entry.mode_id, entry.run_id, entry.level, entry.event, entry.message, entry.created_at),
+            )
+            connection.commit()
+
+    def list_module_logs(self, module: str, mode_id: str | None = None, limit: int = 120) -> list[ModuleLogEntry]:
+        with self._lock, self._connect() as connection:
+            if mode_id:
+                rows = connection.execute(
+                    "SELECT id,module,mode_id,run_id,level,event,message,created_at FROM module_logs WHERE module=? AND mode_id=? ORDER BY id DESC LIMIT ?",
+                    (module, mode_id, limit),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT id,module,mode_id,run_id,level,event,message,created_at FROM module_logs WHERE module=? ORDER BY id DESC LIMIT ?",
+                    (module, limit),
+                ).fetchall()
+            return [
+                ModuleLogEntry(
+                    id=row["id"],
+                    module=ModuleName(row["module"]),
+                    mode_id=row["mode_id"],
+                    run_id=row["run_id"],
+                    level=row["level"],
+                    event=row["event"],
+                    message=row["message"],
+                    created_at=row["created_at"],
+                )
                 for row in rows
             ]

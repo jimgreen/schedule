@@ -19,6 +19,13 @@
       'act.cancel': '取消', 'act.confirm': '确认执行',
       'kpi.pen': '绿电渗透', 'kpi.util': '消纳率', 'kpi.diesel': '柴油消耗', 'kpi.saved': '估算节油',
       'kpi.carbon': '减碳量', 'kpi.h2': '储氢余量', 'kpi.soc': '储能 SOC', 'kpi.zero': '零柴时段', 'kpi.sec': '安全校核',
+      'meteo.ws': '风速', 'meteo.irr': '辐照', 'meteo.temp': '气温',
+      'regime.blizzard': '寒潮暴雪预警', 'regime.katabatic': '强下降风蓄氢', 'regime.polar': '极昼平稳',
+      'home.meteo_corridor': '极地气象 × 风光氢储荷深度耦合时空走廊',
+      'home.f_all': '全耦合', 'home.f_wind': '风速↔制氢', 'home.f_temp': '气温↔采暖', 'home.f_irr': '辐照↔光伏',
+      'home.couple_flow': '气象驱动多能流闭环（当前游标）',
+      'home.wk_title': '周前统筹 · 168 × 1h', 'home.dy_title': '日前编排 · 96 × 15m', 'home.id_title': '日内滚动 · 16 × 15m → 1',
+      'home.open_screen': '大屏', 'sub.input': '输入', 'sub.run': '算法', 'sub.output': '输出', 'sub.logs': '日志',
       'sec.pass': '安全通过', 'sec.warn': '存在告警',
       'sys.tier_cmp': '三层协同运行对比', 'sys.mix': '一次电源发电结构', 'sys.kpi_grid': '绿电消纳与减柴绩效', 'sys.topology': '秦岭站风-光-氢-储-柴-荷多能流拓扑',
       'sys.storage_sec': '氢储液位与孤岛安全裕度', 'sys.sec_bars': '安全边界余量', 'sys.unit_status': '当前步长机组出力与负载率', 'sys.trend': '全站源-氢-储-柴-荷联合运行曲线',
@@ -62,6 +69,13 @@
       'act.cancel': 'Cancel', 'act.confirm': 'Confirm',
       'kpi.pen': 'Green Share', 'kpi.util': 'Utilization', 'kpi.diesel': 'Diesel', 'kpi.saved': 'Saved',
       'kpi.carbon': 'CO2 Saved', 'kpi.h2': 'H2 Tank', 'kpi.soc': 'BESS SOC', 'kpi.zero': 'Zero-DG', 'kpi.sec': 'Security',
+      'meteo.ws': 'Wind', 'meteo.irr': 'Irrad.', 'meteo.temp': 'Temp',
+      'regime.blizzard': 'Blizzard Low-RE', 'regime.katabatic': 'Katabatic H2-Store', 'regime.polar': 'Polar Day',
+      'home.meteo_corridor': 'Polar Weather × Multi-Energy Coupled Corridor',
+      'home.f_all': 'All', 'home.f_wind': 'Wind↔H2', 'home.f_temp': 'Temp↔Heat', 'home.f_irr': 'Irrad↔PV',
+      'home.couple_flow': 'Weather-Driven Closed-Loop Energy Flow',
+      'home.wk_title': 'Weekly · 168 × 1h', 'home.dy_title': 'Day-Ahead · 96 × 15m', 'home.id_title': 'Intraday · 16 × 15m → 1',
+      'home.open_screen': 'Screen', 'sub.input': 'Input', 'sub.run': 'Run', 'sub.output': 'Output', 'sub.logs': 'Logs',
       'sec.pass': 'PASS', 'sec.warn': 'ALERT',
       'sys.tier_cmp': '3-Tier Coordination', 'sys.mix': 'Primary Supply Mix', 'sys.kpi_grid': 'Green Utilization & Savings', 'sys.topology': 'Wind-PV-H2-BESS-Diesel-Load Live Topology',
       'sys.storage_sec': 'H2 / BESS & Islanded Security', 'sys.sec_bars': 'Security Margins', 'sys.unit_status': 'Step Output & Load Factor', 'sys.trend': 'Station Multi-Energy Curve',
@@ -104,6 +118,13 @@
       'act.cancel': 'Отмена', 'act.confirm': 'Подтвердить',
       'kpi.pen': 'Доля ВИЭ', 'kpi.util': 'Освоение', 'kpi.diesel': 'Дизель', 'kpi.saved': 'Экономия',
       'kpi.carbon': 'CO2', 'kpi.h2': 'Запас H2', 'kpi.soc': 'АКБ SOC', 'kpi.zero': 'Без ДГУ', 'kpi.sec': 'Защита',
+      'meteo.ws': 'Ветер', 'meteo.irr': 'Радиац.', 'meteo.temp': 'Темп.',
+      'regime.blizzard': 'Метель / Штиль', 'regime.katabatic': 'Сток. ветер → H2', 'regime.polar': 'Полярный день',
+      'home.meteo_corridor': 'Полярная погода × Энергетический коридор',
+      'home.f_all': 'Все', 'home.f_wind': 'Ветер↔H2', 'home.f_temp': 'Темп↔Тепло', 'home.f_irr': 'Рад↔ФЭС',
+      'home.couple_flow': 'Замкнутые потоки погода–энергия',
+      'home.wk_title': 'Неделя · 168 × 1ч', 'home.dy_title': 'Сутки · 96 × 15м', 'home.id_title': 'Оператив. · 16 × 15м → 1',
+      'home.open_screen': 'Экран', 'sub.input': 'Ввод', 'sub.run': 'Пуск', 'sub.output': 'Итог', 'sub.logs': 'Лог',
       'sec.pass': 'НОРМА', 'sec.warn': 'ТРЕВОГА',
       'sys.tier_cmp': 'Сравнение 3 уровней', 'sys.mix': 'Структура генерации', 'sys.kpi_grid': 'ВИЭ и экономия топлива', 'sys.topology': 'Потоки мощности ВИЭ–H2–АКБ–ДГУ',
       'sys.storage_sec': 'Уровни H2/АКБ и защита', 'sys.sec_bars': 'Запасы надёжности', 'sys.unit_status': 'Мощность и загрузка узлов', 'sys.trend': 'Сводный график станции',
@@ -149,6 +170,7 @@
     view: detectInitialView(),
     lang: localStorage.getItem('qinling_lang') || 'zh-CN',
     src: 'weekly',
+    homeFocus: 'all',
     step: 0,
     playing: false,
     playTimer: null,
@@ -257,57 +279,198 @@
     return plans[st.src] || plans.weekly || plans.daily || plans.hourly;
   }
 
-  /* ==================== 首页全息能量流连线（基于真实 DOM 坐标） ==================== */
-  function drawHeroFlowLines(row) {
-    const stage = $('#hero-stage');
-    const svg = $('#hero-flow-svg');
-    const center = $('#hero-center-hud');
-    if (!stage || !svg || !center) return;
-    const sr = stage.getBoundingClientRect();
-    if (sr.width < 40 || sr.height < 40) return;
-    const cr = center.getBoundingClientRect();
-    const cx = cr.left + cr.width / 2 - sr.left;
-    const cy = cr.top + cr.height / 2 - sr.top;
+  /* ==================== 首页：气象-能源闭环多能流 SVG + 三层协同调度瀑布 ==================== */
+  function renderHomeCoupleSvg(row, wPoint) {
+    const svg = $('#home-couple-svg');
+    if (!svg) return;
     const P = pal();
+    const ws = Number(wPoint?.ws ?? 10.2);
+    const irr = Number(wPoint?.irr ?? 320);
+    const temp = Number(wPoint?.temp ?? -11.5);
 
     const w = Number(row?.renewables?.wind || 0);
     const pv = Number(row?.renewables?.pv || 0);
     const ely = Object.values(row?.hydrogen || {}).reduce((a, h) => a + Number(h.electrolyzer_kw || 0), 0);
     const fc = Object.values(row?.hydrogen || {}).reduce((a, h) => a + Number(h.fuel_cell_kw || 0), 0);
+    const h2Kg = Object.values(row?.hydrogen || {})[0]?.level_kg ?? 54;
     const dg = Object.values(row?.generators || {}).reduce((a, g) => a + Number(g.power_kw || 0), 0);
     const batNet = Object.values(row?.batteries || {}).reduce((a, b) => a + Number(b.discharge_kw || 0) - Number(b.charge_kw || 0), 0);
-    const load = Number(row?.demand_kw || 0) + Object.values(row?.flexible_loads || {}).reduce((a, v) => a + Number(v || 0), 0);
+    const soc = Object.values(row?.batteries || {})[0]?.soc_pct ?? 55;
+    const baseLoad = Number(row?.demand_kw || 0);
+    const heatLoad = Number(row?.flexible_loads?.flex_heat || 0);
+    const totLoad = baseLoad + Object.values(row?.flexible_loads || {}).reduce((a, v) => a + Number(v || 0), 0);
+    const greenKw = w + pv + fc;
+    const greenPct = Math.min(100, (100 * greenKw) / Math.max(1e-3, greenKw + dg));
+    const h2Net = fc - ely;
 
-    const links = [
-      { id: 'node-pv', kw: pv, color: P.pv, side: 'left', rev: false },
-      { id: 'node-wind', kw: w, color: P.wind, side: 'left', rev: false },
-      { id: 'node-ely', kw: ely, color: P.ely, side: 'left', rev: true },
-      { id: 'node-fc', kw: fc, color: P.fc, side: 'left', rev: false },
-      { id: 'node-diesel', kw: dg, color: P.diesel, side: 'right', rev: false },
-      { id: 'node-bess', kw: batNet, color: P.bess, side: 'right', rev: batNet < 0 },
-      { id: 'node-load', kw: load, color: P.load, side: 'right', rev: true },
-    ];
+    const wire = (pts, active, color, rev = false) => {
+      const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p[0]} ${p[1]}`).join(' ');
+      return `
+        <path d="${d}" fill="none" stroke="${active ? color : P.grid}" stroke-opacity="${active ? 0.30 : 0.45}" stroke-width="${active ? 4.2 : 1.5}" stroke-linejoin="round"/>
+        ${active ? `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.1" class="${rev ? 'flow-rev' : 'flow-anim'}" stroke-linecap="round" stroke-linejoin="round"/>` : ''}`;
+    };
 
-    const paths = [];
-    links.forEach((lk) => {
-      const el = document.getElementById(lk.id);
+    const box = (x, y, bw, bh, title, val, sub, color) => `
+      <g transform="translate(${x},${y})">
+        <rect width="${bw}" height="${bh}" rx="6" fill="${P.bg}" stroke="${color}" stroke-width="1.35"/>
+        <rect width="3.5" height="${bh}" rx="1.5" fill="${color}"/>
+        <text x="10" y="15" fill="${P.axis}" font-size="10" font-weight="600" font-family="Inter,sans-serif">${title}</text>
+        <text x="10" y="33" fill="${P.text}" font-size="13.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
+        ${sub ? `<text x="10" y="46" fill="${P.axis}" font-size="9.5" font-family="JetBrains Mono,Consolas,monospace">${sub}</text>` : ''}
+      </g>`;
+
+    const mBox = (x, y, bw, bh, lbl, val, col) => `
+      <g transform="translate(${x},${y})">
+        <rect width="${bw}" height="${bh}" rx="5" fill="${P.subtle}" stroke="${col}" stroke-width="1.1" stroke-dasharray="3 2"/>
+        <text x="${bw / 2}" y="13" text-anchor="middle" fill="${P.axis}" font-size="9.5">${lbl}</text>
+        <text x="${bw / 2}" y="27" text-anchor="middle" fill="${col}" font-size="12" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
+      </g>`;
+
+    svg.innerHTML = `
+      <!-- 气象场驱动注入连线 -->
+      ${wire([[76, 40], [76, 62]], ws > 2.5, P.wind)}
+      ${wire([[222, 40], [222, 62]], irr > 15, P.pv)}
+      ${wire([[474, 40], [474, 62]], true, P.warn)}
+
+      <!-- 源荷汇入主母线连线 -->
+      ${wire([[76, 114], [76, 140], [160, 140]], w > 0.5, P.wind)}
+      ${wire([[222, 114], [222, 140]], pv > 0.5, P.pv)}
+      ${wire([[352, 114], [352, 140]], dg > 0.5, P.diesel)}
+      ${wire([[400, 140], [474, 140], [474, 114]], totLoad > 0.5, P.load)}
+
+      <!-- 主母线与长/短时储能连线 -->
+      ${wire([[130, 186], [130, 162], [180, 162]], Math.abs(h2Net) > 0.5, h2Net >= 0 ? P.fc : P.ely, h2Net < 0)}
+      ${wire([[350, 186], [350, 162]], Math.abs(batNet) > 0.5, P.bess, batNet < 0)}
+      ${wire([[474, 186], [474, 162], [410, 162]], heatLoad > 0.5, P.warn, true)}
+
+      <!-- 顶层：极地气象三要素 -->
+      ${mBox(18, 6, 116, 34, `${t('meteo.ws')} · Enx`, `${ws.toFixed(1)} m/s`, P.wind)}
+      ${mBox(164, 6, 116, 34, `${t('meteo.irr')} · Polar`, `${irr.toFixed(0)} W/m²`, P.pv)}
+      ${mBox(414, 6, 122, 34, `${t('meteo.temp')} · Cold`, `${temp.toFixed(1)} °C`, temp <= -15 ? P.diesel : P.warn)}
+
+      <!-- 中上层：源与总负荷 -->
+      ${box(14, 62, 124, 52, t('s.wind'), `${w.toFixed(1)} kW`, `Avail ${(row?.wind_available_kw ?? w).toFixed(0)} kW`, P.wind)}
+      ${box(160, 62, 124, 52, t('s.pv'), `${pv.toFixed(1)} kW`, `Avail ${(row?.pv_available_kw ?? pv).toFixed(0)} kW`, P.pv)}
+      ${box(296, 62, 108, 52, t('s.diesel'), `${dg.toFixed(1)} kW`, dg > 0.5 ? 'RUN' : 'STANDBY', P.diesel)}
+      ${box(416, 62, 130, 52, t('s.load'), `${totLoad.toFixed(1)} kW`, `Base ${baseLoad.toFixed(0)} + Heat ${heatLoad.toFixed(0)}`, P.load)}
+
+      <!-- 中央交流母线 + 实时绿电渗透率徽标 -->
+      <rect x="132" y="132" width="296" height="32" rx="6" fill="${P.subtle}" stroke="${P.wind}" stroke-width="1.6"/>
+      <text x="280" y="146" text-anchor="middle" fill="${P.text}" font-size="11" font-weight="700">${t('s.bus')} · 400V / 50Hz</text>
+      <text x="280" y="159" text-anchor="middle" fill="${P.ok}" font-size="10.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${t('kpi.pen')} ${greenPct.toFixed(1)}% · GREEN ${greenKw.toFixed(0)} kW</text>
+
+      <!-- 底层：跨日氢储 + 构网储能 + 温控柔性负荷 -->
+      ${box(14, 186, 224, 54, `${t('s.ely')} ↔ H2 ↔ ${t('s.fc')}`, ely > 0.5 ? `-${ely.toFixed(1)} kW` : `+${fc.toFixed(1)} kW`, `Tank ${Number(h2Kg).toFixed(1)} kg (${((h2Kg / 120) * 100).toFixed(0)}%)`, ely > 0.5 ? P.ely : P.fc)}
+      ${box(252, 186, 152, 54, `${t('s.bess')} (VSG)`, `${batNet >= 0 ? '+' : ''}${batNet.toFixed(1)} kW`, `SOC ${Number(soc).toFixed(1)}%`, P.bess)}
+      ${box(418, 186, 128, 54, t('s.flex_heat'), `${heatLoad.toFixed(1)} kW`, temp <= -15 ? '寒潮增温响应' : '柔性跟随绿电', P.warn)}
+    `;
+  }
+
+  function renderHomeCascadeCards(plans, weathers) {
+    const P = pal();
+    const C = window.ScheduleCharts;
+
+    const fillKpis = (elId, items) => {
+      const el = document.getElementById(elId);
       if (!el) return;
-      const r = el.getBoundingClientRect();
-      const x1 = lk.side === 'left' ? r.right - sr.left : r.left - sr.left;
-      const y1 = r.top + r.height / 2 - sr.top;
-      const x2 = lk.side === 'left' ? cx - cr.width * 0.44 : cx + cr.width * 0.44;
-      const y2 = cy;
-      const mx = (x1 + x2) / 2;
-      const d = `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
-      const active = Math.abs(lk.kw) > 0.5;
-      const sw = active ? Math.min(4.2, 1.8 + Math.abs(lk.kw) / 80) : 1.2;
-      paths.push(`<path d="${d}" fill="none" stroke="${active ? lk.color : P.grid}" stroke-opacity="${active ? 0.28 : 0.35}" stroke-width="${sw + 2}"/>`);
-      if (active) {
-        paths.push(`<path d="${d}" fill="none" stroke="${lk.color}" stroke-width="${sw}" class="${lk.rev ? 'flow-rev' : 'flow-anim'}" stroke-linecap="round"/>`);
-      }
+      el.innerHTML = items.map(([k, v, col]) => `<div class="tk-cell"><span>${k}</span><strong style="${col ? `color:${col}` : ''}">${v}</strong></div>`).join('');
+    };
+
+    // 高亮当前选中层卡片
+    $$('.tier-card').forEach((c) => {
+      const m = c.dataset.tierCard;
+      c.classList.toggle('is-focus', (m === 'intraday' && st.src === 'hourly') || m === st.src);
     });
-    svg.setAttribute('viewBox', `0 0 ${sr.width} ${sr.height}`);
-    svg.innerHTML = paths.join('');
+
+    // 1. 周前 L1
+    const wk = plans.weekly;
+    const wkW = weathers.weekly;
+    if (wk && wk.dispatch?.length) {
+      const m = wk.energy_metrics, s = C.rowsMetrics(wk.dispatch);
+      const endH2 = s.h2[s.h2.length - 1] ?? 50;
+      $('#tc-wk-guide').textContent = `末态H2 ${endH2.toFixed(0)}kg → 日前引导`;
+      fillKpis('tc-wk-kpis', [
+        [t('kpi.pen'), `${m.renewable_penetration_pct.toFixed(1)}%`, P.wind],
+        [t('kpi.util'), `${m.renewable_utilization_pct.toFixed(1)}%`, P.ok],
+        [t('kpi.diesel'), `${wk.fuel_summary.total_liters.toFixed(0)}L`, P.diesel],
+        [t('m.h2_prod'), `${m.hydrogen_produced_kg.toFixed(0)}kg`, P.ely],
+      ]);
+      const bands = (wkW?.windows || []).map((b) => ({ ...b, color: b.kind === 'blizzard' ? P.diesel : P.wind }));
+      C.drawCoupledCorridor($('#cv-home-wk'), {
+        leftUnit: 'kW', rightUnit: 'kg', labels: s.labels, bands, emptyText: t('s.empty'),
+        leftSeries: [
+          { label: t('s.wind'), values: s.wind, color: P.wind, area: true, width: 1.4, unit: 'kW' },
+          { label: t('s.diesel'), values: s.diesel, color: P.diesel, width: 1.5, unit: 'kW' },
+        ],
+        rightSeries: [
+          { label: t('s.h2'), values: s.h2, color: P.fc, dashed: false, width: 1.8, unit: 'kg' },
+        ],
+      });
+    } else {
+      $('#tc-wk-guide').textContent = '待求解';
+      fillKpis('tc-wk-kpis', [[t('kpi.pen'), '—'], [t('kpi.util'), '—'], [t('kpi.diesel'), '—'], [t('m.h2_prod'), '—']]);
+      C.drawCoupledCorridor($('#cv-home-wk'), { leftSeries: [], rightSeries: [], emptyText: t('s.empty') });
+    }
+
+    // 2. 日前 L2
+    const dy = plans.daily;
+    if (dy && dy.dispatch?.length) {
+      const m = dy.energy_metrics, s = C.rowsMetrics(dy.dispatch);
+      const endSoc = s.soc[s.soc.length - 1] ?? 50;
+      const gH2 = dy.guidance?.terminal_h2_kg?.h2_sys1;
+      $('#tc-dy-guide').textContent = gH2 ? `跟踪周前H2 ${Number(gH2).toFixed(0)}kg` : `末态SOC ${endSoc.toFixed(0)}%`;
+      fillKpis('tc-dy-kpis', [
+        [t('kpi.pen'), `${m.renewable_penetration_pct.toFixed(1)}%`, P.wind],
+        [t('kpi.util'), `${m.renewable_utilization_pct.toFixed(1)}%`, P.ok],
+        [t('kpi.diesel'), `${dy.fuel_summary.total_liters.toFixed(1)}L`, P.diesel],
+        [t('kpi.zero'), `${m.zero_diesel_ratio_pct.toFixed(0)}%`, P.fc],
+      ]);
+      C.drawCoupledCorridor($('#cv-home-dy'), {
+        leftUnit: 'kW', rightUnit: '%', labels: s.labels, emptyText: t('s.empty'),
+        leftSeries: [
+          { label: t('s.load'), values: s.load, color: P.load, width: 1.5, unit: 'kW' },
+          { label: t('s.wind'), values: s.wind, color: P.wind, area: true, width: 1.4, unit: 'kW' },
+          { label: t('s.pv'), values: s.pv, color: P.pv, area: true, width: 1.3, unit: 'kW' },
+        ],
+        rightSeries: [
+          { label: 'SOC', values: s.soc, color: P.bess, width: 1.6, unit: '%' },
+        ],
+      });
+    } else {
+      $('#tc-dy-guide').textContent = '待求解';
+      fillKpis('tc-dy-kpis', [[t('kpi.pen'), '—'], [t('kpi.util'), '—'], [t('kpi.diesel'), '—'], [t('kpi.zero'), '—']]);
+      C.drawCoupledCorridor($('#cv-home-dy'), { leftSeries: [], rightSeries: [], emptyText: t('s.empty') });
+    }
+
+    // 3. 日内 L3
+    const hr = plans.hourly;
+    if (hr && hr.dispatch?.length) {
+      const m = hr.energy_metrics, s = C.rowsMetrics(hr.dispatch);
+      const secOk = hr.security_report?.passed !== false;
+      const resSlack = Number(hr.security_report?.min_reserve_slack_kw || 0);
+      $('#tc-id-guide').textContent = `执行T0 · 备用+${resSlack.toFixed(0)}kW`;
+      fillKpis('tc-id-kpis', [
+        [t('kpi.pen'), `${m.renewable_penetration_pct.toFixed(1)}%`, P.wind],
+        [t('kpi.diesel'), `${hr.fuel_summary.total_liters.toFixed(1)}L`, P.diesel],
+        [t('s.soc'), `${(s.soc[0] ?? 55).toFixed(0)}%`, P.bess],
+        [t('kpi.sec'), secOk ? 'OK' : '!', secOk ? P.ok : P.diesel],
+      ]);
+      C.drawCoupledCorridor($('#cv-home-id'), {
+        leftUnit: 'kW', rightUnit: '%', labels: s.labels, highlightIdx: 0, emptyText: t('s.empty'),
+        leftSeries: [
+          { label: t('s.load'), values: s.load, color: P.load, width: 1.6, unit: 'kW' },
+          { label: t('s.wind'), values: s.wind, color: P.wind, area: true, width: 1.4, unit: 'kW' },
+          { label: t('s.fc'), values: s.fc, color: P.fc, width: 1.5, unit: 'kW' },
+        ],
+        rightSeries: [
+          { label: 'SOC', values: s.soc, color: P.bess, width: 1.6, unit: '%' },
+        ],
+      });
+    } else {
+      $('#tc-id-guide').textContent = '待求解';
+      fillKpis('tc-id-kpis', [[t('kpi.pen'), '—'], [t('kpi.diesel'), '—'], [t('s.soc'), '—'], [t('kpi.sec'), '—']]);
+      C.drawCoupledCorridor($('#cv-home-id'), { leftSeries: [], rightSeries: [], emptyText: t('s.empty') });
+    }
   }
 
   function renderSidebarHealth() {
@@ -340,8 +503,14 @@
 
   function renderHomeView() {
     const plans = st.snapshot?.plans || {};
-    const plan = plans[st.src] || plans.weekly || plans.daily || plans.hourly;
+    const weathers = st.snapshot?.weather || {};
+    const srcKey = plans[st.src] ? st.src : (plans.weekly ? 'weekly' : (plans.daily ? 'daily' : 'hourly'));
+    const plan = plans[srcKey];
+    const weather = weathers[srcKey] || weathers.weekly;
     const rows = plan?.dispatch || [];
+    const P = pal();
+    const C = window.ScheduleCharts;
+
     const slider = $('#home-step-slider');
     slider.max = Math.max(0, rows.length - 1);
     st.step = Math.min(st.step, Math.max(0, rows.length - 1));
@@ -354,48 +523,123 @@
       $('#hk-util').textContent = m.renewable_utilization_pct.toFixed(1);
       $('#hk-diesel').textContent = plan.fuel_summary.total_liters.toFixed(1);
       $('#hk-saved').textContent = m.estimated_diesel_saved_liters.toFixed(0);
-      $('#hk-carbon').textContent = m.carbon_reduced_kg.toFixed(0);
-      $('#hk-zero').textContent = m.zero_diesel_ratio_pct.toFixed(1);
-      $('#hs-sys').textContent = `${m.renewable_penetration_pct.toFixed(1)}% · ${plan.fuel_summary.total_liters.toFixed(0)}L`;
     }
-    if (plans.weekly) $('#hs-wk').textContent = `${plans.weekly.fuel_summary.total_liters.toFixed(0)}L · ${plans.weekly.energy_metrics.renewable_penetration_pct.toFixed(1)}%`;
-    if (plans.daily) $('#hs-dy').textContent = `${plans.daily.fuel_summary.total_liters.toFixed(0)}L · ${plans.daily.energy_metrics.renewable_penetration_pct.toFixed(1)}%`;
-    if (plans.hourly) $('#hs-id').textContent = `${plans.hourly.fuel_summary.total_liters.toFixed(1)}L · 1/16`;
 
+    const ws = weather?.wind_speed_ms?.[st.step] ?? 10.2;
+    const irr = weather?.irradiance_wm2?.[st.step] ?? 320.0;
+    const temp = weather?.temperature_c?.[st.step] ?? -11.5;
+    const regime = weather?.regimes?.[st.step] || 'polar_day';
+
+    $('#hk-ws').textContent = Number(ws).toFixed(1);
+    $('#hk-irr').textContent = Number(irr).toFixed(0);
+    $('#hk-temp').textContent = Number(temp).toFixed(1);
+    const rPill = $('#hk-regime');
+    if (regime === 'blizzard') {
+      rPill.textContent = t('regime.blizzard');
+      rPill.className = 'pill pill-danger';
+    } else if (regime === 'katabatic_wind') {
+      rPill.textContent = t('regime.katabatic');
+      rPill.className = 'pill pill-ok';
+    } else {
+      rPill.textContent = t('regime.polar');
+      rPill.className = 'pill pill-info';
+    }
+
+    // 1. 绘制左上：极地气象 × 风光氢储荷深度耦合时空走廊
+    if (rows.length && weather) {
+      const s = C.rowsMetrics(rows);
+      const greenTotal = s.wind.map((v, i) => v + s.pv[i]);
+      const bands = (weather.windows || []).map((b) => ({
+        ...b,
+        color: b.kind === 'blizzard' ? P.diesel : P.wind,
+        label: b.kind === 'blizzard' ? t('regime.blizzard') : t('regime.katabatic'),
+      }));
+      const vMarks = srcKey === 'weekly'
+        ? [0, 24, 48, 72, 96, 120, 144].map((idx, i) => ({ idx, label: `D${i + 1}` }))
+        : [];
+
+      let leftUnit = 'kW', rightUnit = 'm/s', leftSeries = [], rightSeries = [];
+      if (st.homeFocus === 'wind_h2') {
+        leftUnit = 'kW / kg';
+        rightUnit = 'm/s';
+        leftSeries = [
+          { label: t('s.wind'), values: s.wind, color: P.wind, area: true, width: 2, unit: 'kW' },
+          { label: t('s.ely'), values: s.ely, color: P.ely, width: 1.8, unit: 'kW' },
+          { label: t('s.h2'), values: s.h2, color: P.fc, width: 2.0, unit: 'kg' },
+        ];
+        rightSeries = [
+          { label: t('meteo.ws'), values: weather.wind_speed_ms, color: P.warn, width: 2.0, unit: 'm/s' },
+        ];
+      } else if (st.homeFocus === 'temp_heat') {
+        leftUnit = 'kW';
+        rightUnit = '°C';
+        leftSeries = [
+          { label: t('s.load'), values: s.load, color: P.load, width: 1.9, unit: 'kW' },
+          { label: t('s.flex_heat'), values: s.flexHeat, color: P.warn, area: true, width: 1.8, unit: 'kW' },
+          { label: t('s.fc'), values: s.fc, color: P.fc, width: 1.8, unit: 'kW' },
+          { label: t('s.diesel'), values: s.diesel, color: P.diesel, width: 1.8, unit: 'kW' },
+        ];
+        rightSeries = [
+          { label: t('meteo.temp'), values: weather.temperature_c, color: P.wind, width: 2.0, unit: '°C' },
+        ];
+      } else if (st.homeFocus === 'irr_pv') {
+        leftUnit = 'kW';
+        rightUnit = 'W/m²';
+        leftSeries = [
+          { label: t('s.pv'), values: s.pv, color: P.pv, area: true, width: 2.0, unit: 'kW' },
+          { label: 'SOC (%)', values: s.soc, color: P.bess, width: 1.8, unit: '%' },
+        ];
+        rightSeries = [
+          { label: t('meteo.irr'), values: weather.irradiance_wm2, color: P.wind, width: 2.0, unit: 'W/m²' },
+        ];
+      } else {
+        leftUnit = 'kW';
+        rightUnit = 'm/s · °C';
+        leftSeries = [
+          { label: `${t('s.wind')}+${t('s.pv')}`, values: greenTotal, color: P.wind, area: true, width: 1.9, unit: 'kW' },
+          { label: t('s.load'), values: s.load, color: P.load, width: 1.8, unit: 'kW' },
+          { label: t('s.ely'), values: s.ely, color: P.ely, width: 1.5, unit: 'kW' },
+          { label: t('s.fc'), values: s.fc, color: P.fc, width: 1.7, unit: 'kW' },
+          { label: t('s.diesel'), values: s.diesel, color: P.diesel, width: 1.8, unit: 'kW' },
+        ];
+        rightSeries = [
+          { label: t('meteo.ws'), values: weather.wind_speed_ms, color: P.pv, width: 1.9, unit: 'm/s' },
+          { label: t('meteo.temp'), values: weather.temperature_c, color: P.bess, width: 1.6, unit: '°C' },
+        ];
+      }
+
+      $('#home-meteo-meta').textContent = `${t(`tier.${srcKey}`)} · ${rows.length}×${plan.interval_minutes}m · ${ws.toFixed(1)}m/s · ${temp.toFixed(1)}°C`;
+      C.drawCoupledCorridor($('#cv-home-meteo'), {
+        leftUnit, rightUnit, labels: s.labels, bands, vMarks, highlightIdx: st.step, emptyText: t('s.empty'),
+        leftSeries, rightSeries,
+      });
+    } else {
+      C.drawCoupledCorridor($('#cv-home-meteo'), { leftSeries: [], rightSeries: [], emptyText: t('s.empty') });
+    }
+
+    // 2. 绘制右上：气象驱动闭环多能流 SVG + 4 项耦合量化条
     const row = rows[st.step] || null;
-    const w = Number(row?.renewables?.wind || 0);
-    const pv = Number(row?.renewables?.pv || 0);
-    const ely = Object.values(row?.hydrogen || {}).reduce((a, h) => a + Number(h.electrolyzer_kw || 0), 0);
-    const fc = Object.values(row?.hydrogen || {}).reduce((a, h) => a + Number(h.fuel_cell_kw || 0), 0);
+    $('#home-flow-badge').textContent = `T${st.step} · ${ws.toFixed(1)}m/s · ${irr.toFixed(0)}W/m² · ${temp.toFixed(1)}°C`;
+    renderHomeCoupleSvg(row, { ws, irr, temp });
+
+    const wKw = Number(row?.renewables?.wind || 0);
+    const pvKw = Number(row?.renewables?.pv || 0);
+    const heatKw = Number(row?.flexible_loads?.flex_heat || 38);
     const h2Kg = Object.values(row?.hydrogen || {})[0]?.level_kg ?? 54;
-    const dg = Object.values(row?.generators || {}).reduce((a, g) => a + Number(g.power_kw || 0), 0);
-    const lph = Object.values(row?.generators || {}).reduce((a, g) => a + Number(g.fuel_lph || 0), 0);
-    const batNet = Object.values(row?.batteries || {}).reduce((a, b) => a + Number(b.discharge_kw || 0) - Number(b.charge_kw || 0), 0);
-    const soc = Object.values(row?.batteries || {})[0]?.soc_pct ?? 55;
-    const load = Number(row?.demand_kw || 0) + Object.values(row?.flexible_loads || {}).reduce((a, v) => a + Number(v || 0), 0);
+    const windConvPct = Math.min(100, (wKw / 250) * 100);
+    const pvConvPct = Math.min(100, (pvKw / 260) * 100);
+    const heatStressPct = Math.min(100, Math.max(0, ((-temp - 4) / 22) * 100));
+    const h2HoldHours = Math.max(0, ((h2Kg - 14.4) / 0.06) / Math.max(40, Number(row?.demand_kw || 160)));
+    const h2HoldPct = Math.min(100, (h2HoldHours / 12) * 100);
 
-    $('#rt-pv').textContent = pv.toFixed(1);
-    $('#rt-wind').textContent = w.toFixed(1);
-    $('#rt-ely').textContent = ely.toFixed(1);
-    $('#rt-fc').textContent = fc.toFixed(1);
-    $('#rt-h2-kg').textContent = `${Number(h2Kg).toFixed(1)} kg`;
-    $('#rt-diesel').textContent = dg.toFixed(1);
-    $('#rt-lph').textContent = `${lph.toFixed(1)} L/h`;
-    $('#rt-bess').textContent = `${batNet >= 0 ? '+' : ''}${batNet.toFixed(1)}`;
-    $('#rt-soc').textContent = `${Number(soc).toFixed(1)}%`;
-    $('#rt-load').textContent = load.toFixed(1);
+    $('#home-couple-bars').innerHTML = `
+      <div class="bar-row"><span>风速→风电/制氢</span><div class="bar-track"><div class="bar-fill" style="width:${windConvPct.toFixed(1)}%;background:${P.wind}"></div></div><strong>${wKw.toFixed(0)} kW</strong></div>
+      <div class="bar-row"><span>辐照→光伏实发</span><div class="bar-track"><div class="bar-fill" style="width:${pvConvPct.toFixed(1)}%;background:${P.pv}"></div></div><strong>${pvKw.toFixed(0)} kW</strong></div>
+      <div class="bar-row"><span>寒潮→电采暖负荷</span><div class="bar-track"><div class="bar-fill" style="width:${heatStressPct.toFixed(1)}%;background:${P.warn}"></div></div><strong>${heatKw.toFixed(1)} kW</strong></div>
+      <div class="bar-row"><span>储氢暴雪托底续航</span><div class="bar-track"><div class="bar-fill" style="width:${h2HoldPct.toFixed(1)}%;background:${P.fc}"></div></div><strong>${h2HoldHours.toFixed(1)} h</strong></div>`;
 
-    const greenKw = w + pv + fc;
-    const supKw = Math.max(1e-3, greenKw + dg);
-    const pct = row ? Math.min(100, (100 * greenKw) / supKw) : (plan?.energy_metrics?.renewable_penetration_pct ?? 0);
-    $('#hud-pen').textContent = pct.toFixed(1);
-    $('#hud-kw').textContent = `${greenKw.toFixed(0)} / ${supKw.toFixed(0)} kW`;
-    const circum = 2 * Math.PI * 46;
-    const arc = $('#hud-arc');
-    arc.style.strokeDasharray = `${circum}`;
-    arc.style.strokeDashoffset = `${circum * (1 - pct / 100)}`;
-
-    drawHeroFlowLines(row);
+    // 3. 绘制下部：周前 → 日前 → 日内 三层协同调度瀑布卡片
+    renderHomeCascadeCards(plans, weathers);
   }
 
   function renderTopology(row) {
@@ -795,6 +1039,13 @@
   });
 
   $('#home-step-slider').oninput = (e) => { st.step = Number(e.target.value) || 0; renderHomeView(); };
+  $$('#home-focus-seg .seg').forEach((b) => {
+    b.onclick = () => {
+      st.homeFocus = b.dataset.hfocus || 'all';
+      $$('#home-focus-seg .seg').forEach((x) => x.classList.toggle('active', x === b));
+      renderHomeView();
+    };
+  });
   $('#sys-step-slider').oninput = (e) => { st.step = Number(e.target.value) || 0; renderSystemView(); };
   $('#home-play-btn').onclick = () => {
     st.playing = !st.playing;

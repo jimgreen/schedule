@@ -515,3 +515,149 @@ class ControlEvent(BaseModel):
     plan_id: str | None = None
     detail: str = ""
     created_at: str
+
+
+class ModuleName(str, Enum):
+    """三大调度业务模块枚举。"""
+
+    weekly = "weekly"
+    daily = "daily"
+    intraday = "intraday"
+
+
+class WeeklyAlgoParams(BaseModel):
+    """周前调度（168×60min）专属算法与建模开关参数。"""
+
+    model_config = ConfigDict(extra="forbid")
+    solver: str = "highs"
+    time_limit_seconds: float = Field(default=30.0, gt=0)
+    mip_gap: float = Field(default=0.015, ge=0, lt=1)
+    enable_hydrogen: bool = True
+    enable_battery: bool = True
+    enable_flexible_loads: bool = True
+    terminal_h2_fraction: float = Field(default=0.42, ge=0.05, le=0.95)
+    terminal_soc_fraction: float = Field(default=0.50, ge=0.10, le=0.95)
+    terminal_h2_weight: float = Field(default=72.0, ge=0)
+    curtailment_penalty: float = Field(default=0.70, ge=0)
+    weekly_diesel_budget_liters: float = Field(default=1200.0, ge=0)
+
+
+class DailyAlgoParams(BaseModel):
+    """日前调度（96×15min）专属算法、周前衔接与安全备用参数。"""
+
+    model_config = ConfigDict(extra="forbid")
+    solver: str = "highs"
+    time_limit_seconds: float = Field(default=30.0, gt=0)
+    mip_gap: float = Field(default=0.015, ge=0, lt=1)
+    day_index: int = Field(default=0, ge=0, le=6)
+    use_weekly_guidance: bool = True
+    parent_mode_id: str | None = None
+    enable_hydrogen: bool = True
+    enable_battery: bool = True
+    enable_flexible_loads: bool = True
+    guidance_h2_weight: float = Field(default=72.0, ge=0)
+    guidance_soc_weight: float = Field(default=5.0, ge=0)
+    load_reserve_fraction: float = Field(default=0.10, ge=0, le=0.5)
+    wind_reserve_fraction: float = Field(default=0.14, ge=0, le=0.5)
+    pv_reserve_fraction: float = Field(default=0.10, ge=0, le=0.5)
+    min_grid_forming_ratio: float = Field(default=0.35, ge=0, le=1.0)
+    curtailment_penalty: float = Field(default=0.70, ge=0)
+
+
+class IntradayAlgoParams(BaseModel):
+    """日内滚动（16×15min → 执行首步）专属滚动控制与扰动参数。"""
+
+    model_config = ConfigDict(extra="forbid")
+    solver: str = "highs"
+    time_limit_seconds: float = Field(default=20.0, gt=0)
+    mip_gap: float = Field(default=0.015, ge=0, lt=1)
+    start_step: int = Field(default=0, ge=0, le=95)
+    execution_mode: Literal["single", "rolling_sim"] = "single"
+    rolling_steps: int = Field(default=8, ge=1, le=32)
+    use_daily_guidance: bool = True
+    parent_mode_id: str | None = None
+    enable_hydrogen: bool = True
+    enable_battery: bool = True
+    enable_flexible_loads: bool = True
+    baseline_deviation_weight: float = Field(default=0.30, ge=0)
+    wind_perturbation_pct: float = Field(default=0.0, ge=-0.5, le=0.5)
+    pv_perturbation_pct: float = Field(default=0.0, ge=-0.5, le=0.5)
+    demand_perturbation_pct: float = Field(default=0.0, ge=-0.3, le=0.3)
+    curtailment_penalty: float = Field(default=0.70, ge=0)
+
+
+class ModuleModeConfig(BaseModel):
+    """单个模块下独立隔离的计算模式（独享完整设备模型、输入曲线与算法参数）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    module: ModuleName
+    mode_id: str
+    name: str
+    description: str = ""
+    case_data: CaseData
+    input_forecast: dict[str, list[float]]
+    runtime_state: RuntimeState | None = None
+    algo_params: dict[str, Any] = Field(default_factory=dict)
+    updated_at: str = ""
+
+
+class ModuleModeCreateRequest(BaseModel):
+    mode_id: str = Field(min_length=1, max_length=48)
+    name: str = Field(min_length=1, max_length=80)
+    description: str = ""
+    clone_from_mode_id: str | None = None
+
+
+class ModuleModeUpdateRequest(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    case_data: CaseData | None = None
+    input_forecast: dict[str, list[float]] | None = None
+    runtime_state: RuntimeState | None = None
+    algo_params: dict[str, Any] | None = None
+
+
+class ModuleRunRecord(BaseModel):
+    """某计算模式的一次完整运行输出结果快照。"""
+
+    run_id: str
+    module: ModuleName
+    mode_id: str
+    mode_name: str
+    status: str
+    solver: str
+    objective: float | None = None
+    mip_gap: float | None = None
+    elapsed_seconds: float = 0.0
+    horizon_steps: int
+    interval_minutes: int
+    dispatch: list[dict[str, Any]] = Field(default_factory=list)
+    executed_dispatch: list[dict[str, Any]] = Field(default_factory=list)
+    fuel_summary: FuelSummary
+    energy_metrics: EnergyMetrics
+    security_report: SecurityCheckReport
+    terminal_state: RuntimeState | None = None
+    algo_params_snapshot: dict[str, Any] = Field(default_factory=dict)
+    created_at: str
+
+
+class ModuleLogEntry(BaseModel):
+    """模块级独立运行日志记录。"""
+
+    id: int = 0
+    module: ModuleName
+    mode_id: str | None = None
+    run_id: str | None = None
+    level: Literal["INFO", "WARN", "ERROR"] = "INFO"
+    event: str
+    message: str
+    created_at: str
+
+
+class ModeCompareRequest(BaseModel):
+    mode_ids: list[str] = Field(default_factory=list)
+    baseline_mode_id: str | None = None
+
+
+class BatchRunRequest(BaseModel):
+    mode_ids: list[str] = Field(default_factory=list)

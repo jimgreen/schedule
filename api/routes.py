@@ -5,10 +5,25 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException
 
 from common.coordination import initial_runtime_state
-from common.sample_data import default_case
+from common.module_modes import (
+    compare_module_modes,
+    default_modes_for_module,
+    ensure_module_modes,
+    execute_module_mode,
+    module_horizon,
+    validate_algo_params,
+)
+from common.sample_data import default_case, qinling_weather_profile
 from common.schemas import (
+    BatchRunRequest,
     CaseData,
     ControlEvent,
+    ModeCompareRequest,
+    ModuleLogEntry,
+    ModuleModeConfig,
+    ModuleModeCreateRequest,
+    ModuleModeUpdateRequest,
+    ModuleName,
     PlanRequest,
     RollingSimRequest,
     RuntimeState,
@@ -337,6 +352,23 @@ def dashboard_snapshot() -> dict:
     latest_weekly = store.list_plans("weekly", limit=1)
     latest_daily = store.list_plans("daily", limit=1)
     latest_hourly = store.list_plans("hourly", limit=1)
+    w_plan = latest_weekly[0] if latest_weekly else None
+    d_plan = latest_daily[0] if latest_daily else None
+    h_plan = latest_hourly[0] if latest_hourly else None
+
+    def _plan_weather(plan_obj, default_steps: int, default_iv: int) -> dict:
+        if plan_obj is not None and plan_obj.dispatch:
+            w_kw = [float(r.get("wind_available_kw", r.get("renewables", {}).get("wind", 0.0))) for r in plan_obj.dispatch]
+            p_kw = [float(r.get("pv_available_kw", r.get("renewables", {}).get("pv", 0.0))) for r in plan_obj.dispatch]
+            return qinling_weather_profile(
+                steps=len(plan_obj.dispatch),
+                interval_minutes=plan_obj.interval_minutes,
+                start_hour=0.0,
+                wind_kw=w_kw,
+                pv_kw=p_kw,
+            )
+        return qinling_weather_profile(steps=default_steps, interval_minutes=default_iv, start_hour=0.0)
+
     return {
         "station": case.station_name,
         "case": case.model_dump(mode="json"),
@@ -344,9 +376,239 @@ def dashboard_snapshot() -> dict:
         "control": ctrl.model_dump(mode="json"),
         "solvers": {name: info.__dict__ for name, info in SolverFactory.catalog().items()},
         "plans": {
-            "weekly": latest_weekly[0].model_dump(mode="json") if latest_weekly else None,
-            "daily": latest_daily[0].model_dump(mode="json") if latest_daily else None,
-            "hourly": latest_hourly[0].model_dump(mode="json") if latest_hourly else None,
+            "weekly": w_plan.model_dump(mode="json") if w_plan else None,
+            "daily": d_plan.model_dump(mode="json") if d_plan else None,
+            "hourly": h_plan.model_dump(mode="json") if h_plan else None,
+        },
+        "weather": {
+            "weekly": _plan_weather(w_plan, 168, 60),
+            "daily": _plan_weather(d_plan, 96, 15),
+            "hourly": _plan_weather(h_plan, 16, 15),
         },
         "generated_at": _now(),
     }
+
+
+# ==================== 三模块多计算模式隔离 API ====================
+
+def _parse_module(module: str) -> ModuleName:
+    try:
+        return ModuleName(module)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=f"未知调度模块: {module}") from exc
+
+
+@router.get("/modules/{module}/modes")
+def list_module_modes(module: str) -> dict:
+    mod = _parse_module(module)
+    modes = ensure_module_modes(store, mod)
+    items = []
+    for m in modes:
+        latest = store.latest_module_run(mod.value, m.mode_id)
+        d = m.model_dump(mode="json")
+        d["latest_run_summary"] = (
+            {
+                "run_id": latest.run_id,
+                "status": latest.status,
+                "diesel_liters": latest.fuel_summary.total_liters,
+                "renewable_penetration_pct": latest.energy_metrics.renewable_penetration_pct,
+                "renewable_utilization_pct": latest.energy_metrics.renewable_utilization_pct,
+                "security_passed": latest.security_report.passed,
+                "elapsed_seconds": latest.elapsed_seconds,
+                "created_at": latest.created_at,
+            }
+            if latest
+            else None
+        )
+        items.append(d)
+    return {"module": mod.value, "horizon": module_horizon(mod).model_dump(mode="json"), "modes": items}
+
+
+@router.get("/modules/{module}/modes/{mode_id}")
+def get_module_mode(module: str, mode_id: str) -> dict:
+    mod = _parse_module(module)
+    ensure_module_modes(store, mod)
+    mode = store.get_module_mode(mod.value, mode_id)
+    if mode is None:
+        raise HTTPException(status_code=404, detail=f"未找到计算模式: {mode_id}")
+    latest = store.latest_module_run(mod.value, mode_id)
+    return {
+        "mode": mode.model_dump(mode="json"),
+        "latest_run": latest.model_dump(mode="json") if latest else None,
+    }
+
+
+@router.post("/modules/{module}/modes")
+def create_module_mode(module: str, req: ModuleModeCreateRequest) -> dict:
+    mod = _parse_module(module)
+    modes = ensure_module_modes(store, mod)
+    clean_id = req.mode_id.strip().replace(" ", "_")
+    if store.get_module_mode(mod.value, clean_id) is not None:
+        raise HTTPException(status_code=409, detail=f"计算模式 '{clean_id}' 已存在")
+
+    source = store.get_module_mode(mod.value, req.clone_from_mode_id) if req.clone_from_mode_id else modes[0]
+    if source is None:
+        source = default_modes_for_module(mod)[0]
+
+    new_mode = source.model_copy(
+        deep=True,
+        update={
+            "mode_id": clean_id,
+            "name": req.name.strip(),
+            "description": req.description.strip(),
+            "updated_at": _now(),
+        },
+    )
+    store.save_module_mode(new_mode)
+    store.add_module_log(
+        ModuleLogEntry(
+            module=mod,
+            mode_id=clean_id,
+            level="INFO",
+            event="mode_created",
+            message=f"新建独立计算模式 [{new_mode.name}] ({clean_id})，克隆自 {source.mode_id}",
+            created_at=_now(),
+        )
+    )
+    return new_mode.model_dump(mode="json")
+
+
+@router.put("/modules/{module}/modes/{mode_id}")
+def update_module_mode(module: str, mode_id: str, req: ModuleModeUpdateRequest) -> dict:
+    mod = _parse_module(module)
+    ensure_module_modes(store, mod)
+    existing = store.get_module_mode(mod.value, mode_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=f"未找到计算模式: {mode_id}")
+
+    horizon = module_horizon(mod)
+    updates: dict = {"updated_at": _now()}
+    if req.name is not None:
+        updates["name"] = req.name.strip() or existing.name
+    if req.description is not None:
+        updates["description"] = req.description
+    if req.case_data is not None:
+        updates["case_data"] = req.case_data
+    if req.input_forecast is not None:
+        for key in ("demand_kw", "wind_kw", "pv_kw"):
+            vals = req.input_forecast.get(key)
+            if vals is None or len(vals) != horizon.steps:
+                raise HTTPException(status_code=422, detail=f"输入序列 {key} 长度必须为 {horizon.steps}")
+            if any(float(v) < 0 for v in vals):
+                raise HTTPException(status_code=422, detail=f"输入序列 {key} 不能包含负数")
+        updates["input_forecast"] = {
+            k: [round(float(v), 3) for v in req.input_forecast[k]] for k in ("demand_kw", "wind_kw", "pv_kw")
+        }
+    if req.runtime_state is not None:
+        updates["runtime_state"] = req.runtime_state
+    if req.algo_params is not None:
+        try:
+            updates["algo_params"] = validate_algo_params(mod, {**existing.algo_params, **req.algo_params})
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"算法参数校验失败: {exc}") from exc
+
+    updated = existing.model_copy(update=updates)
+    store.save_module_mode(updated)
+    store.add_module_log(
+        ModuleLogEntry(
+            module=mod,
+            mode_id=mode_id,
+            level="INFO",
+            event="mode_updated",
+            message=f"模式 [{updated.name}] 独享模型/输入曲线/算法参数已保存",
+            created_at=_now(),
+        )
+    )
+    return updated.model_dump(mode="json")
+
+
+@router.delete("/modules/{module}/modes/{mode_id}")
+def delete_module_mode(module: str, mode_id: str) -> dict:
+    mod = _parse_module(module)
+    modes = ensure_module_modes(store, mod)
+    if len(modes) <= 1:
+        raise HTTPException(status_code=409, detail="每个模块至少保留 1 个计算模式")
+    deleted = store.delete_module_mode(mod.value, mode_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"未找到计算模式: {mode_id}")
+    store.add_module_log(
+        ModuleLogEntry(
+            module=mod,
+            mode_id=mode_id,
+            level="WARN",
+            event="mode_deleted",
+            message=f"已删除计算模式 {mode_id}",
+            created_at=_now(),
+        )
+    )
+    return {"deleted": True, "module": mod.value, "mode_id": mode_id}
+
+
+@router.post("/modules/{module}/modes/{mode_id}/reset")
+def reset_module_mode(module: str, mode_id: str) -> dict:
+    mod = _parse_module(module)
+    defaults = {m.mode_id: m for m in default_modes_for_module(mod)}
+    base = defaults.get(mode_id) or next(iter(defaults.values())).model_copy(update={"mode_id": mode_id})
+    store.save_module_mode(base)
+    store.add_module_log(
+        ModuleLogEntry(
+            module=mod,
+            mode_id=mode_id,
+            level="WARN",
+            event="mode_reset",
+            message=f"已恢复计算模式 [{base.name}] 至秦岭站默认输入与参数",
+            created_at=_now(),
+        )
+    )
+    return base.model_dump(mode="json")
+
+
+@router.post("/modules/{module}/modes/{mode_id}/run")
+def run_module_mode(module: str, mode_id: str) -> dict:
+    mod = _parse_module(module)
+    try:
+        record = execute_module_mode(store, mod, mode_id)
+    except SolverUnavailable as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"模式求解失败: {exc}") from exc
+    return record.model_dump(mode="json")
+
+
+@router.post("/modules/{module}/batch-run")
+def batch_run_module_modes(module: str, req: BatchRunRequest) -> dict:
+    mod = _parse_module(module)
+    modes = ensure_module_modes(store, mod)
+    target_ids = req.mode_ids if req.mode_ids else [m.mode_id for m in modes]
+    results = []
+    for mid in target_ids:
+        try:
+            rec = execute_module_mode(store, mod, mid)
+            results.append(rec.model_dump(mode="json"))
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"批量运行模式 {mid} 失败: {exc}") from exc
+    comparison = compare_module_modes(store, mod, mode_ids=target_ids)
+    return {"module": mod.value, "runs": results, "comparison": comparison}
+
+
+@router.post("/modules/{module}/compare")
+def compare_modes(module: str, req: ModeCompareRequest) -> dict:
+    mod = _parse_module(module)
+    return compare_module_modes(store, mod, mode_ids=req.mode_ids or None, baseline_mode_id=req.baseline_mode_id)
+
+
+@router.get("/modules/{module}/runs")
+def get_module_runs(module: str, mode_id: str | None = None, limit: int = 30) -> dict:
+    mod = _parse_module(module)
+    runs = store.list_module_runs(mod.value, mode_id=mode_id, limit=max(1, min(limit, 100)))
+    return {"module": mod.value, "runs": [r.model_dump(mode="json") for r in runs]}
+
+
+@router.get("/modules/{module}/logs")
+def get_module_logs(module: str, mode_id: str | None = None, limit: int = 120) -> dict:
+    mod = _parse_module(module)
+    ensure_module_modes(store, mod)
+    logs = store.list_module_logs(mod.value, mode_id=mode_id, limit=max(1, min(limit, 500)))
+    return {"module": mod.value, "logs": [entry.model_dump(mode="json") for entry in logs]}

@@ -38,8 +38,12 @@ def test_dashboard_snapshot_portal_screen_and_console_routes():
     snap = client.get("/api/dashboard/snapshot")
     assert snap.status_code == 200
     body = snap.json()
-    assert {"case", "runtime_state", "control", "solvers", "plans"}.issubset(body)
+    assert {"case", "runtime_state", "control", "solvers", "plans", "weather"}.issubset(body)
     assert {"weekly", "daily", "hourly"}.issubset(body["plans"])
+    assert {"weekly", "daily", "hourly"}.issubset(body["weather"])
+    assert len(body["weather"]["weekly"]["wind_speed_ms"]) == 168
+    assert len(body["weather"]["weekly"]["temperature_c"]) == 168
+    assert len(body["weather"]["weekly"]["windows"]) >= 1
 
     for path in ("/", "/screen", "/screen/system", "/screen/weekly", "/screen/daily", "/screen/intraday"):
         resp = client.get(path)
@@ -52,3 +56,17 @@ def test_dashboard_snapshot_portal_screen_and_console_routes():
     assert "confirm-modal" in console.text
 
     assert client.get("/screen/unknown").status_code == 404
+
+
+def test_module_12_subpage_routes_and_404():
+    for module in ("weekly", "daily", "intraday"):
+        for subpage in ("input", "run", "output", "logs"):
+            resp = client.get(f"/{module}/{subpage}")
+            assert resp.status_code == 200, f"路由 /{module}/{subpage} 应返回 200"
+            assert f'data-module="{module}"' in resp.text
+            assert f'data-page="{subpage}"' in resp.text
+            assert "/static/shared/module-app.js" in resp.text
+
+    assert client.get("/weekly/unknown").status_code == 404
+    assert client.get("/unknown/input").status_code == 404
+

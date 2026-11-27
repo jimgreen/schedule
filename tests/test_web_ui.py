@@ -74,6 +74,12 @@ def test_portal_has_cockpit_home_dual_mode_sidebar_and_four_screens():
         "polar-badge",
         "svg-sys-mix",
         "svg-sys-pen",
+        "cv-home-meteo",
+        "home-couple-svg",
+        "home-cascade-row",
+        "cv-home-wk",
+        "cv-home-dy",
+        "cv-home-id",
     ):
         assert marker in html, f"门户缺少关键元素: {marker}"
 
@@ -96,3 +102,41 @@ def test_console_exposes_fuel_curve_and_links_to_shared_layer():
     assert "h-resizer" in portal_html
     assert "sys-kpi-grid" in portal_html
     assert "initVerticalSplitters" in shared_js
+
+
+def test_12_module_subpages_editable_curve_and_css_vars():
+    import re
+
+    for module in ("weekly", "daily", "intraday"):
+        for subpage in ("input", "run", "output", "logs"):
+            p = Path(f"web/{module}/{subpage}/index.html")
+            assert p.exists(), f"缺少独立子页面文件: {p}"
+            text = p.read_text(encoding="utf-8")
+            assert f'data-module="{module}"' in text
+            assert f'data-page="{subpage}"' in text
+
+    assert Path("web/shared/module-page.css").exists()
+    assert Path("web/shared/module-app.js").exists()
+
+    charts_js = Path("web/shared/charts.js").read_text(encoding="utf-8")
+    assert "drawEditableCurve" in charts_js
+
+    # 验证 4 份 CSS 文件引用的 var(--*) 全部在 ui-theme.css 中定义
+    theme_css = Path("web/shared/ui-theme.css").read_text(encoding="utf-8")
+    defined_vars = set(re.findall(r"(--[a-zA-Z0-9_-]+)\s*:", theme_css))
+    for css_path in (
+        "web/shared/ui-theme.css",
+        "web/portal/portal.css",
+        "web/console/console.css",
+        "web/shared/module-page.css",
+    ):
+        css_text = Path(css_path).read_text(encoding="utf-8")
+        used_vars = set(re.findall(r"var\(\s*(--[a-zA-Z0-9_-]+)", css_text))
+        missing = used_vars - defined_vars
+        assert not missing, f"{css_path} 引用了未定义的 CSS 变量: {sorted(missing)}"
+
+    # 门户侧栏与工具栏具备 12 子页面入口链接
+    portal_html = Path("web/portal/index.html").read_text(encoding="utf-8")
+    for link in ("/weekly/input", "/weekly/run", "/weekly/output", "/weekly/logs", "/daily/input", "/intraday/output"):
+        assert link in portal_html
+

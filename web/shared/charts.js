@@ -460,10 +460,550 @@
     }
   }
 
+  /**
+   * 交互式可连续拖拽编辑 Canvas 曲线引擎（支持自由横向连续涂抹、自动线性插值补点、刷子半径与表格实时双向联动）
+   */
+  const editCache = new WeakMap();
+
+  function drawEditableCurve(canvas, cfg) {
+    if (!canvas) return;
+    editCache.set(canvas, cfg);
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 20) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const W = rect.width, H = rect.height, P = pal();
+
+    ctx.fillStyle = P.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const series = cfg.series || [];
+    const active = series.find((s) => s.key === cfg.activeKey) || series[0];
+    if (!active || !active.values?.length) return;
+
+    const pad = { l: 50, r: 16, t: 24, b: 24 };
+    const pw = Math.max(20, W - pad.l - pad.r);
+    const ph = Math.max(20, H - pad.t - pad.b);
+    const n = active.values.length;
+
+    let maxV = cfg.fixedMax ?? 0;
+    if (!maxV) {
+      series.forEach((s) => s.values.forEach((v) => { if (v > maxV) maxV = v; }));
+      maxV = Math.max(50, Math.ceil((maxV * 1.18) / 10) * 10);
+    }
+    const minV = 0;
+    const span = maxV - minV;
+
+    // 水平网格与 Y 轴刻度
+    ctx.strokeStyle = P.grid;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.fillStyle = P.axis;
+    ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'right';
+    for (let i = 0; i <= 4; i++) {
+      const f = i / 4;
+      const y = pad.t + ph * (1 - f);
+      const v = minV + span * f;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+      ctx.fillText(v.toFixed(0), pad.l - 6, y + 3.5);
+    }
+    ctx.setLineDash([]);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = P.axis;
+    ctx.fillText(cfg.unit || 'kW', 6, 13);
+
+    // 顶部图例
+    let lx = pad.l + 24;
+    ctx.font = '10.5px Inter, sans-serif';
+    series.forEach((s) => {
+      const isAct = s.key === active.key;
+      ctx.fillStyle = s.color;
+      ctx.globalAlpha = isAct ? 1 : 0.45;
+      ctx.fillRect(lx, 7, 10, isAct ? 4 : 2);
+      ctx.fillStyle = isAct ? P.text : P.axis;
+      ctx.fillText(s.label, lx + 13, 12);
+      ctx.globalAlpha = 1;
+      lx += ctx.measureText(s.label).width + 26;
+    });
+
+    // X 轴步长刻度
+    ctx.fillStyle = P.axis;
+    ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    const xc = Math.min(8, n);
+    for (let i = 0; i < xc; i++) {
+      const idx = Math.round((i * (n - 1)) / Math.max(1, xc - 1));
+      const x = pad.l + (idx / Math.max(1, n - 1)) * pw;
+      ctx.fillText(cfg.labels ? cfg.labels[idx] : `T${idx}`, x, H - 6);
+    }
+
+    const xOf = (idx) => pad.l + (idx / Math.max(1, n - 1)) * pw;
+    const yOf = (val) => pad.t + ph * (1 - (Math.max(minV, Math.min(maxV, val)) - minV) / span);
+
+    // 1) 非激活参考曲线（半透明虚线）
+    series.forEach((s) => {
+      if (s.key === active.key) return;
+      ctx.save();
+      ctx.strokeStyle = s.color;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      s.values.forEach((v, i) => {
+        const x = xOf(i), y = yOf(v);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // 2) 激活编辑曲线（实线 + 克制面积微底 + 控制点）
+    ctx.save();
+    ctx.beginPath();
+    active.values.forEach((v, i) => {
+      const x = xOf(i), y = yOf(v);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = active.color;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    ctx.lineTo(xOf(n - 1), pad.t + ph);
+    ctx.lineTo(xOf(0), pad.t + ph);
+    ctx.closePath();
+    ctx.fillStyle = active.color;
+    ctx.globalAlpha = 0.10;
+    ctx.fill();
+    ctx.restore();
+
+    // 采样点圆点（点数 <= 96 时全显，168 点时隔点或悬停邻域显示，视觉清晰不拥挤）
+    const stepDot = n <= 48 ? 1 : n <= 96 ? 2 : 4;
+    for (let i = 0; i < n; i++) {
+      const nearHover = typeof cfg.hoverIdx === 'number' && Math.abs(i - cfg.hoverIdx) <= (cfg.brushRadius || 2);
+      if (i % stepDot !== 0 && !nearHover && i !== n - 1) continue;
+      ctx.beginPath();
+      ctx.arc(xOf(i), yOf(active.values[i]), nearHover ? 4.2 : 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = nearHover ? P.text : active.color;
+      ctx.fill();
+      if (nearHover) {
+        ctx.strokeStyle = active.color;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+
+    // 悬停十字准星与半透明圆角胶囊浮标
+    if (typeof cfg.hoverIdx === 'number' && cfg.hoverIdx >= 0 && cfg.hoverIdx < n) {
+      const idx = cfg.hoverIdx;
+      const hx = xOf(idx), hy = yOf(active.values[idx]);
+      ctx.strokeStyle = P.cross;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
+
+      const lbl = cfg.labels ? cfg.labels[idx] : `T${idx}`;
+      const txt = `${lbl} · ${active.label}: ${active.values[idx].toFixed(1)} ${cfg.unit || 'kW'}`;
+      ctx.font = '11px "JetBrains Mono", Consolas, monospace';
+      const bw = ctx.measureText(txt).width + 16;
+      const bx = hx + 10 + bw > W - 6 ? Math.max(pad.l + 4, hx - bw - 10) : hx + 10;
+      const by = Math.max(pad.t + 4, Math.min(pad.t + ph - 26, hy - 12));
+      ctx.fillStyle = P.labelBg;
+      ctx.strokeStyle = P.labelBorder;
+      ctx.beginPath(); ctx.roundRect(bx, by, bw, 22, 5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = P.text;
+      ctx.textAlign = 'left';
+      ctx.fillText(txt, bx + 8, by + 14.5);
+    }
+
+    // 绑定连续拖拽绘制事件（幂等）
+    if (!canvas._editBound) {
+      canvas._editBound = true;
+      let dragging = false;
+      let lastIdx = null;
+      let lastVal = null;
+
+      const coords = (ev) => {
+        const c = editCache.get(canvas);
+        if (!c) return null;
+        const s = (c.series || []).find((x) => x.key === c.activeKey) || c.series?.[0];
+        if (!s?.values?.length) return null;
+        const r = canvas.getBoundingClientRect();
+        const padL = 50, padR = 16, padT = 24, padB = 24;
+        const plotW = Math.max(20, r.width - padL - padR);
+        const plotH = Math.max(20, r.height - padT - padB);
+        let curMax = c.fixedMax || 0;
+        if (!curMax) {
+          c.series.forEach((ss) => ss.values.forEach((v) => { if (v > curMax) curMax = v; }));
+          curMax = Math.max(50, Math.ceil((curMax * 1.18) / 10) * 10);
+        }
+        const fracX = Math.min(1, Math.max(0, (ev.clientX - r.left - padL) / plotW));
+        const fracY = Math.min(1, Math.max(0, 1 - (ev.clientY - r.top - padT) / plotH));
+        const idx = Math.round(fracX * (s.values.length - 1));
+        const val = Math.round(fracY * curMax * 10) / 10;
+        return { c, s, idx, val, curMax };
+      };
+
+      const applyBrush = (c, s, idx, val) => {
+        const rad = Math.max(0, Number(c.brushRadius || 0));
+        const cap = typeof s.maxCap === 'number' ? s.maxCap : Infinity;
+        const clamped = Math.max(0, Math.min(cap, val));
+        const changed = [];
+        if (rad === 0) {
+          s.values[idx] = Math.round(clamped * 10) / 10;
+          changed.push(idx);
+        } else {
+          for (let d = -rad; d <= rad; d++) {
+            const j = idx + d;
+            if (j < 0 || j >= s.values.length) continue;
+            const wgt = Math.cos((d / (rad + 1)) * (Math.PI / 2));
+            const blended = s.values[j] * (1 - wgt) + clamped * wgt;
+            s.values[j] = Math.round(Math.max(0, Math.min(cap, blended)) * 10) / 10;
+            changed.push(j);
+          }
+        }
+        return changed;
+      };
+
+      canvas.style.cursor = 'crosshair';
+      canvas.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0) return;
+        const info = coords(ev);
+        if (!info) return;
+        // 锁定本次拖拽期间的 Y 轴上限，避免向上拉时坐标轴跳动抖动
+        info.c._dragMax = info.curMax;
+        info.c.fixedMax = info.curMax;
+        info.c.onDragStart?.(info.s.key);
+        dragging = true;
+        canvas.setPointerCapture?.(ev.pointerId);
+        lastIdx = info.idx;
+        lastVal = info.val;
+        const ch = applyBrush(info.c, info.s, info.idx, info.val);
+        info.c.hoverIdx = info.idx;
+        drawEditableCurve(canvas, info.c);
+        info.c.onChange?.(info.s.key, ch);
+      });
+
+      canvas.addEventListener('pointermove', (ev) => {
+        const info = coords(ev);
+        if (!info) return;
+        info.c.hoverIdx = info.idx;
+        if (!dragging) {
+          drawEditableCurve(canvas, info.c);
+          return;
+        }
+        // 对快速横向拖拽跳过的中间步长自动线性插值，保证曲线连续平滑无断层
+        const changedSet = new Set();
+        if (lastIdx !== null && lastIdx !== info.idx) {
+          const step = info.idx > lastIdx ? 1 : -1;
+          const dist = Math.abs(info.idx - lastIdx);
+          for (let k = 1; k <= dist; k++) {
+            const midIdx = lastIdx + step * k;
+            const frac = k / dist;
+            const midVal = lastVal + (info.val - lastVal) * frac;
+            applyBrush(info.c, info.s, midIdx, midVal).forEach((x) => changedSet.add(x));
+          }
+        } else {
+          applyBrush(info.c, info.s, info.idx, info.val).forEach((x) => changedSet.add(x));
+        }
+        lastIdx = info.idx;
+        lastVal = info.val;
+        drawEditableCurve(canvas, info.c);
+        info.c.onChange?.(info.s.key, [...changedSet]);
+      });
+
+      const stopDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        lastIdx = null;
+        lastVal = null;
+        const c = editCache.get(canvas);
+        if (c) {
+          c.fixedMax = null;
+          drawEditableCurve(canvas, c);
+          c.onDragEnd?.();
+        }
+      };
+      canvas.addEventListener('pointerup', stopDrag);
+      canvas.addEventListener('pointercancel', stopDrag);
+      canvas.addEventListener('mouseleave', () => {
+        if (dragging) return;
+        const c = editCache.get(canvas);
+        if (!c) return;
+        c.hoverIdx = null;
+        drawEditableCurve(canvas, c);
+      });
+    }
+  }
+
+  /* ==================== 双 Y 轴极地气象-能源深度耦合时空走廊图 ==================== */
+  const coupleCache = new WeakMap();
+
+  function drawCoupledCorridor(canvas, cfg) {
+    if (!canvas) return;
+    coupleCache.set(canvas, cfg);
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 20) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const W = rect.width, H = rect.height, P = pal();
+
+    ctx.fillStyle = P.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const leftSeries = (cfg.leftSeries || []).filter((s) => s.values && s.values.length);
+    const rightSeries = (cfg.rightSeries || []).filter((s) => s.values && s.values.length);
+    const n = leftSeries[0]?.values.length || rightSeries[0]?.values.length || 0;
+    if (!n) {
+      ctx.fillStyle = P.axis;
+      ctx.font = '12px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(cfg.emptyText || '—', W / 2, H / 2);
+      return;
+    }
+
+    const pad = { l: 46, r: 44, t: 26, b: 22 };
+    const pw = Math.max(20, W - pad.l - pad.r);
+    const ph = Math.max(20, H - pad.t - pad.b);
+    const xOf = (i) => pad.l + (i / Math.max(1, n - 1)) * pw;
+
+    // 1. 极端气象走廊背景色带（强风蓄氢窗 / 寒潮暴雪低风光预警窗）
+    (cfg.bands || []).forEach((b) => {
+      const sIdx = Math.max(0, Math.min(n - 1, b.start_idx));
+      const eIdx = Math.max(sIdx, Math.min(n - 1, b.end_idx));
+      const bx1 = xOf(sIdx);
+      const bx2 = xOf(eIdx) + Math.max(2, pw / Math.max(1, n));
+      const bw = Math.max(4, Math.min(pad.l + pw, bx2) - bx1);
+      const col = b.color || (b.kind === 'blizzard' ? P.diesel : P.wind);
+      ctx.fillStyle = withAlpha(col, b.kind === 'blizzard' ? 0.14 : 0.09);
+      ctx.fillRect(bx1, pad.t, bw, ph);
+      ctx.fillStyle = col;
+      ctx.fillRect(bx1, pad.t, bw, 2.5);
+      if (bw > 44 && b.label) {
+        ctx.font = '10px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(b.label, bx1 + 4, pad.t + 13);
+      }
+    });
+
+    // 2. 左轴（能源功率/能量）与右轴（气象要素）范围
+    let lMin = cfg.leftMin ?? 0, lMax = cfg.leftMax ?? -Infinity;
+    leftSeries.forEach((s) => s.values.forEach((v) => { if (v < lMin) lMin = v; if (v > lMax) lMax = v; }));
+    if (lMax <= lMin) lMax = lMin + 10;
+    const lSpan = lMax - lMin;
+
+    let rMin = cfg.rightMin ?? Infinity, rMax = cfg.rightMax ?? -Infinity;
+    rightSeries.forEach((s) => s.values.forEach((v) => { if (v < rMin) rMin = v; if (v > rMax) rMax = v; }));
+    if (!Number.isFinite(rMin)) { rMin = 0; rMax = 20; }
+    if (rMax <= rMin) rMax = rMin + 5;
+    const rPad = (rMax - rMin) * 0.08;
+    if (cfg.rightMin === undefined && rMin > 0 && rMin < rMax * 0.25) rMin = 0;
+    else if (cfg.rightMin === undefined) rMin -= rPad;
+    if (cfg.rightMax === undefined) rMax += rPad;
+    const rSpan = Math.max(1e-3, rMax - rMin);
+
+    const yLeft = (v) => pad.t + ph * (1 - (v - lMin) / lSpan);
+    const yRight = (v) => pad.t + ph * (1 - (v - rMin) / rSpan);
+
+    // 3. 网格线与双 Y 轴刻度
+    ctx.strokeStyle = P.grid;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+    for (let i = 0; i <= 4; i++) {
+      const f = i / 4;
+      const y = pad.t + ph * (1 - f);
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+      ctx.fillStyle = P.axis;
+      ctx.textAlign = 'right';
+      const lv = lMin + lSpan * f;
+      ctx.fillText(Math.abs(lv) >= 100 ? lv.toFixed(0) : lv.toFixed(1), pad.l - 5, y + 3.5);
+      if (rightSeries.length) {
+        ctx.textAlign = 'left';
+        const rv = rMin + rSpan * f;
+        ctx.fillText(Math.abs(rv) >= 100 ? rv.toFixed(0) : rv.toFixed(1), W - pad.r + 5, y + 3.5);
+      }
+    }
+    ctx.setLineDash([]);
+
+    // 4. 分日竖标
+    (cfg.vMarks || []).forEach((m) => {
+      const x = xOf(m.idx);
+      ctx.strokeStyle = withAlpha(P.axis, 0.35);
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+      ctx.setLineDash([]);
+      if (m.label) {
+        ctx.fillStyle = P.axis;
+        ctx.textAlign = 'left';
+        ctx.fillText(m.label, x + 3, pad.t + ph - 4);
+      }
+    });
+
+    // 5. 左右轴单位与顶部紧凑图例
+    ctx.fillStyle = P.axis;
+    ctx.textAlign = 'left';
+    if (cfg.leftUnit) ctx.fillText(cfg.leftUnit, 4, 13);
+    if (cfg.rightUnit) { ctx.textAlign = 'right'; ctx.fillText(cfg.rightUnit, W - 4, 13); }
+
+    let lx = pad.l + 6;
+    ctx.font = '10.5px Inter, sans-serif';
+    [...leftSeries, ...rightSeries].forEach((s) => {
+      const tw = ctx.measureText(s.label).width;
+      if (lx + tw + 22 > W - pad.r - 4) return;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 2;
+      if (s.dashed) ctx.setLineDash([4, 2]);
+      ctx.beginPath(); ctx.moveTo(lx, 10); ctx.lineTo(lx + 11, 10); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = P.axis;
+      ctx.textAlign = 'left';
+      ctx.fillText(s.label, lx + 14, 13);
+      lx += tw + 22;
+    });
+
+    // 6. 绘制左轴能源曲线（实线/面积）
+    leftSeries.forEach((s) => {
+      ctx.beginPath();
+      s.values.forEach((v, i) => {
+        const x = xOf(i), y = yLeft(v);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      if (s.area) {
+        ctx.save();
+        ctx.lineTo(xOf(n - 1), yLeft(Math.max(lMin, 0)));
+        ctx.lineTo(xOf(0), yLeft(Math.max(lMin, 0)));
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + ph);
+        grad.addColorStop(0, withAlpha(s.color, P.dark ? 0.28 : 0.22));
+        grad.addColorStop(1, withAlpha(s.color, 0.02));
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.restore();
+        ctx.beginPath();
+        s.values.forEach((v, i) => {
+          const x = xOf(i), y = yLeft(v);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+      }
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.width || 1.8;
+      if (s.dashed) ctx.setLineDash([5, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+
+    // 7. 绘制右轴物理气象曲线（虚线强调）
+    rightSeries.forEach((s) => {
+      ctx.beginPath();
+      s.values.forEach((v, i) => {
+        const x = xOf(i), y = yRight(v);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.width || 1.9;
+      ctx.setLineDash(s.dashed === false ? [] : [5, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+
+    // 8. X 轴时间刻度
+    ctx.fillStyle = P.axis;
+    ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    const xTicks = Math.min(7, n);
+    for (let k = 0; k < xTicks; k++) {
+      const idx = Math.round((k * (n - 1)) / Math.max(1, xTicks - 1));
+      const lbl = cfg.labels?.[idx] ?? `T${idx}`;
+      ctx.fillText(lbl, xOf(idx), H - 6);
+    }
+
+    // 9. 当前游标或鼠标悬停竖线与耦合读数提示
+    const activeIdx = typeof cfg.hoverIdx === 'number' ? cfg.hoverIdx : (typeof cfg.highlightIdx === 'number' ? cfg.highlightIdx : null);
+    if (activeIdx !== null && activeIdx >= 0 && activeIdx < n) {
+      const hx = xOf(activeIdx);
+      ctx.strokeStyle = P.cross;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
+      ctx.setLineDash([]);
+
+      leftSeries.forEach((s) => {
+        ctx.fillStyle = s.color;
+        ctx.beginPath(); ctx.arc(hx, yLeft(s.values[activeIdx]), 3, 0, Math.PI * 2); ctx.fill();
+      });
+      rightSeries.forEach((s) => {
+        ctx.fillStyle = s.color;
+        ctx.beginPath(); ctx.arc(hx, yRight(s.values[activeIdx]), 3, 0, Math.PI * 2); ctx.fill();
+      });
+
+      if (typeof cfg.hoverIdx === 'number') {
+        const rows = [
+          ...leftSeries.map((s) => ({ label: s.label, val: `${Number(s.values[activeIdx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`, color: s.color })),
+          ...rightSeries.map((s) => ({ label: s.label, val: `${Number(s.values[activeIdx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`, color: s.color })),
+        ];
+        const boxW = 166;
+        const boxH = 22 + rows.length * 15;
+        const bx = hx + 10 + boxW > W - pad.r ? Math.max(pad.l + 4, hx - boxW - 10) : hx + 10;
+        const by = pad.t + 6;
+        ctx.fillStyle = P.labelBg;
+        ctx.strokeStyle = P.labelBorder;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(bx, by, boxW, boxH, 6) : ctx.rect(bx, by, boxW, boxH);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = P.labelText;
+        ctx.font = '600 10.5px "JetBrains Mono", Consolas, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(cfg.labels?.[activeIdx] ?? `T${activeIdx}`, bx + 8, by + 14);
+        ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+        rows.forEach((r, ri) => {
+          const ry = by + 29 + ri * 15;
+          ctx.fillStyle = r.color;
+          ctx.fillRect(bx + 8, ry - 7, 7, 7);
+          ctx.fillStyle = P.labelText;
+          ctx.textAlign = 'left';
+          ctx.fillText(r.label, bx + 19, ry);
+          ctx.textAlign = 'right';
+          ctx.fillText(r.val, bx + boxW - 8, ry);
+        });
+      }
+    }
+
+    if (!canvas._coupleBound) {
+      canvas._coupleBound = true;
+      canvas.addEventListener('mousemove', (e) => {
+        const c = coupleCache.get(canvas);
+        if (!c) return;
+        const r = canvas.getBoundingClientRect();
+        const len = c.leftSeries?.[0]?.values.length || c.rightSeries?.[0]?.values.length || 0;
+        if (!len) return;
+        const rel = (e.clientX - r.left - 46) / Math.max(20, r.width - 90);
+        c.hoverIdx = Math.max(0, Math.min(len - 1, Math.round(rel * Math.max(1, len - 1))));
+        drawCoupledCorridor(canvas, c);
+      });
+      canvas.addEventListener('mouseleave', () => {
+        const c = coupleCache.get(canvas);
+        if (!c) return;
+        c.hoverIdx = null;
+        drawCoupledCorridor(canvas, c);
+      });
+    }
+  }
+
   window.ScheduleCharts = {
     rowsMetrics,
     drawLine,
     drawDailyBars,
     drawWeeklyGantt,
+    drawEditableCurve,
+    drawCoupledCorridor,
   };
 })();

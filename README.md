@@ -26,6 +26,10 @@ uvicorn api.main:app --host 0.0.0.0 --port 8000
 浏览器访问：
 - **统一门户（SCADA 风格全息首页 + 悬浮/固定双模式侧栏）**：`http://localhost:8000/`
 - **整站 / 周前 / 日前 / 日内大屏直达**：`/screen/system`、`/screen/weekly`、`/screen/daily`、`/screen/intraday`
+- **周前 / 日前 / 日内 独立子目录与子页面（3 模块 × 4 页面 = 12 独立页）**：
+  - 周前调度：`/{weekly}/input`（可连续拖拽修改输入曲线与独享模型）、`/weekly/run`（周前专属参数与批量求解）、`/weekly/output`（单模式结果与多计算模式横向对比）、`/weekly/logs`（运行版本与结构化日志）
+  - 日前调度：`/daily/input`、`/daily/run`、`/daily/output`、`/daily/logs`
+  - 日内滚动：`/intraday/input`、`/intraday/run`、`/intraday/output`、`/intraday/logs`
 - **独立工程配置台**：`http://localhost:8000/console`
 
-Web 目录按 SCADA 同源分层组织：`web/shared/`（14 套多风格与公共图表）+ `web/assets/`（秦岭站实景底图）+ `web/portal/`（统一门户）+ `web/console/`（工程配置台）。支持 **14 套多风格切换**、**`Ctrl+K` 命令面板**与**简体中文 / English / Русский**三语实时切换。
+Web 目录按 SCADA 同源分层组织：`web/shared/`（14 套多风格、可拖拽曲线编辑器、上下分割与公共模块引擎）+ `web/assets/`（秦岭站实景底图）+ `web/portal/`（统一门户）+ `web/console/`（工程配置台）+ `web/{weekly,daily,intraday}/{input,run,output,logs}/`（12 个独立模块子页面）。每个模块均支持**多套独立计算模式**（独享模型、输入数据与算法参数，互不干扰）与**多模式结果横向叠加对比**，并支持 **14 套多风格切换**、**`Ctrl+K` 命令面板**与**简体中文 / English / Русский**三语实时切换。

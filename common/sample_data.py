@@ -71,6 +71,96 @@ def _qinling_pv_profile() -> list[float]:
     return values
 
 
+def qinling_weather_profile(
+    steps: int,
+    interval_minutes: int,
+    start_hour: float = 0.0,
+    wind_kw: list[float] | None = None,
+    pv_kw: list[float] | None = None,
+) -> dict:
+    """生成与南极秦岭站风光荷物理自洽的极地气象场序列与极端窗口标注。
+
+    物理耦合机制：
+    1. 恩克斯堡岛下降风速 (m/s) 与风电可用出力三次方/额定特性耦合；
+    2. 南极夏季极昼太阳辐照度 (W/m²) 与光伏可用出力耦合（含 D4~D5 暴雪云层衰减）；
+    3. 站区环境气温 (°C) 在 D4~D5 寒潮谷底骤降至 -23°C 以下，驱动站区电采暖与保温负荷抬升。
+    """
+    wind_speed_ms: list[float] = []
+    irradiance_wm2: list[float] = []
+    temperature_c: list[float] = []
+    regimes: list[str] = []
+
+    dt_h = interval_minutes / 60.0
+    for idx in range(steps):
+        hour = (start_hour + idx * dt_h) % 168.0
+        hod = hour % 24.0
+
+        # 风速反演（若提供了风电序列则与之严格对齐）
+        if wind_kw is not None and idx < len(wind_kw):
+            w_ratio = max(0.0, min(1.0, float(wind_kw[idx]) / 250.0))
+            if w_ratio >= 0.96:
+                ws = 13.8 + 4.2 * max(0.0, math.sin((hour + 3.0) * math.pi / 12.0))
+            else:
+                ws = 2.8 + 10.7 * (w_ratio ** 0.36)
+        else:
+            synoptic = 10.2 + 4.8 * math.cos((hour - 18.0) * math.pi / 72.0)
+            katabatic = 2.2 * math.sin((hour + 3.0) * math.pi / 12.0)
+            calm_dip = -6.2 * math.exp(-((hour - 104.0) / 11.0) ** 2)
+            ws = max(2.2, min(19.5, synoptic + katabatic + calm_dip))
+
+        # 辐照度反演（与光伏序列对齐）
+        if pv_kw is not None and idx < len(pv_kw):
+            irr = max(0.0, float(pv_kw[idx]) * 3.55)
+        else:
+            solar_angle = max(0.0, math.sin((hod - 3.5) * math.pi / 19.0))
+            blizzard_cloud = 1.0 - 0.58 * math.exp(-((hour - 108.0) / 16.0) ** 2)
+            irr = max(0.0, (78.0 + 810.0 * (solar_angle ** 1.35)) * blizzard_cloud)
+
+        # 环境温度（南极夏季基线 -7.5°C + 日变化 + D4~D5 寒潮暴雪骤降）
+        diurnal_t = 3.2 * math.sin((hod - 8.5) * math.pi / 12.0)
+        cold_snap_t = -14.8 * math.exp(-((hour - 108.0) / 17.5) ** 2)
+        temp = -7.5 + diurnal_t + cold_snap_t
+
+        wind_speed_ms.append(round(ws, 2))
+        irradiance_wm2.append(round(irr, 1))
+        temperature_c.append(round(temp, 1))
+
+        if temp <= -15.5 or (90.0 <= hour <= 124.0):
+            regimes.append("blizzard")
+        elif ws >= 11.4:
+            regimes.append("katabatic_wind")
+        else:
+            regimes.append("polar_day")
+
+    # 聚合连续极端天气走廊区间，供前端 Canvas 底图高亮
+    windows: list[dict] = []
+    cur_kind: str | None = None
+    cur_start = 0
+    for idx, reg in enumerate(regimes):
+        if reg in ("blizzard", "katabatic_wind"):
+            if cur_kind != reg:
+                if cur_kind is not None:
+                    windows.append({"kind": cur_kind, "start_idx": cur_start, "end_idx": idx - 1})
+                cur_kind = reg
+                cur_start = idx
+        else:
+            if cur_kind is not None:
+                windows.append({"kind": cur_kind, "start_idx": cur_start, "end_idx": idx - 1})
+                cur_kind = None
+    if cur_kind is not None:
+        windows.append({"kind": cur_kind, "start_idx": cur_start, "end_idx": len(regimes) - 1})
+
+    return {
+        "steps": steps,
+        "interval_minutes": interval_minutes,
+        "wind_speed_ms": wind_speed_ms,
+        "irradiance_wm2": irradiance_wm2,
+        "temperature_c": temperature_c,
+        "regimes": regimes,
+        "windows": windows,
+    }
+
+
 def default_case() -> CaseData:
     """构建南极秦岭站风-光-氢-储-柴-荷高比例新能源孤岛微电网典型算例。"""
     return CaseData(
