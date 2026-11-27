@@ -1,0 +1,1216 @@
+/* 南极秦岭站微电网调度平台 · SCADA 同源 14 套多风格 Design Tokens 体系
+ * 8 暗色：ocean-slate / precision-dark / nord-dark / industrial-amber / glassmorphism / sci-fi-cyan / sci-fi-purple / sci-fi-matrix
+ * 6 浅色：minimalist-light / arctic-frost / warm-paper / slate-daylight / bento-grid / editorial
+ */
+
+:root,
+[data-theme="nord-dark"] {
+  color-scheme: dark;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #242933;
+  --bg-surface: #2E3440;
+  --bg-subtle: #3B4252;
+  --bg-hover: rgba(136, 192, 208, 0.09);
+  --table-stripe: #333A47;
+  --table-hover: #434C5E;
+  --bg-selected: rgba(136, 192, 208, 0.18);
+
+  --text-primary: #ECEFF4;
+  --text-secondary: #A5B1C6;
+  --text-tertiary: #7B88A1;
+  --border-color: rgba(216, 222, 233, 0.13);
+  --border-strong: rgba(216, 222, 233, 0.25);
+  --border: 1px solid var(--border-color);
+
+  --accent: #88C0D0;
+  --accent-hover: #8FBCBB;
+  --accent-contrast: #1E222A;
+  --accent-soft: rgba(136, 192, 208, 0.17);
+  --accent-ring: rgba(136, 192, 208, 0.30);
+
+  --ok: #A3BE8C;
+  --ok-soft: rgba(163, 190, 140, 0.16);
+  --warn: #EBCB8B;
+  --warn-soft: rgba(235, 203, 139, 0.16);
+  --danger: #BF616A;
+  --danger-soft: rgba(191, 97, 106, 0.22);
+  --info-soft: rgba(136, 192, 208, 0.17);
+
+  --radius-card: 10px;
+  --radius-btn: 7px;
+  --radius-input: 7px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 4px 16px rgba(15, 19, 26, 0.28);
+  --shadow-float: 0 18px 42px rgba(10, 13, 18, 0.56);
+  --ease: 180ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: radial-gradient(ellipse 68% 48% at 14% 4%, rgba(136, 192, 208, 0.12) 0%, transparent 62%),
+               radial-gradient(ellipse 56% 44% at 88% 10%, rgba(163, 190, 140, 0.08) 0%, transparent 60%);
+  --panel-blur: 10px;
+  --panel-inset-highlight: rgba(255, 255, 255, 0.06);
+
+  /* Canvas / SVG 主题同步调色板 */
+  --chart-bg: #2E3440;
+  --chart-canvas: #242933;
+  --chart-grid: rgba(216, 222, 233, 0.10);
+  --chart-axis: #A5B1C6;
+  --chart-label-bg: rgba(36, 41, 51, 0.94);
+  --chart-label-border: rgba(136, 192, 208, 0.45);
+  --chart-cross: rgba(136, 192, 208, 0.55);
+  --chart-wind: #38BDF8;
+  --chart-pv: #EBCB8B;
+  --chart-fc: #A3BE8C;
+  --chart-ely: #88C0D0;
+  --chart-diesel: #E06C75;
+  --chart-bess: #B48EAD;
+  --chart-load: #ECEFF4;
+  accent-color: var(--accent);
+}
+
+[data-theme="ocean-slate"] {
+  color-scheme: dark;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #091529;
+  --bg-surface: rgba(17, 35, 62, 0.78);
+  --bg-subtle: rgba(26, 51, 86, 0.72);
+  --bg-hover: rgba(125, 211, 252, 0.10);
+  --table-stripe: rgba(19, 41, 71, 0.58);
+  --table-hover: rgba(45, 86, 136, 0.44);
+  --bg-selected: rgba(103, 232, 249, 0.16);
+
+  --text-primary: #F0F8FF;
+  --text-secondary: #9EC0DC;
+  --text-tertiary: #6C91B0;
+  --border-color: rgba(147, 215, 255, 0.16);
+  --border-strong: rgba(147, 215, 255, 0.30);
+  --border: 1px solid var(--border-color);
+
+  --accent: #7DD3FC;
+  --accent-hover: #BAE6FD;
+  --accent-contrast: #081529;
+  --accent-soft: rgba(125, 211, 252, 0.16);
+  --accent-ring: rgba(125, 211, 252, 0.32);
+
+  --ok: #5EEAD4;
+  --ok-soft: rgba(94, 234, 212, 0.16);
+  --warn: #FCD34D;
+  --warn-soft: rgba(252, 211, 77, 0.16);
+  --danger: #FDA4AF;
+  --danger-soft: rgba(253, 164, 175, 0.18);
+  --info-soft: rgba(125, 211, 252, 0.16);
+
+  --radius-card: 13px;
+  --radius-btn: 9px;
+  --radius-input: 9px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 10px 30px rgba(3, 12, 28, 0.38), 0 0 22px rgba(125, 211, 252, 0.07);
+  --shadow-float: 0 18px 50px rgba(2, 9, 20, 0.68), 0 0 28px rgba(125, 211, 252, 0.16);
+  --ease: 200ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  --bg-aurora: radial-gradient(ellipse 68% 52% at 14% 6%, rgba(125, 211, 252, 0.16) 0%, transparent 62%),
+               radial-gradient(ellipse 56% 48% at 86% 10%, rgba(167, 139, 250, 0.13) 0%, transparent 60%),
+               radial-gradient(ellipse 64% 44% at 52% 98%, rgba(94, 234, 212, 0.11) 0%, transparent 64%);
+  --panel-blur: 14px;
+  --panel-inset-highlight: rgba(255, 255, 255, 0.10);
+
+  --chart-bg: #10233E;
+  --chart-canvas: #091529;
+  --chart-grid: rgba(147, 215, 255, 0.12);
+  --chart-axis: #9EC0DC;
+  --chart-label-bg: rgba(9, 21, 41, 0.94);
+  --chart-label-border: rgba(125, 211, 252, 0.45);
+  --chart-cross: rgba(125, 211, 252, 0.58);
+  --chart-wind: #7DD3FC;
+  --chart-pv: #FCD34D;
+  --chart-fc: #5EEAD4;
+  --chart-ely: #38BDF8;
+  --chart-diesel: #FDA4AF;
+  --chart-bess: #C4B5FD;
+  --chart-load: #F0F8FF;
+  accent-color: var(--accent);
+}
+
+[data-theme="precision-dark"] {
+  color-scheme: dark;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #0B0F19;
+  --bg-surface: #111827;
+  --bg-subtle: #1E293B;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --table-stripe: #162032;
+  --table-hover: #1E293B;
+  --bg-selected: #162E44;
+
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-tertiary: #64748B;
+  --border-color: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --border: 1px solid var(--border-color);
+
+  --accent: #38BDF8;
+  --accent-hover: #0EA5E9;
+  --accent-contrast: #0B0F19;
+  --accent-soft: rgba(56, 189, 248, 0.15);
+  --accent-ring: rgba(56, 189, 248, 0.28);
+
+  --ok: #34D399;
+  --ok-soft: rgba(52, 211, 153, 0.14);
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.15);
+  --danger: #FB7185;
+  --danger-soft: rgba(251, 113, 133, 0.16);
+  --info-soft: rgba(56, 189, 248, 0.15);
+
+  --radius-card: 10px;
+  --radius-btn: 6px;
+  --radius-input: 6px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.30);
+  --shadow-float: 0 24px 64px rgba(0, 0, 0, 0.62);
+  --ease: 180ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: radial-gradient(ellipse 60% 44% at 18% 0%, rgba(56, 189, 248, 0.09) 0%, transparent 60%);
+  --panel-blur: 0px;
+  --panel-inset-highlight: rgba(255, 255, 255, 0.05);
+
+  --chart-bg: #111827;
+  --chart-canvas: #0B0F19;
+  --chart-grid: rgba(148, 163, 184, 0.12);
+  --chart-axis: #94A3B8;
+  --chart-label-bg: rgba(11, 15, 25, 0.94);
+  --chart-label-border: rgba(56, 189, 248, 0.45);
+  --chart-cross: rgba(56, 189, 248, 0.55);
+  --chart-wind: #38BDF8;
+  --chart-pv: #FBBF24;
+  --chart-fc: #34D399;
+  --chart-ely: #22D3EE;
+  --chart-diesel: #FB7185;
+  --chart-bess: #A78BFA;
+  --chart-load: #F8FAFC;
+  accent-color: var(--accent);
+}
+
+[data-theme="sci-fi-cyan"] {
+  color-scheme: dark;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: "JetBrains Mono", "Cascadia Code", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #071022;
+  --bg-surface: rgba(14, 27, 50, 0.76);
+  --bg-subtle: rgba(22, 41, 74, 0.68);
+  --bg-hover: rgba(103, 232, 249, 0.10);
+  --table-stripe: rgba(16, 33, 61, 0.60);
+  --table-hover: rgba(42, 82, 134, 0.46);
+  --bg-selected: rgba(103, 232, 249, 0.18);
+
+  --text-primary: #EEF8FF;
+  --text-secondary: #9AC0DE;
+  --text-tertiary: #6A90B2;
+  --border-color: rgba(103, 232, 249, 0.22);
+  --border-strong: rgba(103, 232, 249, 0.40);
+  --border: 1px solid var(--border-color);
+
+  --accent: #67E8F9;
+  --accent-hover: #A5F3FC;
+  --accent-contrast: #061326;
+  --accent-soft: rgba(103, 232, 249, 0.16);
+  --accent-ring: rgba(103, 232, 249, 0.34);
+
+  --ok: #5EEAD4;
+  --ok-soft: rgba(94, 234, 212, 0.16);
+  --warn: #FCD34D;
+  --warn-soft: rgba(252, 211, 77, 0.16);
+  --danger: #FDA4AF;
+  --danger-soft: rgba(253, 164, 175, 0.18);
+  --info-soft: rgba(103, 232, 249, 0.16);
+
+  --radius-card: 14px;
+  --radius-btn: 9px;
+  --radius-input: 9px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 10px 34px rgba(3, 10, 28, 0.44), 0 0 24px rgba(103, 232, 249, 0.08);
+  --shadow-float: 0 0 42px rgba(103, 232, 249, 0.18), 0 26px 64px rgba(2, 8, 22, 0.72);
+  --ease: 220ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  --bg-aurora: radial-gradient(ellipse 68% 52% at 14% 6%, rgba(103, 232, 249, 0.18) 0%, transparent 62%),
+               radial-gradient(ellipse 56% 48% at 86% 12%, rgba(56, 189, 248, 0.14) 0%, transparent 60%),
+               radial-gradient(ellipse 64% 44% at 50% 98%, rgba(94, 234, 212, 0.13) 0%, transparent 64%);
+  --panel-blur: 16px;
+  --panel-inset-highlight: rgba(165, 243, 252, 0.15);
+
+  --chart-bg: #0D1C36;
+  --chart-canvas: #071022;
+  --chart-grid: rgba(103, 232, 249, 0.13);
+  --chart-axis: #9AC0DE;
+  --chart-label-bg: rgba(7, 16, 34, 0.95);
+  --chart-label-border: rgba(103, 232, 249, 0.55);
+  --chart-cross: rgba(103, 232, 249, 0.65);
+  --chart-wind: #67E8F9;
+  --chart-pv: #FCD34D;
+  --chart-fc: #5EEAD4;
+  --chart-ely: #38BDF8;
+  --chart-diesel: #FB7185;
+  --chart-bess: #A5B4FC;
+  --chart-load: #EEF8FF;
+  accent-color: var(--accent);
+}
+
+[data-theme="sci-fi-purple"] {
+  color-scheme: dark;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: "JetBrains Mono", "Cascadia Code", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #090614;
+  --bg-surface: #120C24;
+  --bg-subtle: #1C1336;
+  --bg-hover: rgba(192, 132, 252, 0.10);
+  --table-stripe: #160F2B;
+  --table-hover: #231845;
+  --bg-selected: #2D1F46;
+
+  --text-primary: #F3EEFF;
+  --text-secondary: #A695C9;
+  --text-tertiary: #756499;
+  --border-color: rgba(192, 132, 252, 0.24);
+  --border-strong: rgba(192, 132, 252, 0.44);
+  --border: 1px solid var(--border-color);
+
+  --accent: #C084FC;
+  --accent-hover: #D8B4FE;
+  --accent-contrast: #090614;
+  --accent-soft: rgba(192, 132, 252, 0.18);
+  --accent-ring: rgba(192, 132, 252, 0.36);
+
+  --ok: #2DD4BF;
+  --ok-soft: rgba(45, 212, 191, 0.15);
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.16);
+  --danger: #FB7185;
+  --danger-soft: rgba(251, 113, 133, 0.18);
+  --info-soft: rgba(192, 132, 252, 0.18);
+
+  --radius-card: 7px;
+  --radius-btn: 5px;
+  --radius-input: 5px;
+  --radius-pill: 5px;
+  --shadow-card: 0 0 0 1px rgba(192, 132, 252, 0.10), 0 8px 24px rgba(9, 4, 24, 0.58);
+  --shadow-float: 0 0 32px rgba(192, 132, 252, 0.24), 0 24px 64px rgba(0, 0, 0, 0.72);
+  --ease: 160ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: radial-gradient(ellipse 65% 48% at 18% 6%, rgba(192, 132, 252, 0.18) 0%, transparent 62%),
+               radial-gradient(ellipse 52% 45% at 86% 12%, rgba(232, 121, 249, 0.12) 0%, transparent 58%);
+  --panel-blur: 10px;
+  --panel-inset-highlight: rgba(216, 180, 254, 0.12);
+
+  --chart-bg: #120C24;
+  --chart-canvas: #090614;
+  --chart-grid: rgba(192, 132, 252, 0.14);
+  --chart-axis: #A695C9;
+  --chart-label-bg: rgba(15, 9, 32, 0.95);
+  --chart-label-border: rgba(192, 132, 252, 0.55);
+  --chart-cross: rgba(192, 132, 252, 0.65);
+  --chart-wind: #38BDF8;
+  --chart-pv: #FBBF24;
+  --chart-fc: #2DD4BF;
+  --chart-ely: #E879F9;
+  --chart-diesel: #FB7185;
+  --chart-bess: #C084FC;
+  --chart-load: #F3EEFF;
+  accent-color: var(--accent);
+}
+
+[data-theme="sci-fi-matrix"] {
+  color-scheme: dark;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: "JetBrains Mono", "Cascadia Code", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #040D08;
+  --bg-surface: #081810;
+  --bg-subtle: #0F261A;
+  --bg-hover: rgba(0, 230, 118, 0.08);
+  --table-stripe: #0B1F15;
+  --table-hover: #133322;
+  --bg-selected: #07341E;
+
+  --text-primary: #E2FBE9;
+  --text-secondary: #7EB396;
+  --text-tertiary: #4E7D63;
+  --border-color: rgba(0, 230, 118, 0.24);
+  --border-strong: rgba(0, 230, 118, 0.42);
+  --border: 1px solid var(--border-color);
+
+  --accent: #00E676;
+  --accent-hover: #33F094;
+  --accent-contrast: #040D08;
+  --accent-soft: rgba(0, 230, 118, 0.15);
+  --accent-ring: rgba(0, 230, 118, 0.34);
+
+  --ok: #00E676;
+  --ok-soft: rgba(0, 230, 118, 0.16);
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.16);
+  --danger: #FF5C77;
+  --danger-soft: rgba(255, 92, 119, 0.18);
+  --info-soft: rgba(0, 230, 118, 0.15);
+
+  --radius-card: 6px;
+  --radius-btn: 4px;
+  --radius-input: 4px;
+  --radius-pill: 4px;
+  --shadow-card: 0 0 0 1px rgba(0, 230, 118, 0.10), 0 8px 24px rgba(2, 14, 8, 0.56);
+  --shadow-float: 0 0 28px rgba(0, 230, 118, 0.22), 0 24px 64px rgba(0, 0, 0, 0.72);
+  --ease: 160ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: radial-gradient(ellipse 64% 46% at 15% 5%, rgba(0, 230, 118, 0.14) 0%, transparent 62%),
+               radial-gradient(ellipse 52% 40% at 85% 96%, rgba(16, 185, 129, 0.10) 0%, transparent 60%);
+  --panel-blur: 8px;
+  --panel-inset-highlight: rgba(0, 230, 118, 0.12);
+
+  --chart-bg: #081810;
+  --chart-canvas: #040D08;
+  --chart-grid: rgba(0, 230, 118, 0.14);
+  --chart-axis: #7EB396;
+  --chart-label-bg: rgba(4, 13, 8, 0.95);
+  --chart-label-border: rgba(0, 230, 118, 0.55);
+  --chart-cross: rgba(0, 230, 118, 0.65);
+  --chart-wind: #38BDF8;
+  --chart-pv: #FDE047;
+  --chart-fc: #00E676;
+  --chart-ely: #2DD4BF;
+  --chart-diesel: #FF5C77;
+  --chart-bess: #A78BFA;
+  --chart-load: #E2FBE9;
+  accent-color: var(--accent);
+}
+
+[data-theme="industrial-amber"] {
+  color-scheme: dark;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #121110;
+  --bg-surface: #1C1A18;
+  --bg-subtle: #272420;
+  --bg-hover: rgba(245, 158, 11, 0.09);
+  --table-stripe: #211E1B;
+  --table-hover: #2E2922;
+  --bg-selected: #382C18;
+
+  --text-primary: #FAF5ED;
+  --text-secondary: #B5AA9A;
+  --text-tertiary: #84796B;
+  --border-color: rgba(245, 158, 11, 0.20);
+  --border-strong: rgba(245, 158, 11, 0.38);
+  --border: 1px solid var(--border-color);
+
+  --accent: #F59E0B;
+  --accent-hover: #FBBF24;
+  --accent-contrast: #121110;
+  --accent-soft: rgba(245, 158, 11, 0.18);
+  --accent-ring: rgba(245, 158, 11, 0.34);
+
+  --ok: #34D399;
+  --ok-soft: rgba(52, 211, 153, 0.15);
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.18);
+  --danger: #F87171;
+  --danger-soft: rgba(248, 113, 113, 0.18);
+  --info-soft: rgba(245, 158, 11, 0.18);
+
+  --radius-card: 6px;
+  --radius-btn: 4px;
+  --radius-input: 4px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.40);
+  --shadow-float: 0 22px 54px rgba(0, 0, 0, 0.68);
+  --ease: 160ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: radial-gradient(ellipse 62% 45% at 15% 4%, rgba(245, 158, 11, 0.11) 0%, transparent 62%);
+  --panel-blur: 0px;
+  --panel-inset-highlight: rgba(251, 191, 36, 0.08);
+
+  --chart-bg: #1C1A18;
+  --chart-canvas: #121110;
+  --chart-grid: rgba(245, 158, 11, 0.12);
+  --chart-axis: #B5AA9A;
+  --chart-label-bg: rgba(18, 17, 16, 0.95);
+  --chart-label-border: rgba(245, 158, 11, 0.50);
+  --chart-cross: rgba(245, 158, 11, 0.60);
+  --chart-wind: #38BDF8;
+  --chart-pv: #F59E0B;
+  --chart-fc: #34D399;
+  --chart-ely: #2DD4BF;
+  --chart-diesel: #F87171;
+  --chart-bess: #C084FC;
+  --chart-load: #FAF5ED;
+  accent-color: var(--accent);
+}
+
+[data-theme="glassmorphism"] {
+  color-scheme: dark;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #0F172A;
+  --bg-surface: rgba(22, 33, 56, 0.72);
+  --bg-subtle: rgba(30, 45, 74, 0.76);
+  --bg-hover: rgba(255, 255, 255, 0.08);
+  --table-stripe: rgba(22, 34, 58, 0.62);
+  --table-hover: rgba(30, 48, 80, 0.65);
+  --bg-selected: rgba(96, 165, 250, 0.22);
+
+  --text-primary: #F8FAFC;
+  --text-secondary: #B8C7DC;
+  --text-tertiary: #7C93B8;
+  --border-color: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.28);
+  --border: 1px solid var(--border-color);
+
+  --accent: #60A5FA;
+  --accent-hover: #93C5FD;
+  --accent-contrast: #091121;
+  --accent-soft: rgba(96, 165, 250, 0.18);
+  --accent-ring: rgba(96, 165, 250, 0.34);
+
+  --ok: #34D399;
+  --ok-soft: rgba(52, 211, 153, 0.16);
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.16);
+  --danger: #FB7185;
+  --danger-soft: rgba(251, 113, 133, 0.16);
+  --info-soft: rgba(96, 165, 250, 0.18);
+
+  --radius-card: 16px;
+  --radius-btn: 10px;
+  --radius-input: 10px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.32);
+  --shadow-float: 0 24px 64px rgba(0, 0, 0, 0.58);
+  --ease: 200ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: radial-gradient(ellipse 65% 50% at 15% 8%, rgba(96, 165, 250, 0.20) 0%, transparent 60%),
+               radial-gradient(ellipse 58% 48% at 85% 12%, rgba(167, 139, 250, 0.16) 0%, transparent 60%),
+               radial-gradient(ellipse 60% 42% at 50% 96%, rgba(52, 211, 153, 0.12) 0%, transparent 62%);
+  --panel-blur: 18px;
+  --panel-inset-highlight: rgba(255, 255, 255, 0.14);
+
+  --chart-bg: #15223B;
+  --chart-canvas: #0F172A;
+  --chart-grid: rgba(255, 255, 255, 0.11);
+  --chart-axis: #B8C7DC;
+  --chart-label-bg: rgba(15, 23, 42, 0.92);
+  --chart-label-border: rgba(96, 165, 250, 0.50);
+  --chart-cross: rgba(96, 165, 250, 0.60);
+  --chart-wind: #60A5FA;
+  --chart-pv: #FBBF24;
+  --chart-fc: #34D399;
+  --chart-ely: #67E8F9;
+  --chart-diesel: #FB7185;
+  --chart-bess: #A78BFA;
+  --chart-load: #F8FAFC;
+  accent-color: var(--accent);
+}
+
+/* ==================== 6 套浅色预设（无暗底穿帮） ==================== */
+
+[data-theme="arctic-frost"] {
+  color-scheme: light;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #F0F6FB;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #E6F0F8;
+  --bg-hover: #EDF6FC;
+  --table-stripe: #F5FAFD;
+  --table-hover: #E0F2FE;
+  --bg-selected: rgba(2, 132, 199, 0.11);
+
+  --text-primary: #0C2233;
+  --text-secondary: #4B6A82;
+  --text-tertiary: #7B98AE;
+  --border-color: #D4E4F1;
+  --border-strong: #B6D0E4;
+  --border: 1px solid var(--border-color);
+
+  --accent: #0284C7;
+  --accent-hover: #0369A1;
+  --accent-contrast: #FFFFFF;
+  --accent-soft: rgba(2, 132, 199, 0.11);
+  --accent-ring: rgba(2, 132, 199, 0.24);
+
+  --ok: #0D9488;
+  --ok-soft: rgba(13, 148, 136, 0.12);
+  --warn: #D97706;
+  --warn-soft: rgba(217, 119, 6, 0.13);
+  --danger: #DC2626;
+  --danger-soft: rgba(220, 38, 38, 0.11);
+  --info-soft: rgba(2, 132, 199, 0.12);
+
+  --radius-card: 10px;
+  --radius-btn: 7px;
+  --radius-input: 7px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 2px 10px rgba(12, 34, 51, 0.06);
+  --shadow-float: 0 18px 42px rgba(12, 34, 51, 0.18);
+  --ease: 180ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: radial-gradient(ellipse 68% 46% at 14% 4%, rgba(2, 132, 199, 0.08) 0%, transparent 60%),
+               radial-gradient(ellipse 56% 42% at 88% 8%, rgba(13, 148, 136, 0.06) 0%, transparent 58%);
+  --panel-blur: 0px;
+  --panel-inset-highlight: rgba(255, 255, 255, 0.85);
+
+  --chart-bg: #FFFFFF;
+  --chart-canvas: #F0F6FB;
+  --chart-grid: #E2EDF5;
+  --chart-axis: #4B6A82;
+  --chart-label-bg: rgba(255, 255, 255, 0.96);
+  --chart-label-border: #B6D0E4;
+  --chart-cross: rgba(2, 132, 199, 0.55);
+  --chart-wind: #0284C7;
+  --chart-pv: #D97706;
+  --chart-fc: #0D9488;
+  --chart-ely: #0891B2;
+  --chart-diesel: #DC2626;
+  --chart-bess: #7C3AED;
+  --chart-load: #0C2233;
+  accent-color: var(--accent);
+}
+
+[data-theme="minimalist-light"] {
+  color-scheme: light;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #F4F6F8;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F5F9;
+  --bg-hover: #F8FAFC;
+  --table-stripe: #F8FAFC;
+  --table-hover: #EFF6FF;
+  --bg-selected: #EAF1FE;
+
+  --text-primary: #0F172A;
+  --text-secondary: #64748B;
+  --text-tertiary: #94A3B8;
+  --border-color: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --border: 1px solid var(--border-color);
+
+  --accent: #2563EB;
+  --accent-hover: #1D4ED8;
+  --accent-contrast: #FFFFFF;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --accent-ring: rgba(37, 99, 235, 0.22);
+
+  --ok: #0D9488;
+  --ok-soft: rgba(13, 148, 136, 0.12);
+  --warn: #D97706;
+  --warn-soft: rgba(217, 119, 6, 0.13);
+  --danger: #DC2626;
+  --danger-soft: rgba(220, 38, 38, 0.10);
+  --info-soft: rgba(37, 99, 235, 0.10);
+
+  --radius-card: 12px;
+  --radius-btn: 8px;
+  --radius-input: 8px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 1px 4px rgba(15, 23, 42, 0.06);
+  --shadow-float: 0 18px 44px rgba(15, 23, 42, 0.18);
+  --ease: 180ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: none;
+  --panel-blur: 0px;
+  --panel-inset-highlight: rgba(255, 255, 255, 0.9);
+
+  --chart-bg: #FFFFFF;
+  --chart-canvas: #F4F6F8;
+  --chart-grid: #E2E8F0;
+  --chart-axis: #64748B;
+  --chart-label-bg: rgba(255, 255, 255, 0.96);
+  --chart-label-border: #CBD5E1;
+  --chart-cross: rgba(37, 99, 235, 0.50);
+  --chart-wind: #2563EB;
+  --chart-pv: #D97706;
+  --chart-fc: #0D9488;
+  --chart-ely: #0284C7;
+  --chart-diesel: #DC2626;
+  --chart-bess: #7C3AED;
+  --chart-load: #0F172A;
+  accent-color: var(--accent);
+}
+
+[data-theme="warm-paper"] {
+  color-scheme: light;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #F6F2E9;
+  --bg-surface: #FFFDF8;
+  --bg-subtle: #EFE9DC;
+  --bg-hover: #F5F0E4;
+  --table-stripe: #F9F6EE;
+  --table-hover: #EDF6EF;
+  --bg-selected: #E5F1E8;
+
+  --text-primary: #231F1A;
+  --text-secondary: #6B6255;
+  --text-tertiary: #948978;
+  --border-color: #E2DACB;
+  --border-strong: #CCC2AF;
+  --border: 1px solid var(--border-color);
+
+  --accent: #15803D;
+  --accent-hover: #166534;
+  --accent-contrast: #FFFFFF;
+  --accent-soft: rgba(21, 128, 61, 0.11);
+  --accent-ring: rgba(21, 128, 61, 0.24);
+
+  --ok: #15803D;
+  --ok-soft: rgba(21, 128, 61, 0.12);
+  --warn: #B45309;
+  --warn-soft: rgba(180, 83, 9, 0.13);
+  --danger: #B91C1C;
+  --danger-soft: rgba(185, 28, 28, 0.11);
+  --info-soft: rgba(21, 128, 61, 0.11);
+
+  --radius-card: 8px;
+  --radius-btn: 6px;
+  --radius-input: 6px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 1px 4px rgba(35, 31, 26, 0.06);
+  --shadow-float: 0 18px 42px rgba(35, 31, 26, 0.18);
+  --ease: 180ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: none;
+  --panel-blur: 0px;
+  --panel-inset-highlight: rgba(255, 253, 248, 0.9);
+
+  --chart-bg: #FFFDF8;
+  --chart-canvas: #F6F2E9;
+  --chart-grid: #E8E0D2;
+  --chart-axis: #6B6255;
+  --chart-label-bg: rgba(255, 253, 248, 0.96);
+  --chart-label-border: #CCC2AF;
+  --chart-cross: rgba(21, 128, 61, 0.50);
+  --chart-wind: #0369A1;
+  --chart-pv: #B45309;
+  --chart-fc: #15803D;
+  --chart-ely: #0F766E;
+  --chart-diesel: #B91C1C;
+  --chart-bess: #6D28D9;
+  --chart-load: #231F1A;
+  accent-color: var(--accent);
+}
+
+[data-theme="slate-daylight"] {
+  color-scheme: light;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #EDF1F5;
+  --bg-surface: #FAFBFD;
+  --bg-subtle: #E2E8F0;
+  --bg-hover: #EDF2F8;
+  --table-stripe: #F2F5F9;
+  --table-hover: #E6EFFC;
+  --bg-selected: #DCE8FA;
+
+  --text-primary: #111827;
+  --text-secondary: #475569;
+  --text-tertiary: #64748B;
+  --border-color: #CBD5E1;
+  --border-strong: #94A3B8;
+  --border: 1px solid var(--border-color);
+
+  --accent: #1D4ED8;
+  --accent-hover: #1E40AF;
+  --accent-contrast: #FFFFFF;
+  --accent-soft: rgba(29, 78, 216, 0.11);
+  --accent-ring: rgba(29, 78, 216, 0.24);
+
+  --ok: #047857;
+  --ok-soft: rgba(4, 120, 87, 0.12);
+  --warn: #B45309;
+  --warn-soft: rgba(180, 83, 9, 0.13);
+  --danger: #DC2626;
+  --danger-soft: rgba(220, 38, 38, 0.11);
+  --info-soft: rgba(29, 78, 216, 0.11);
+
+  --radius-card: 6px;
+  --radius-btn: 4px;
+  --radius-input: 4px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-float: 0 18px 40px rgba(15, 23, 42, 0.20);
+  --ease: 160ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: none;
+  --panel-blur: 0px;
+  --panel-inset-highlight: rgba(255, 255, 255, 0.8);
+
+  --chart-bg: #FAFBFD;
+  --chart-canvas: #EDF1F5;
+  --chart-grid: #D8E1EB;
+  --chart-axis: #475569;
+  --chart-label-bg: rgba(250, 251, 253, 0.96);
+  --chart-label-border: #94A3B8;
+  --chart-cross: rgba(29, 78, 216, 0.50);
+  --chart-wind: #1D4ED8;
+  --chart-pv: #B45309;
+  --chart-fc: #047857;
+  --chart-ely: #0E7490;
+  --chart-diesel: #DC2626;
+  --chart-bess: #6D28D9;
+  --chart-load: #111827;
+  accent-color: var(--accent);
+}
+
+[data-theme="bento-grid"] {
+  color-scheme: light;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #F5F5F7;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EBEBF0;
+  --bg-hover: #F2F2F7;
+  --table-stripe: #FAFAFC;
+  --table-hover: #EEF6FF;
+  --bg-selected: #E6F1FC;
+
+  --text-primary: #1D1D1F;
+  --text-secondary: #6E6E73;
+  --text-tertiary: #86868B;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.16);
+  --border: 1px solid var(--border-color);
+
+  --accent: #0071E3;
+  --accent-hover: #0077ED;
+  --accent-contrast: #FFFFFF;
+  --accent-soft: rgba(0, 113, 227, 0.10);
+  --accent-ring: rgba(0, 113, 227, 0.24);
+
+  --ok: #12805C;
+  --ok-soft: rgba(18, 128, 92, 0.12);
+  --warn: #B86B00;
+  --warn-soft: rgba(184, 107, 0, 0.13);
+  --danger: #D70015;
+  --danger-soft: rgba(215, 0, 21, 0.10);
+  --info-soft: rgba(0, 113, 227, 0.10);
+
+  --radius-card: 16px;
+  --radius-btn: 9999px;
+  --radius-input: 10px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.05);
+  --shadow-float: 0 22px 54px rgba(0, 0, 0, 0.18);
+  --ease: 200ms cubic-bezier(0.2, 0, 0, 1);
+
+  --bg-aurora: none;
+  --panel-blur: 0px;
+  --panel-inset-highlight: rgba(255, 255, 255, 0.95);
+
+  --chart-bg: #FFFFFF;
+  --chart-canvas: #F5F5F7;
+  --chart-grid: #E8E8ED;
+  --chart-axis: #6E6E73;
+  --chart-label-bg: rgba(255, 255, 255, 0.96);
+  --chart-label-border: rgba(0, 0, 0, 0.14);
+  --chart-cross: rgba(0, 113, 227, 0.50);
+  --chart-wind: #0071E3;
+  --chart-pv: #D97706;
+  --chart-fc: #12805C;
+  --chart-ely: #0095C8;
+  --chart-diesel: #D70015;
+  --chart-bess: #7C3AED;
+  --chart-load: #1D1D1F;
+  accent-color: var(--accent);
+}
+
+[data-theme="editorial"] {
+  color-scheme: light;
+  --font-sans: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-heading: "Georgia", "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  --bg-canvas: #FAF9F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F4F3EE;
+  --bg-hover: #F5F2EB;
+  --table-stripe: #FAF9F6;
+  --table-hover: #F3ECE7;
+  --bg-selected: #F7EBEE;
+
+  --text-primary: #18181B;
+  --text-secondary: #52525B;
+  --text-tertiary: #71717A;
+  --border-color: #E4E4E7;
+  --border-strong: #C4C4CC;
+  --border: 1px solid var(--border-color);
+
+  --accent: #9F1239;
+  --accent-hover: #881337;
+  --accent-contrast: #FFFFFF;
+  --accent-soft: rgba(159, 18, 57, 0.09);
+  --accent-ring: rgba(159, 18, 57, 0.22);
+
+  --ok: #166534;
+  --ok-soft: rgba(22, 101, 52, 0.10);
+  --warn: #A16207;
+  --warn-soft: rgba(161, 98, 7, 0.12);
+  --danger: #B91C1C;
+  --danger-soft: rgba(185, 28, 28, 0.10);
+  --info-soft: rgba(159, 18, 57, 0.09);
+
+  --radius-card: 2px;
+  --radius-btn: 2px;
+  --radius-input: 2px;
+  --radius-pill: 2px;
+  --shadow-card: none;
+  --shadow-float: 0 14px 36px rgba(24, 24, 27, 0.16);
+  --ease: 160ms ease-out;
+
+  --bg-aurora: none;
+  --panel-blur: 0px;
+  --panel-inset-highlight: transparent;
+
+  --chart-bg: #FFFFFF;
+  --chart-canvas: #FAF9F6;
+  --chart-grid: #EAE8E3;
+  --chart-axis: #52525B;
+  --chart-label-bg: rgba(255, 255, 255, 0.96);
+  --chart-label-border: #C4C4CC;
+  --chart-cross: rgba(159, 18, 57, 0.50);
+  --chart-wind: #1D4ED8;
+  --chart-pv: #A16207;
+  --chart-fc: #166534;
+  --chart-ely: #0F766E;
+  --chart-diesel: #9F1239;
+  --chart-bess: #6D28D9;
+  --chart-load: #18181B;
+  accent-color: var(--accent);
+}
+
+/* ==================== 全局暗色/浅色防穿帮与星岚琉璃层 ==================== */
+
+html[data-color-scheme="dark"] { color-scheme: dark; }
+html[data-color-scheme="light"] { color-scheme: light; }
+
+html[data-theme] {
+  accent-color: var(--accent);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) var(--bg-canvas);
+}
+
+html[data-theme] *::-webkit-scrollbar { width: 6px; height: 6px; }
+html[data-theme] *::-webkit-scrollbar-track { background: var(--bg-canvas); }
+html[data-theme] *::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
+html[data-theme] *::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+html[data-theme] select option {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+html[data-theme] body {
+  background-color: var(--bg-canvas);
+  background-image: var(--bg-aurora);
+  background-attachment: fixed;
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+}
+
+html[data-theme] h1,
+html[data-theme] h2,
+html[data-theme] h3 {
+  font-family: var(--font-heading);
+}
+
+/* 磨砂琉璃面板与顶部 1px 冰晶高光（随各主题 --panel-blur 自动切换质感） */
+html[data-theme] .panel,
+html[data-theme] .sc-panel {
+  background: var(--bg-surface);
+  border: var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 1px 0 var(--panel-inset-highlight), var(--shadow-card);
+  backdrop-filter: blur(var(--panel-blur)) saturate(130%);
+  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(130%);
+  transition: border-color var(--ease), box-shadow var(--ease);
+}
+
+html[data-theme] .topbar,
+html[data-theme] .sc-topbar {
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  backdrop-filter: blur(var(--panel-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(135%);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border-color));
+}
+
+/* 主按钮统一对比色与主题微光 */
+html[data-theme] .btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+html[data-theme] .btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  box-shadow: 0 4px 14px var(--accent-ring);
+}
+html[data-theme="ocean-slate"] .btn-primary,
+html[data-theme="sci-fi-cyan"] .btn-primary,
+html[data-theme="sci-fi-purple"] .btn-primary,
+html[data-theme="sci-fi-matrix"] .btn-primary,
+html[data-theme="glassmorphism"] .btn-primary {
+  box-shadow: 0 3px 14px var(--accent-ring), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+html[data-theme] .seg.active,
+html[data-theme] .sw-btn.active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+
+/* 南极坐标极昼/极夜徽标 */
+.polar-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border-color));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ==================== SCADA 同款顶栏紧凑偏好按钮与 14 风格浮层 ==================== */
+
+.ui-prefs-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-btn);
+  border: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--ease), background var(--ease), box-shadow var(--ease);
+}
+.ui-prefs-toggle:hover,
+.ui-prefs-toggle[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 12px var(--accent-ring);
+}
+.ui-prefs-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  flex-shrink: 0;
+}
+
+.ui-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--radius-btn);
+  border: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color var(--ease), color var(--ease), background var(--ease);
+}
+.ui-icon-btn:hover,
+.ui-icon-btn.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.ui-icon-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ui-prefs-popover {
+  position: fixed;
+  z-index: 9999;
+  width: 312px;
+  padding: 10px 11px;
+  border-radius: var(--radius-card);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border-strong));
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ui-prefs-popover[hidden] {
+  display: none !important;
+}
+
+.ui-prefs-sec-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ui-prefs-lang-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.ui-prefs-lang-btn {
+  height: 26px;
+  border-radius: var(--radius-btn);
+  border: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--ease);
+}
+.ui-prefs-lang-btn:hover { color: var(--text-primary); border-color: var(--accent); }
+.ui-prefs-lang-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.ui-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ui-theme-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: var(--radius-btn);
+  border: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+  transition: border-color var(--ease), background var(--ease), transform var(--ease);
+}
+.ui-theme-chip:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+.ui-theme-chip.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+  font-weight: 600;
+}
+.ui-theme-swatch {
+  display: inline-flex;
+  align-items: center;
+  width: 16px;
+  height: 11px;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  flex-shrink: 0;
+}
+.ui-theme-swatch i {
+  display: block;
+  width: 50%;
+  height: 100%;
+}
+.ui-theme-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 迷你弧形仪表盘 & 能源结构环形图容器 */
+.mini-viz-strip {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr 1fr;
+  gap: 6px;
+  flex: 0 0 104px;
+  min-height: 0;
+}
+.mini-viz-card {
+  background: var(--bg-canvas);
+  border: var(--border);
+  border-radius: calc(var(--radius-card) - 2px);
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.mini-viz-card .viz-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+.mini-viz-card svg {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}

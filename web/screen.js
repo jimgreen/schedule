@@ -274,7 +274,6 @@
   const st = {
     screen: detectInitialScreen(),
     lang: localStorage.getItem('qinling_lang') || 'zh-CN',
-    theme: localStorage.getItem('qinling_theme') || 'nord-dark',
     sysSrc: 'weekly',
     sysStep: 0,
     playing: false,
@@ -294,27 +293,7 @@
   }
 
   function pal() {
-    const dark = st.theme !== 'arctic-frost';
-    return {
-      bg: dark ? '#2E3440' : '#FFFFFF',
-      canvas: dark ? '#242933' : '#F0F6FB',
-      subtle: dark ? '#3B4252' : '#E6F0F8',
-      grid: dark ? 'rgba(216,222,233,0.10)' : '#E2E8F0',
-      axis: dark ? '#A5B1C6' : '#4B6A82',
-      text: dark ? '#ECEFF4' : '#0C2233',
-      labelBg: dark ? 'rgba(36,41,51,0.94)' : 'rgba(255,255,255,0.95)',
-      labelBorder: dark ? 'rgba(136,192,208,0.45)' : '#CBD5E1',
-      cross: dark ? 'rgba(136,192,208,0.55)' : 'rgba(2,132,199,0.5)',
-      wind: dark ? '#38BDF8' : '#0284C7',
-      pv: dark ? '#FBBF24' : '#D97706',
-      fc: dark ? '#34D399' : '#0D9488',
-      ely: dark ? '#67E8F9' : '#0891B2',
-      diesel: dark ? '#FB7185' : '#DC2626',
-      bess: dark ? '#A78BFA' : '#7C3AED',
-      load: dark ? '#ECEFF4' : '#0F172A',
-      ok: dark ? '#A3BE8C' : '#0D9488',
-      warn: dark ? '#EBCB8B' : '#D97706',
-    };
+    return window.ScheduleTheme.readChartPalette();
   }
 
   async function api(url, opts = {}) {
@@ -324,8 +303,9 @@
     return b;
   }
 
-  function toast(msg) {
+  function toast(msg, type = 'info') {
     $('#sc-toast').textContent = msg;
+    window.ScheduleTheme?.showToast(msg, type);
   }
 
   function rowsMetrics(rows) {
@@ -1147,15 +1127,9 @@
       el.textContent = t(el.dataset.i18n);
       if (el.classList.contains('sw-btn')) el.title = t(el.dataset.i18n);
     });
-    $('#sc-theme-lbl').textContent = st.theme === 'nord-dark' ? t('theme.nord') : t('theme.arctic');
+    window.ScheduleTheme?.populateThemeSelect($('#sc-theme-select'), st.lang);
     $('#sc-lang').value = st.lang;
     $('#sc-btn-tour').textContent = st.tourTimer ? t('action.tour_on') : t('action.tour_off');
-    renderCurrentScreen();
-  }
-
-  function applyTheme() {
-    document.documentElement.dataset.theme = st.theme;
-    $('#sc-theme-lbl').textContent = st.theme === 'nord-dark' ? t('theme.nord') : t('theme.arctic');
     renderCurrentScreen();
   }
 
@@ -1281,11 +1255,21 @@
     requestAnimationFrame(() => renderCurrentScreen());
   });
 
-  $('#sc-btn-theme').onclick = () => {
-    st.theme = st.theme === 'nord-dark' ? 'arctic-frost' : 'nord-dark';
-    localStorage.setItem('qinling_theme', st.theme);
-    applyTheme();
-  };
+  window.addEventListener('schedule:themechange', () => requestAnimationFrame(() => renderCurrentScreen()));
+
+  const scCmd = window.ScheduleTheme?.createCommandPalette(() => [
+    { group: '大屏', title: t('sc.system'), sub: '/screen/system', action: () => switchScreen('system') },
+    { group: '大屏', title: t('sc.weekly'), sub: '/screen/weekly', action: () => switchScreen('weekly') },
+    { group: '大屏', title: t('sc.daily'), sub: '/screen/daily', action: () => switchScreen('daily') },
+    { group: '大屏', title: t('sc.intraday'), sub: '/screen/intraday', action: () => switchScreen('intraday') },
+    { group: '导航', title: t('action.console'), sub: '/', action: () => (window.location.href = '/') },
+    { group: '调度', title: t('action.cascade'), sub: '3-Tier MILP', action: () => $('#sc-btn-cascade').click() },
+    { group: '调度', title: t('action.solve_weekly'), sub: '168×1h', action: () => $('#wk-solve-btn').click() },
+    { group: '调度', title: t('action.solve_daily'), sub: '96×15m', action: () => $('#dy-solve-btn').click() },
+    { group: '调度', title: t('action.sim_rolling'), sub: 'Rolling', action: () => $('#id-sim-btn').click() },
+    { group: '窗口', title: t('action.fullscreen'), sub: 'F11', action: () => $('#sc-btn-full').click() },
+  ]);
+  $('#sc-btn-cmd').onclick = () => scCmd?.open();
 
   $('#sc-lang').onchange = (e) => {
     st.lang = e.target.value;
@@ -1299,8 +1283,7 @@
     $('#sc-clock').textContent = d.toTimeString().slice(0, 8);
   }, 1000);
 
-  applyTheme();
   applyI18n();
   switchScreen(st.screen);
-  refreshSnapshot().catch((e) => toast(e.message));
+  refreshSnapshot().catch((e) => toast(e.message, 'danger'));
 })();

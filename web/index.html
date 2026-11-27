@@ -1,12 +1,19 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="nord-dark">
+<html lang="zh-CN" data-theme="sci-fi-cyan" data-color-scheme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>南极秦岭站微电网 MILP 调度控制台</title>
+  <link rel="stylesheet" href="/static/theme.css">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+<div class="cockpit-corners" aria-hidden="true">
+  <div class="cockpit-corner tl"></div>
+  <div class="cockpit-corner tr"></div>
+  <div class="cockpit-corner bl"></div>
+  <div class="cockpit-corner br"></div>
+</div>
 <div id="app">
   <header class="topbar">
     <div class="brand">
@@ -26,9 +33,8 @@
         <option value="cbc">CBC</option>
       </select>
       <button id="btn-cascade" class="btn btn-primary" data-i18n="action.cascade">三层联动求解</button>
-      <button id="btn-theme" class="btn btn-ghost" title="Theme">
-        <span id="theme-label" data-i18n="theme.nord">北欧极夜</span>
-      </button>
+      <select id="theme-select" class="ctl-select" aria-label="Theme" title="14 UI Themes"></select>
+      <button id="btn-cmd" class="btn btn-ghost btn-sm" title="Command Palette (Ctrl+K)">⌘K</button>
       <select id="lang-select" class="ctl-select" aria-label="Language">
         <option value="zh-CN">中文</option>
         <option value="en-US">English</option>
@@ -80,6 +86,20 @@
           <div class="panel-head">
             <h2 data-i18n="panel.h2_soc_fuel">储氢 / SOC / 柴油消耗轨迹</h2>
           </div>
+          <div class="mini-viz-strip">
+            <div class="mini-viz-card">
+              <span class="viz-title" data-i18n="panel.energy_mix">发电结构</span>
+              <svg id="svg-ov-mix"></svg>
+            </div>
+            <div class="mini-viz-card">
+              <span class="viz-title" data-i18n="kpi.penetration">绿电渗透</span>
+              <svg id="svg-ov-pen"></svg>
+            </div>
+            <div class="mini-viz-card">
+              <span class="viz-title" data-i18n="kpi.zero_dg">零柴时段</span>
+              <svg id="svg-ov-zero"></svg>
+            </div>
+          </div>
           <div class="canvas-wrap"><canvas id="cv-ov-energy"></canvas></div>
         </div>
       </div>
@@ -120,6 +140,7 @@
           <span id="meta-weekly" class="meta-text">—</span>
         </div>
         <div class="toolbar-right">
+          <button class="btn btn-sm btn-export-csv" data-export-kind="weekly" data-i18n="action.export_csv">导出 CSV</button>
           <a href="/screen/weekly" class="btn btn-sm link-btn" data-i18n="action.screen_weekly">周前大屏</a>
           <button class="btn btn-primary btn-solve" data-kind="weekly" data-i18n="action.solve_weekly">求解周前 MILP</button>
           <button class="btn btn-sm btn-publish-tier" data-kind="weekly" data-i18n="action.publish">发布</button>
@@ -162,6 +183,7 @@
           <span id="meta-daily" class="meta-text">—</span>
         </div>
         <div class="toolbar-right">
+          <button class="btn btn-sm btn-export-csv" data-export-kind="daily" data-i18n="action.export_csv">导出 CSV</button>
           <a href="/screen/daily" class="btn btn-sm link-btn" data-i18n="action.screen_daily">日前大屏</a>
           <button class="btn btn-primary btn-solve" data-kind="daily" data-i18n="action.solve_daily">求解日前 MILP</button>
           <button class="btn btn-sm btn-publish-tier" data-kind="daily" data-i18n="action.publish">发布</button>
@@ -206,6 +228,7 @@
           <span id="meta-hourly" class="meta-text">—</span>
         </div>
         <div class="toolbar-right">
+          <button class="btn btn-sm btn-export-csv" data-export-kind="hourly" data-i18n="action.export_csv">导出 CSV</button>
           <a href="/screen/intraday" class="btn btn-sm link-btn" data-i18n="action.screen_intraday">日内大屏</a>
           <button class="btn btn-primary btn-solve" data-kind="hourly" data-i18n="action.solve_hourly">单步滚动求解</button>
           <button id="btn-sim-rolling" class="btn btn-sm" data-i18n="action.sim_rolling">多步闭环仿真</button>
@@ -410,6 +433,8 @@
   </div>
 </div>
 
+<script src="/static/theme.js"></script>
+<script src="/static/ui-prefs.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

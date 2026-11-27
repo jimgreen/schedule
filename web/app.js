@@ -375,7 +375,6 @@
 
   const state = {
     lang: localStorage.getItem('qinling_lang') || 'zh-CN',
-    theme: localStorage.getItem('qinling_theme') || 'nord-dark',
     ovSource: 'weekly',
     caseData: null,
     runtime: null,
@@ -403,35 +402,13 @@
       el.textContent = t(k);
       if (el.classList.contains('tab')) el.title = t(k);
     });
-    $('#theme-label').textContent = state.theme === 'nord-dark' ? t('theme.nord') : t('theme.arctic');
+    window.ScheduleTheme?.populateThemeSelect($('#theme-select'), state.lang);
     $('#lang-select').value = state.lang;
     renderAll();
   }
 
-  function applyTheme() {
-    document.documentElement.dataset.theme = state.theme;
-    $('#theme-label').textContent = state.theme === 'nord-dark' ? t('theme.nord') : t('theme.arctic');
-    renderCharts();
-  }
-
   function chartPalette() {
-    const dark = state.theme !== 'arctic-frost';
-    return {
-      bg: dark ? '#2E3440' : '#FFFFFF',
-      grid: dark ? 'rgba(216,222,233,0.10)' : '#E2E8F0',
-      axis: dark ? '#A5B1C6' : '#4B6A82',
-      labelBg: dark ? 'rgba(36,41,51,0.92)' : 'rgba(255,255,255,0.94)',
-      labelBorder: dark ? 'rgba(136,192,208,0.45)' : '#CBD5E1',
-      labelText: dark ? '#ECEFF4' : '#0C2233',
-      crosshair: dark ? 'rgba(136,192,208,0.55)' : 'rgba(2,132,199,0.5)',
-      wind: dark ? '#38BDF8' : '#0284C7',
-      pv: dark ? '#FBBF24' : '#D97706',
-      fc: dark ? '#34D399' : '#0D9488',
-      diesel: dark ? '#FB7185' : '#DC2626',
-      bat: dark ? '#A78BFA' : '#7C3AED',
-      ely: dark ? '#67E8F9' : '#0891B2',
-      load: dark ? '#ECEFF4' : '#0F172A',
-    };
+    return window.ScheduleTheme.readChartPalette();
   }
 
   async function api(path, opts = {}) {
@@ -444,8 +421,9 @@
     return body;
   }
 
-  function toast(msg) {
+  function toast(msg, type = 'info') {
     $('#toast').textContent = msg;
+    window.ScheduleTheme?.showToast(msg, type);
   }
 
   function confirmAction(title, body, onConfirm) {
@@ -1260,11 +1238,20 @@
     };
   });
 
-  $('#btn-theme').onclick = () => {
-    state.theme = state.theme === 'nord-dark' ? 'arctic-frost' : 'nord-dark';
-    localStorage.setItem('qinling_theme', state.theme);
-    applyTheme();
-  };
+  window.addEventListener('schedule:themechange', () => requestAnimationFrame(() => renderCharts()));
+
+  const cmdPalette = window.ScheduleTheme?.createCommandPalette(() => [
+    { group: '大屏', title: t('action.open_screen'), sub: '/screen/system', action: () => (window.location.href = '/screen/system') },
+    { group: '大屏', title: t('action.screen_weekly'), sub: '/screen/weekly', action: () => (window.location.href = '/screen/weekly') },
+    { group: '大屏', title: t('action.screen_daily'), sub: '/screen/daily', action: () => (window.location.href = '/screen/daily') },
+    { group: '大屏', title: t('action.screen_intraday'), sub: '/screen/intraday', action: () => (window.location.href = '/screen/intraday') },
+    { group: '调度', title: t('action.cascade'), sub: 'MILP', action: () => $('#btn-cascade').click() },
+    { group: '调度', title: t('action.solve_weekly'), sub: '168×1h', action: () => solveTier('weekly') },
+    { group: '调度', title: t('action.solve_daily'), sub: '96×15m', action: () => solveTier('daily') },
+    { group: '调度', title: t('action.solve_hourly'), sub: '16×15m', action: () => solveTier('hourly') },
+    { group: '调度', title: t('action.sim_rolling'), sub: 'Closed-Loop', action: () => $('#btn-sim-rolling').click() },
+  ]);
+  $('#btn-cmd').onclick = () => cmdPalette?.open();
 
   $('#lang-select').onchange = (e) => {
     state.lang = e.target.value;
@@ -1272,18 +1259,17 @@
     applyI18n();
   };
 
-  $('#btn-refresh-ov').onclick = () => loadAllData().catch((e) => toast(e.message));
-  $('#btn-reload-case').onclick = () => loadAllData().catch((e) => toast(e.message));
-  $('#btn-probe-solvers').onclick = () => loadSolvers().catch((e) => toast(e.message));
-  $('#btn-refresh-audit').onclick = () => loadControlAndAudit().catch((e) => toast(e.message));
+  $('#btn-refresh-ov').onclick = () => loadAllData().catch((e) => toast(e.message, 'danger'));
+  $('#btn-reload-case').onclick = () => loadAllData().catch((e) => toast(e.message, 'danger'));
+  $('#btn-probe-solvers').onclick = () => loadSolvers().catch((e) => toast(e.message, 'danger'));
+  $('#btn-refresh-audit').onclick = () => loadControlAndAudit().catch((e) => toast(e.message, 'danger'));
 
   window.addEventListener('resize', () => requestAnimationFrame(renderCharts));
 
-  applyTheme();
   applyI18n();
   loadAllData().catch((e) => {
     $('#conn-badge').textContent = t('status.failed');
     $('#conn-badge').className = 'pill pill-danger';
-    toast(e.message);
+    toast(e.message, 'danger');
   });
 })();

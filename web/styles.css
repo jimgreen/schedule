@@ -1,62 +1,9 @@
-:root,
-[data-theme="nord-dark"] {
-  color-scheme: dark;
-  --bg-canvas: #242933;
-  --bg-surface: #2E3440;
-  --bg-subtle: #3B4252;
-  --table-stripe: #333A47;
-  --table-hover: #434C5E;
-  --bg-selected: rgba(136, 192, 208, 0.16);
-  --text-primary: #ECEFF4;
-  --text-secondary: #A5B1C6;
-  --accent: #88C0D0;
-  --accent-hover: #8FBCBB;
-  --ok: #A3BE8C;
-  --ok-soft: rgba(163, 190, 140, 0.16);
-  --warn: #EBCB8B;
-  --warn-soft: rgba(235, 203, 139, 0.16);
-  --danger: #BF616A;
-  --danger-soft: rgba(191, 97, 106, 0.22);
-  --info-soft: rgba(136, 192, 208, 0.16);
-  --border-color: rgba(216, 222, 233, 0.12);
-  --border: 1px solid rgba(216, 222, 233, 0.12);
-  --radius-card: 8px;
-  --radius-btn: 6px;
-  --shadow-card: 0 4px 16px rgba(15, 19, 26, 0.28);
-  accent-color: #88C0D0;
-}
-
-[data-theme="arctic-frost"] {
-  color-scheme: light;
-  --bg-canvas: #F0F6FB;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #E6F0F8;
-  --table-stripe: #F5FAFD;
-  --table-hover: #E0F2FE;
-  --bg-selected: rgba(2, 132, 199, 0.11);
-  --text-primary: #0C2233;
-  --text-secondary: #4B6A82;
-  --accent: #0284C7;
-  --accent-hover: #0369A1;
-  --ok: #0D9488;
-  --ok-soft: rgba(13, 148, 136, 0.12);
-  --warn: #D97706;
-  --warn-soft: rgba(217, 119, 6, 0.13);
-  --danger: #DC2626;
-  --danger-soft: rgba(220, 38, 38, 0.11);
-  --info-soft: rgba(2, 132, 199, 0.12);
-  --border-color: #D4E4F1;
-  --border: 1px solid #D4E4F1;
-  --radius-card: 8px;
-  --radius-btn: 6px;
-  --shadow-card: 0 2px 8px rgba(12, 34, 51, 0.05);
-  accent-color: #0284C7;
-}
+/* 调度控制台布局样式（14 套主题变量统一由 theme.css 提供） */
 
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: var(--bg-subtle) var(--bg-canvas);
+  scrollbar-color: var(--border-strong) var(--bg-canvas);
 }
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -71,7 +18,7 @@ html, body, #app {
   overflow: hidden;
   background: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, Arial, sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.35;
 }
@@ -221,10 +168,9 @@ select option {
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0B1220;
+  color: var(--accent-contrast);
   font-weight: 600;
 }
-[data-theme="arctic-frost"] .btn-primary { color: #FFFFFF; }
 .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 
 .btn-ghost { background: transparent; }
@@ -272,10 +218,9 @@ select option {
 
 .seg.active {
   background: var(--accent);
-  color: #0B1220;
+  color: var(--accent-contrast);
   font-weight: 600;
 }
-[data-theme="arctic-frost"] .seg.active { color: #FFFFFF; }
 
 /* 状态胶囊 */
 .pill {
