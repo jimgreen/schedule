@@ -102,7 +102,7 @@
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
     ctx.fillStyle = P.axis;
-    ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+    ctx.font = '11px "JetBrains Mono", Consolas, monospace';
     ctx.textAlign = 'right';
     for (let i = 0; i <= 4; i++) {
       const f = i / 4;
@@ -147,7 +147,7 @@
     // 顶部可交互紧凑图例（点击切换单条曲线显隐）
     let lx = pad.l + 30;
     const legendHits = [];
-    ctx.font = '10.5px Inter, sans-serif';
+    ctx.font = '11px Inter, sans-serif';
     allSeries.forEach((s, idx) => {
       const key = s.key || idx;
       const tw = ctx.measureText(s.label).width;
@@ -175,7 +175,7 @@
     canvas._legendHits = legendHits;
 
     ctx.fillStyle = P.axis;
-    ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+    ctx.font = '11px "JetBrains Mono", Consolas, monospace';
     ctx.textAlign = 'center';
     const xc = Math.min(7, n);
     for (let i = 0; i < xc; i++) {
@@ -256,7 +256,7 @@
 
       const lines = [cfg.labels ? cfg.labels[idx] : `T${idx}`];
       series.forEach((s) => lines.push(`${s.label}: ${s.values[idx].toFixed(1)}`));
-      ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+      ctx.font = '11px "JetBrains Mono", Consolas, monospace';
       const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 14;
       const bh = lines.length * 14 + 8;
       const bx = hx + 10 + bw > W - 6 ? Math.max(pad.l + 4, hx - bw - 10) : hx + 10;
@@ -343,7 +343,7 @@
 
     const leg = [{ l: labels.ren, c: P.wind }, { l: labels.h2, c: P.fc }, { l: labels.dg, c: P.diesel }];
     let lx = pad.l;
-    ctx.font = '10.5px Inter, sans-serif';
+    ctx.font = '11px Inter, sans-serif';
     leg.forEach((it) => {
       ctx.fillStyle = it.c; ctx.fillRect(lx, 7, 9, 7);
       ctx.fillStyle = P.axis; ctx.textAlign = 'left'; ctx.fillText(it.l, lx + 12, 14);
@@ -351,7 +351,7 @@
     });
 
     ctx.strokeStyle = P.grid; ctx.setLineDash([3, 3]);
-    ctx.fillStyle = P.axis; ctx.font = '10.5px "JetBrains Mono", Consolas, monospace'; ctx.textAlign = 'right';
+    ctx.fillStyle = P.axis; ctx.font = '11px "JetBrains Mono", Consolas, monospace'; ctx.textAlign = 'right';
     for (let i = 0; i <= 4; i++) {
       const y = pad.t + ph * (1 - i / 4);
       ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
@@ -377,14 +377,14 @@
           ctx.fill();
           if (b.v >= 1 && bw >= 11) {
             ctx.fillStyle = P.axis;
-            ctx.font = '9px "JetBrains Mono", Consolas, monospace';
+            ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
             ctx.textAlign = 'center';
             ctx.fillText(b.v.toFixed(0), bx + bw / 2, Math.max(pad.t + 8, by - 3));
           }
         }
       });
       ctx.fillStyle = P.axis;
-      ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+      ctx.font = '11px "JetBrains Mono", Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(d.label, gx + bw * 1.5, H - 6);
     });
@@ -421,7 +421,7 @@
 
     const lh = ph / lanes.length;
     const stepW = pw / rows.length;
-    ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+    ctx.font = '11px "JetBrains Mono", Consolas, monospace';
 
     lanes.forEach((lane, li) => {
       const y = pad.t + li * lh;
@@ -502,7 +502,7 @@
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
     ctx.fillStyle = P.axis;
-    ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+    ctx.font = '11px "JetBrains Mono", Consolas, monospace';
     ctx.textAlign = 'right';
     for (let i = 0; i <= 4; i++) {
       const f = i / 4;
@@ -519,7 +519,7 @@
 
     // 顶部图例
     let lx = pad.l + 24;
-    ctx.font = '10.5px Inter, sans-serif';
+    ctx.font = '11px Inter, sans-serif';
     series.forEach((s) => {
       const isAct = s.key === active.key;
       ctx.fillStyle = s.color;
@@ -533,7 +533,7 @@
 
     // X 轴步长刻度
     ctx.fillStyle = P.axis;
-    ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+    ctx.font = '11px "JetBrains Mono", Consolas, monospace';
     ctx.textAlign = 'center';
     const xc = Math.min(8, n);
     for (let i = 0; i < xc; i++) {
@@ -786,7 +786,7 @@
       ctx.fillStyle = col;
       ctx.fillRect(bx1, pad.t, bw, 2.5);
       if (bw > 44 && b.label) {
-        ctx.font = '10px Inter, sans-serif';
+        ctx.font = '11px Inter, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(b.label, bx1 + 4, pad.t + 13);
       }
@@ -815,7 +815,7 @@
     ctx.strokeStyle = P.grid;
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
-    ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+    ctx.font = '11px "JetBrains Mono", Consolas, monospace';
     for (let i = 0; i <= 4; i++) {
       const f = i / 4;
       const y = pad.t + ph * (1 - f);
@@ -853,7 +853,7 @@
     if (cfg.rightUnit) { ctx.textAlign = 'right'; ctx.fillText(cfg.rightUnit, W - 4, 13); }
 
     let lx = pad.l + 6;
-    ctx.font = '10.5px Inter, sans-serif';
+    ctx.font = '11px Inter, sans-serif';
     [...leftSeries, ...rightSeries].forEach((s) => {
       const tw = ctx.measureText(s.label).width;
       if (lx + tw + 22 > W - pad.r - 4) return;
@@ -915,7 +915,7 @@
 
     // 8. X 轴时间刻度
     ctx.fillStyle = P.axis;
-    ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+    ctx.font = '11px "JetBrains Mono", Consolas, monospace';
     ctx.textAlign = 'center';
     const xTicks = Math.min(7, n);
     for (let k = 0; k < xTicks; k++) {
@@ -960,10 +960,10 @@
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = P.labelText;
-        ctx.font = '600 10.5px "JetBrains Mono", Consolas, monospace';
+        ctx.font = '600 11px "JetBrains Mono", Consolas, monospace';
         ctx.textAlign = 'left';
         ctx.fillText(cfg.labels?.[activeIdx] ?? `T${activeIdx}`, bx + 8, by + 14);
-        ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+        ctx.font = '11px "JetBrains Mono", Consolas, monospace';
         rows.forEach((r, ri) => {
           const ry = by + 29 + ri * 15;
           ctx.fillStyle = r.color;

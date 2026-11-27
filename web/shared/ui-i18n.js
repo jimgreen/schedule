@@ -331,8 +331,8 @@
             fill="none" stroke="${P.grid}" stroke-width="6.5" stroke-linecap="round"/>
       ${pct > 0.005 ? `<path d="M ${sx.toFixed(1)} ${sy.toFixed(1)} A ${r} ${r} 0 ${largeVal} 1 ${vx.toFixed(1)} ${vy.toFixed(1)}"
             fill="none" stroke="${stroke}" stroke-width="6.5" stroke-linecap="round"/>` : ''}
-      <text x="${cx}" y="${cy - 1}" text-anchor="middle" fill="${P.text}" font-size="15.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${num.toFixed(1)}${unit}</text>
-      <text x="${cx}" y="${cy + 14}" text-anchor="middle" fill="${P.axis}" font-size="9.5" font-family="Inter,sans-serif">${label}</text>
+      <text x="${cx}" y="${cy - 1}" text-anchor="middle" fill="${P.text}" font-size="16" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${num.toFixed(1)}${unit}</text>
+      <text x="${cx}" y="${cy + 14}" text-anchor="middle" fill="${P.axis}" font-size="11" font-family="Inter,sans-serif">${label}</text>
     `;
   }
 
@@ -359,16 +359,16 @@
       const pct = total > 0.01 ? (Math.max(0, Number(it.value || 0)) / total) * 100 : 0;
       const y = 20 + i * 16;
       return `
-        <rect x="74" y="${y - 7}" width="7" height="7" rx="2" fill="${it.color}"/>
-        <text x="85" y="${y}" fill="${P.axis}" font-size="9.5" font-family="Inter,sans-serif">${it.label}</text>
-        <text x="160" y="${y}" text-anchor="end" fill="${P.text}" font-size="9.5" font-weight="600" font-family="JetBrains Mono,Consolas,monospace">${pct.toFixed(0)}%</text>
+        <rect x="74" y="${y - 8}" width="7" height="7" rx="2" fill="${it.color}"/>
+        <text x="85" y="${y}" fill="${P.axis}" font-size="11" font-family="Inter,sans-serif">${it.label}</text>
+        <text x="162" y="${y}" text-anchor="end" fill="${P.text}" font-size="11" font-weight="600" font-family="JetBrains Mono,Consolas,monospace">${pct.toFixed(0)}%</text>
       `;
     }).join('');
 
     svg.innerHTML = `
       ${segs}
-      <text x="${cx}" y="${cy + 1}" text-anchor="middle" fill="${P.text}" font-size="11" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${centerText}</text>
-      <text x="${cx}" y="${cy + 12}" text-anchor="middle" fill="${P.axis}" font-size="8.2" font-family="Inter,sans-serif">${centerSub}</text>
+      <text x="${cx}" y="${cy + 1}" text-anchor="middle" fill="${P.text}" font-size="12" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${centerText}</text>
+      <text x="${cx}" y="${cy + 13}" text-anchor="middle" fill="${P.axis}" font-size="10.5" font-family="Inter,sans-serif">${centerSub}</text>
       ${leg}
     `;
   }

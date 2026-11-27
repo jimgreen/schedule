@@ -360,16 +360,16 @@
       <g transform="translate(${x},${y})">
         <rect width="${bw}" height="${bh}" rx="6" fill="${P.bg}" stroke="${color}" stroke-width="1.35"/>
         <rect width="3.5" height="${bh}" rx="1.5" fill="${color}"/>
-        <text x="10" y="15" fill="${P.axis}" font-size="10" font-weight="600" font-family="Inter,sans-serif">${title}</text>
-        <text x="10" y="33" fill="${P.text}" font-size="13.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
-        ${sub ? `<text x="10" y="46" fill="${P.axis}" font-size="9.5" font-family="JetBrains Mono,Consolas,monospace">${sub}</text>` : ''}
+        <text x="10" y="15" fill="${P.axis}" font-size="11" font-weight="600" font-family="Inter,sans-serif">${title}</text>
+        <text x="10" y="34" fill="${P.text}" font-size="14.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
+        ${sub ? `<text x="10" y="47" fill="${P.axis}" font-size="10.5" font-family="JetBrains Mono,Consolas,monospace">${sub}</text>` : ''}
       </g>`;
 
     const mBox = (x, y, bw, bh, lbl, val, col) => `
       <g transform="translate(${x},${y})">
         <rect width="${bw}" height="${bh}" rx="5" fill="${P.subtle}" stroke="${col}" stroke-width="1.1" stroke-dasharray="3 2"/>
-        <text x="${bw / 2}" y="13" text-anchor="middle" fill="${P.axis}" font-size="9.5">${lbl}</text>
-        <text x="${bw / 2}" y="27" text-anchor="middle" fill="${col}" font-size="12" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
+        <text x="${bw / 2}" y="13" text-anchor="middle" fill="${P.axis}" font-size="10.5">${lbl}</text>
+        <text x="${bw / 2}" y="28" text-anchor="middle" fill="${col}" font-size="12.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
       </g>`;
 
     svg.innerHTML = `
@@ -401,9 +401,9 @@
       ${box(416, 62, 130, 52, t('s.load'), `${totLoad.toFixed(1)} kW`, `Base ${baseLoad.toFixed(0)} + Heat ${heatLoad.toFixed(0)}`, P.load)}
 
       <!-- 中央交流母线 + 实时绿电渗透率徽标 -->
-      <rect x="132" y="132" width="296" height="32" rx="6" fill="${P.subtle}" stroke="${P.wind}" stroke-width="1.6"/>
-      <text x="280" y="146" text-anchor="middle" fill="${P.text}" font-size="11" font-weight="700">${t('s.bus')} · 400V / 50Hz</text>
-      <text x="280" y="159" text-anchor="middle" fill="${P.ok}" font-size="10.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${t('kpi.pen')} ${greenPct.toFixed(1)}% · GREEN ${greenKw.toFixed(0)} kW</text>
+      <rect x="132" y="131" width="296" height="34" rx="6" fill="${P.subtle}" stroke="${P.wind}" stroke-width="1.6"/>
+      <text x="280" y="146" text-anchor="middle" fill="${P.text}" font-size="12" font-weight="700">${t('s.bus')} · 400V / 50Hz</text>
+      <text x="280" y="160" text-anchor="middle" fill="${P.ok}" font-size="11" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${t('kpi.pen')} ${greenPct.toFixed(1)}% · GREEN ${greenKw.toFixed(0)} kW</text>
 
       <!-- 底层：跨日氢储 + 构网储能 + 温控柔性负荷 -->
       ${box(14, 186, 224, 54, `${t('s.ely')} ↔ H2 ↔ ${t('s.fc')}`, ely > 0.5 ? `-${ely.toFixed(1)} kW` : `+${fc.toFixed(1)} kW`, `Tank ${Number(h2Kg).toFixed(1)} kg (${((h2Kg / 120) * 100).toFixed(0)}%)`, ely > 0.5 ? P.ely : P.fc)}
@@ -733,10 +733,10 @@
       <g transform="translate(${x},${y})">
         <rect width="${wb}" height="${hb}" rx="8" fill="${P.bg}" stroke="${color}" stroke-width="1.5"/>
         <rect width="4" height="${hb}" rx="2" fill="${color}"/>
-        <text x="14" y="19" fill="${P.axis}" font-size="11.5" font-weight="600" font-family="Inter,sans-serif">${title}</text>
-        ${badge ? `<rect x="${wb - 76}" y="7" width="66" height="16" rx="8" fill="${P.subtle}" stroke="${color}" stroke-width="0.9"/><text x="${wb - 43}" y="18" text-anchor="middle" fill="${color}" font-size="9.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${badge}</text>` : ''}
-        <text x="14" y="45" fill="${P.text}" font-size="17.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
-        <text x="14" y="63" fill="${P.axis}" font-size="11" font-family="JetBrains Mono,Consolas,monospace">${sub}</text>
+        <text x="14" y="19" fill="${P.axis}" font-size="12" font-weight="600" font-family="Inter,sans-serif">${title}</text>
+        ${badge ? `<rect x="${wb - 78}" y="6" width="68" height="17" rx="8.5" fill="${P.subtle}" stroke="${color}" stroke-width="0.9"/><text x="${wb - 44}" y="18" text-anchor="middle" fill="${color}" font-size="10.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${badge}</text>` : ''}
+        <text x="14" y="45" fill="${P.text}" font-size="17" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
+        <text x="14" y="63" fill="${P.axis}" font-size="11.5" font-family="JetBrains Mono,Consolas,monospace">${sub}</text>
         <rect x="14" y="${hb - 8}" width="${wb - 24}" height="3" rx="1.5" fill="${P.subtle}"/>
         <rect x="14" y="${hb - 8}" width="${barW.toFixed(1)}" height="3" rx="1.5" fill="${color}"/>
       </g>`;

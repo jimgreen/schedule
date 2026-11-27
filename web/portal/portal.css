@@ -9,14 +9,14 @@ html, body {
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--fs-body);
   line-height: 1.35;
 }
 
 h1, h2, h3 { margin: 0; font-weight: 600; color: var(--text-primary); white-space: nowrap; }
-h2 { font-size: 13.5px; }
-h3 { font-size: 14px; }
-button, input, select { font-family: inherit; font-size: 12px; color: var(--text-primary); }
+h1 { font-size: var(--fs-title); }
+h2, h3 { font-size: var(--fs-h2); }
+button, input, select { font-family: inherit; font-size: var(--fs-ctl); color: var(--text-primary); }
 
 /* ==================== 实景全景底图与暗角叠层 ==================== */
 .cockpit-backdrop {
@@ -92,7 +92,7 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   gap: 6px;
 }
 .portal-topbar .bridge-crest strong {
-  font-size: 13.5px;
+  font-size: var(--fs-title);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -105,14 +105,14 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   align-items: center;
   justify-content: center;
   font-weight: 800;
-  font-size: 13.5px;
+  font-size: var(--fs-kpi);
   background: var(--accent);
   color: var(--accent-contrast);
   flex-shrink: 0;
 }
 .brand-titles { display: flex; flex-direction: column; line-height: 1.15; }
-.brand-tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.12em; color: var(--accent); }
-.brand-titles small { font-size: 10.5px; color: var(--text-secondary); }
+.brand-tag { font-size: var(--fs-meta); font-weight: 700; letter-spacing: 0.1em; color: var(--accent); }
+.brand-titles small { font-size: var(--fs-meta); color: var(--text-secondary); }
 .live-clock { min-width: 56px; text-align: right; flex-shrink: 0; }
 
 /* ==================== 主体骨架 + SCADA 双模式侧栏 ==================== */
@@ -216,14 +216,14 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   box-shadow: inset 3px 0 0 var(--accent);
 }
 .nav-num {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   border-radius: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--fs-meta);
   background: var(--bg-subtle);
   color: var(--accent);
 }
@@ -278,7 +278,7 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   border-radius: 5px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: var(--fs-ctl);
   text-decoration: none;
   cursor: pointer;
   text-align: left;
@@ -369,8 +369,8 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
 .btn-danger { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
 .btn-danger:hover { background: var(--danger); color: #FFFFFF; }
-.btn-sm { height: 26px; padding: 0 8px; font-size: 12px; }
-.btn-xs { height: 22px; padding: 0 7px; font-size: 11.5px; }
+.btn-sm { height: 26px; padding: 0 8px; font-size: var(--fs-ctl); }
+.btn-xs { height: 22px; padding: 0 7px; font-size: var(--fs-meta); }
 .link-btn { display: inline-flex; align-items: center; text-decoration: none; }
 
 .ctl-select {
@@ -388,7 +388,7 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
 #global-solver { width: 74px; }
 #theme-select { width: 112px; max-width: 112px; }
 #lang-select { width: 72px; }
-.ctl-xs { height: 22px; padding: 0 5px; font-size: 11.5px; }
+.ctl-xs { height: 22px; padding: 0 5px; font-size: var(--fs-meta); }
 
 .seg-group {
   display: inline-flex;
@@ -403,7 +403,7 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   border: 0;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: var(--fs-meta);
   cursor: pointer;
 }
 .seg.active { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
@@ -414,7 +414,7 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   height: 20px;
   padding: 0 8px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: var(--fs-meta);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -422,7 +422,7 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
 .pill-warn { background: var(--warn-soft); color: var(--warn); }
 .pill-danger { background: var(--danger-soft); color: var(--danger); }
 .pill-info { background: var(--info-soft); color: var(--accent); }
-.mono-dim { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--text-secondary); white-space: nowrap; }
+.mono-dim { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); color: var(--text-secondary); white-space: nowrap; }
 
 /* ==================== 1. 系统首页（极地气象-能源深度耦合 + 三层协同调度总控） ==================== */
 .hero-kpi-strip {
@@ -448,9 +448,9 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   white-space: nowrap;
 }
 .kpi-cell:last-child { border-right: 0; padding-right: 2px; }
-.kpi-cell span { font-size: 11px; color: var(--text-secondary); }
-.kpi-cell strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13.5px; font-weight: 700; }
-.kpi-cell small { font-size: 10.5px; color: var(--text-secondary); }
+.kpi-cell span { font-size: var(--fs-meta); color: var(--text-secondary); }
+.kpi-cell strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-kpi); font-weight: 700; }
+.kpi-cell small { font-size: var(--fs-meta); color: var(--text-secondary); }
 .meteo-cell strong { color: var(--accent); }
 
 .home-glass {
@@ -515,7 +515,7 @@ html[data-color-scheme="light"] .home-glass {
   padding: 0 6px;
   border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--fs-meta);
   font-weight: 700;
   color: var(--accent-contrast);
   background: var(--accent);
@@ -539,8 +539,8 @@ html[data-color-scheme="light"] .home-glass {
   gap: 1px;
   min-width: 0;
 }
-.tk-cell span { font-size: 10px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tk-cell strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 700; color: var(--text-primary); }
+.tk-cell span { font-size: var(--fs-meta); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-cell strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-h2); font-weight: 700; color: var(--text-primary); }
 
 .tier-mini-cv { flex: 1; min-height: 76px; }
 .tier-foot {
@@ -549,7 +549,7 @@ html[data-color-scheme="light"] .home-glass {
   gap: 4px;
   flex-shrink: 0;
 }
-.tier-foot .btn { justify-content: center; padding: 0 4px; font-size: 11px; }
+.tier-foot .btn { justify-content: center; padding: 0 4px; font-size: var(--fs-meta); }
 
 /* ==================== 面板、极地气象态势条与全息毛玻璃 ==================== */
 .polar-banner {
@@ -586,13 +586,13 @@ html[data-color-scheme="light"] .polar-banner { background: var(--bg-surface); }
 }
 .pb-item:first-child { padding-left: 0; }
 .pb-item:last-child { border-right: 0; }
-.pb-item span { font-size: 11px; color: var(--text-secondary); }
-.pb-item strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.pb-item span { font-size: var(--fs-meta); color: var(--text-secondary); }
+.pb-item strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-kpi); font-weight: 700; color: var(--text-primary); }
 .pb-item strong.is-accent { color: var(--accent); }
 .pb-item strong.is-ok { color: var(--ok); }
 .pb-item strong.is-warn { color: var(--warn); }
 .pb-item strong.is-danger { color: var(--danger); }
-.pb-item small { font-size: 10.5px; color: var(--text-secondary); }
+.pb-item small { font-size: var(--fs-meta); color: var(--text-secondary); }
 
 .polar-pulse {
   display: inline-flex;
@@ -688,12 +688,12 @@ html[data-color-scheme="light"] .sc-panel.polar-glass::after {
 .tank-col { width: 16px; height: 50px; border-radius: 4px; background: var(--bg-subtle); border: var(--border); position: relative; overflow: hidden; flex-shrink: 0; }
 .tank-fill { position: absolute; left: 0; right: 0; bottom: 0; transition: height 220ms ease; }
 .tank-info { display: flex; flex-direction: column; min-width: 0; }
-.tank-info span { font-size: 11px; color: var(--text-secondary); }
-.tank-info strong { font-family: var(--font-mono); font-size: 14.5px; }
-.tank-info small { font-size: 10.5px; color: var(--text-secondary); }
+.tank-info span { font-size: var(--fs-meta); color: var(--text-secondary); }
+.tank-info strong { font-family: var(--font-mono); font-size: var(--fs-title); }
+.tank-info small { font-size: var(--fs-meta); color: var(--text-secondary); }
 
 .bar-list { display: flex; flex-direction: column; gap: 5px; flex-shrink: 0; }
-.bar-row { display: grid; grid-template-columns: 74px 1fr 62px; align-items: center; gap: 6px; font-size: 11.5px; }
+.bar-row { display: grid; grid-template-columns: 78px 1fr 62px; align-items: center; gap: 6px; font-size: var(--fs-ctl); }
 .bar-row span { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-row strong { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .bar-track { height: 7px; border-radius: 4px; background: var(--bg-canvas); border: var(--border); overflow: hidden; }
@@ -730,7 +730,7 @@ html[data-color-scheme="light"] .sc-panel.polar-glass::after {
 
 .metric-tile-lbl,
 .unit-chip-name {
-  font-size: 11px;
+  font-size: var(--fs-meta);
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -740,28 +740,28 @@ html[data-color-scheme="light"] .sc-panel.polar-glass::after {
 .metric-tile-val {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 14.5px;
+  font-size: var(--fs-kpi);
   font-weight: 700;
   color: var(--text-primary);
   line-height: 1.15;
 }
-.metric-tile-val small { font-size: 10.5px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
+.metric-tile-val small { font-size: var(--fs-meta); font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
 
 .unit-chip-top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
-.unit-chip-val { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 700; color: var(--text-primary); white-space: nowrap; }
+.unit-chip-val { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-h2); font-weight: 700; color: var(--text-primary); white-space: nowrap; }
 .unit-chip-bar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
 .unit-chip-track { height: 5px; border-radius: 3px; background: var(--bg-subtle); overflow: hidden; }
 .unit-chip-fill { height: 100%; border-radius: 3px; }
-.unit-chip-pct { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 10.5px; color: var(--text-secondary); }
+.unit-chip-pct { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); color: var(--text-secondary); }
 
 .canvas-wrap { flex: 1; min-height: 0; position: relative; width: 100%; height: 100%; }
 .canvas-wrap canvas { width: 100%; height: 100%; display: block; }
 
 .table-wrap { flex: 1; min-height: 0; overflow: auto; border-top: var(--border); }
 .compact-tbl { flex: 0 0 auto; max-height: 116px; }
-.data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.data-table { width: 100%; border-collapse: collapse; font-size: var(--fs-ctl); }
 .data-table th, .data-table td { height: 27px; padding: 0 7px; border-bottom: var(--border); vertical-align: middle; text-align: left; white-space: nowrap; }
-.data-table th { position: sticky; top: 0; background: var(--bg-subtle); color: var(--text-secondary); font-size: 11px; font-weight: 600; }
+.data-table th { position: sticky; top: 0; background: var(--bg-subtle); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: 600; }
 .data-table tbody tr:nth-child(even) { background: var(--table-stripe); }
 .data-table tbody tr:hover { background: var(--table-hover); }
 .data-table th.num, .data-table td.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -782,7 +782,7 @@ html[data-color-scheme="light"] .sc-panel.polar-glass::after {
 .modal-backdrop[hidden] { display: none; }
 .modal-box { width: min(400px, 92vw); background: var(--bg-surface-solid); border: var(--border); border-left: 4px solid var(--danger); border-radius: var(--radius-card); overflow: hidden; }
 .modal-head { padding: 10px 14px; background: var(--danger-soft); border-bottom: var(--border); }
-.modal-body { padding: 14px; font-size: 13px; }
+.modal-body { padding: 14px; font-size: var(--fs-body); }
 .modal-foot { padding: 10px 14px; display: flex; justify-content: flex-end; gap: 8px; border-top: var(--border); background: var(--bg-subtle); }
 
 @media (max-width: 1520px) {
@@ -791,8 +791,8 @@ html[data-color-scheme="light"] .sc-panel.polar-glass::after {
 @media (max-width: 1380px) {
   .live-clock, #conn-pill { display: none; }
   .portal-topbar .bridge-crest { padding: 3px 10px; }
-  .portal-topbar .bridge-crest strong { font-size: 13px; }
-  .portal-topbar .btn-sm { padding: 0 6px; font-size: 11.5px; }
+  .portal-topbar .bridge-crest strong { font-size: var(--fs-kpi); }
+  .portal-topbar .btn-sm { padding: 0 6px; font-size: var(--fs-meta); }
   #theme-select { width: 102px; }
 }
 @media (max-width: 1200px) {

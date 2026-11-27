@@ -130,6 +130,8 @@ def test_12_module_subpages_editable_curve_and_css_vars():
     # 验证 4 份 CSS 文件引用的 var(--*) 全部在 ui-theme.css 中定义
     theme_css = Path("web/shared/ui-theme.css").read_text(encoding="utf-8")
     defined_vars = set(re.findall(r"(--[a-zA-Z0-9_-]+)\s*:", theme_css))
+    for fs_var in ("--fs-title", "--fs-kpi", "--fs-h2", "--fs-body", "--fs-ctl", "--fs-meta"):
+        assert fs_var in defined_vars, f"ui-theme.css 缺少统一字号变量: {fs_var}"
     for css_path in (
         "web/shared/ui-theme.css",
         "web/portal/portal.css",

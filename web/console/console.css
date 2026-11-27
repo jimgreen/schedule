@@ -19,7 +19,7 @@ html, body, #app {
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--fs-body);
   line-height: 1.35;
 }
 
@@ -29,13 +29,12 @@ html, body, #app {
 }
 
 h1, h2, h3 { margin: 0; font-weight: 600; color: var(--text-primary); }
-h1 { font-size: 16px; white-space: nowrap; }
-h2 { font-size: 14px; white-space: nowrap; }
-h3 { font-size: 14px; }
+h1 { font-size: var(--fs-title); white-space: nowrap; }
+h2, h3 { font-size: var(--fs-h2); white-space: nowrap; }
 
 button, input, select {
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: var(--fs-ctl);
   color: var(--text-primary);
 }
 
@@ -132,20 +131,20 @@ select option {
 .kpi-item:last-child { border-right: 0; }
 
 .kpi-lbl {
-  font-size: 11.5px;
+  font-size: var(--fs-meta);
   color: var(--text-secondary);
 }
 
 .kpi-item strong {
-  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 14px;
+  font-size: var(--fs-kpi);
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .kpi-item small {
-  font-size: 11px;
+  font-size: var(--fs-meta);
   color: var(--text-secondary);
 }
 
@@ -184,8 +183,8 @@ select option {
   color: #FFFFFF;
 }
 
-.btn-sm { height: 26px; padding: 0 9px; font-size: 12px; }
-.btn-xs { height: 22px; padding: 0 7px; font-size: 11.5px; }
+.btn-sm { height: 26px; padding: 0 9px; font-size: var(--fs-ctl); }
+.btn-xs { height: 22px; padding: 0 7px; font-size: var(--fs-meta); }
 .link-btn { display: inline-flex; align-items: center; text-decoration: none; }
 
 .ctl-select {
@@ -277,9 +276,9 @@ select option {
 }
 
 .meta-text {
-  font-size: 11.5px;
+  font-size: var(--fs-meta);
   color: var(--text-secondary);
-  font-family: "JetBrains Mono", Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -417,7 +416,7 @@ select option {
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-ctl);
 }
 
 .data-table th,
@@ -437,7 +436,7 @@ select option {
   background: var(--bg-subtle);
   color: var(--text-secondary);
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: var(--fs-meta);
 }
 
 .data-table tbody tr:nth-child(even) { background: var(--table-stripe); }
