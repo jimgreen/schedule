@@ -108,6 +108,7 @@
           <div class="canvas-wrap"><canvas id="cv-ov-energy"></canvas></div>
         </div>
       </div>
+      <div class="h-resizer" data-split-key="console_overview" data-default-top="62"></div>
       <div class="panel panel-bottom">
         <div class="panel-head">
           <h2 data-i18n="panel.metrics_summary">多能协同与减柴统计明细</h2>
@@ -156,6 +157,7 @@
           <div class="panel-head"><h2 data-i18n="panel.weekly_chart">7日风光氢储柴功率与储氢轨迹</h2></div>
           <div class="canvas-wrap"><canvas id="cv-weekly"></canvas></div>
         </div>
+        <div class="h-resizer" data-split-key="console_weekly" data-default-top="56"></div>
         <div class="panel panel-table">
           <div class="panel-head">
             <h2 data-i18n="panel.dispatch_table">调度明细</h2>
@@ -199,6 +201,7 @@
           <div class="panel-head"><h2 data-i18n="panel.daily_chart">24h 多能平衡与柴油消耗曲线</h2></div>
           <div class="canvas-wrap"><canvas id="cv-daily"></canvas></div>
         </div>
+        <div class="h-resizer" data-split-key="console_daily" data-default-top="56"></div>
         <div class="panel panel-table">
           <div class="panel-head">
             <h2 data-i18n="panel.dispatch_table">调度明细</h2>
@@ -245,6 +248,7 @@
           <div class="panel-head"><h2 data-i18n="panel.hourly_chart">滚动窗口与已执行轨迹</h2></div>
           <div class="canvas-wrap"><canvas id="cv-hourly"></canvas></div>
         </div>
+        <div class="h-resizer" data-split-key="console_hourly" data-default-top="56"></div>
         <div class="panel panel-table">
           <div class="panel-head">
             <h2 data-i18n="panel.dispatch_table">调度明细</h2>
@@ -297,6 +301,8 @@
             <select id="dg-curve-select" class="ctl-select"></select>
           </div>
           <div class="curve-layout">
+            <div class="canvas-wrap curve-canvas-wrap"><canvas id="cv-fuel-curve"></canvas></div>
+            <div class="h-resizer" data-split-key="console_fuel_curve" data-default-top="56"></div>
             <div class="table-wrap curve-table-wrap">
               <table class="data-table edit-table">
                 <thead>
@@ -310,7 +316,6 @@
                 <tbody id="tb-fuel-curve"></tbody>
               </table>
             </div>
-            <div class="canvas-wrap curve-canvas-wrap"><canvas id="cv-fuel-curve"></canvas></div>
           </div>
         </div>
       </div>

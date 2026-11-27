@@ -322,12 +322,17 @@ select option {
   min-height: 0;
 }
 
+#overview {
+  gap: 0;
+}
+
 .plan-split {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
 }
 
 .assets-grid {
@@ -343,9 +348,10 @@ select option {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
+  overflow: hidden;
 }
-.curve-table-wrap { flex: 0 0 auto; max-height: 155px; }
+.curve-table-wrap { flex: 1; min-height: 0; }
 .curve-canvas-wrap { flex: 1; min-height: 0; }
 
 .form-panel { flex: 0 0 auto; }

@@ -86,7 +86,13 @@ def test_portal_has_cockpit_home_dual_mode_sidebar_and_four_screens():
 
 def test_console_exposes_fuel_curve_and_links_to_shared_layer():
     html = Path("web/console/index.html").read_text(encoding="utf-8")
+    portal_html = Path("web/portal/index.html").read_text(encoding="utf-8")
+    shared_js = Path("web/shared/ui-i18n.js").read_text(encoding="utf-8")
     assert "/static/shared/ui-theme.css" in html
     assert "/static/shared/ui-i18n.js" in html
     assert "油耗曲线" in html
     assert "柴油消耗量统计" in html
+    assert "h-resizer" in html
+    assert "h-resizer" in portal_html
+    assert "sys-kpi-grid" in portal_html
+    assert "initVerticalSplitters" in shared_js

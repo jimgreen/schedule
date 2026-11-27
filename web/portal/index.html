@@ -195,9 +195,9 @@
       </section>
 
       <!-- ==================== 2. 整站全景大屏 ==================== -->
-      <section id="view-system" class="portal-view">
+      <section id="view-system" class="portal-view vsplit-view">
         <div class="sys-top-grid">
-          <div class="sc-panel">
+          <div class="sc-panel sys-side-panel">
             <div class="panel-head"><h2 data-i18n="sys.tier_cmp">三层协同运行对比</h2><span id="sys-plan-tag" class="mono-dim">—</span></div>
             <div class="table-wrap compact-tbl">
               <table class="data-table">
@@ -211,6 +211,8 @@
               <div class="mini-viz-card"><svg id="svg-sys-pen"></svg></div>
             </div>
             <div id="sys-mix-bars" class="bar-list"></div>
+            <div class="panel-subhead" data-i18n="sys.kpi_grid">绿电消纳与减柴绩效</div>
+            <div id="sys-kpi-grid" class="sys-metric-grid"></div>
           </div>
 
           <div class="sc-panel">
@@ -226,18 +228,19 @@
                 <span id="sys-step-lbl" class="mono-dim">T0</span>
               </div>
             </div>
-            <div class="topo-wrap"><svg id="sys-topo-svg" viewBox="0 0 820 330" preserveAspectRatio="xMidYMid meet"></svg></div>
+            <div class="topo-wrap"><svg id="sys-topo-svg" viewBox="0 0 820 350" preserveAspectRatio="xMidYMid meet"></svg></div>
           </div>
 
-          <div class="sc-panel">
-            <div class="panel-head"><h2 data-i18n="sys.storage_sec">氢储液位与孤岛安全裕度</h2></div>
+          <div class="sc-panel sys-side-panel">
+            <div class="panel-head"><h2 data-i18n="sys.storage_sec">氢储液位与孤岛安全裕度</h2><span id="sys-sec-pill" class="pill pill-ok">—</span></div>
             <div class="tank-gauges" id="sys-gauges"></div>
             <div class="panel-subhead" data-i18n="sys.sec_bars">安全边界余量</div>
             <div id="sys-sec-bars" class="bar-list"></div>
-            <div class="panel-subhead" data-i18n="sys.unit_status">当前步长机组出力</div>
+            <div class="panel-subhead" data-i18n="sys.unit_status">当前步长机组出力与负载率</div>
             <div id="sys-unit-grid" class="unit-grid"></div>
           </div>
         </div>
+        <div class="h-resizer" data-split-key="portal_system" data-default-top="60"></div>
         <div class="sc-panel sys-bottom">
           <div class="panel-head"><h2 data-i18n="sys.trend">全站源-氢-储-柴-荷联合运行曲线</h2><span id="sys-trend-meta" class="mono-dim">—</span></div>
           <div class="canvas-wrap"><canvas id="cv-sys-trend"></canvas></div>
@@ -245,7 +248,7 @@
       </section>
 
       <!-- ==================== 3. 周前调度大屏 ==================== -->
-      <section id="view-weekly" class="portal-view">
+      <section id="view-weekly" class="portal-view vsplit-view">
         <div class="tier-row-top">
           <div class="sc-panel">
             <div class="panel-head">
@@ -262,6 +265,7 @@
             <div class="canvas-wrap"><canvas id="cv-wk-bars"></canvas></div>
           </div>
         </div>
+        <div class="h-resizer" data-split-key="portal_weekly" data-default-top="54"></div>
         <div class="tier-row-bot">
           <div class="sc-panel">
             <div class="panel-head"><h2 data-i18n="wk.h2_soc">跨日储氢罐 (kg) &amp; 储能 SOC (%) 大循环轨迹</h2></div>
@@ -275,7 +279,7 @@
       </section>
 
       <!-- ==================== 4. 日前调度大屏 ==================== -->
-      <section id="view-daily" class="portal-view">
+      <section id="view-daily" class="portal-view vsplit-view">
         <div class="tier-row-top">
           <div class="sc-panel">
             <div class="panel-head">
@@ -297,6 +301,7 @@
             <div class="canvas-wrap"><canvas id="cv-dy-fuel"></canvas></div>
           </div>
         </div>
+        <div class="h-resizer" data-split-key="portal_daily" data-default-top="54"></div>
         <div class="tier-row-bot">
           <div class="sc-panel">
             <div class="panel-head"><h2 data-i18n="dy.loads">分级负荷响应（刚性基荷 / 柔性电采暖 / 可平移科研）</h2></div>
@@ -310,7 +315,7 @@
       </section>
 
       <!-- ==================== 5. 日内滚动大屏 ==================== -->
-      <section id="view-intraday" class="portal-view">
+      <section id="view-intraday" class="portal-view vsplit-view">
         <div class="tier-row-top">
           <div class="sc-panel">
             <div class="panel-head">
@@ -334,6 +339,7 @@
             </div>
           </div>
         </div>
+        <div class="h-resizer" data-split-key="portal_intraday" data-default-top="54"></div>
         <div class="tier-row-bot">
           <div class="sc-panel">
             <div class="panel-head"><h2 data-i18n="id.h2soc">滚动窗口实时 SOC (%) &amp; 储氢 (kg) 动态轨迹</h2></div>
@@ -367,13 +373,16 @@
           </div>
           <div class="sc-panel">
             <div class="panel-head"><h2 data-i18n="panel.fuel_curve_title">分段线性油耗曲线 (kW / L·h⁻¹)</h2><select id="dg-curve-select" class="ctl-select ctl-xs"></select></div>
-            <div class="table-wrap curve-tbl">
-              <table class="data-table edit-table">
-                <thead><tr><th>#</th><th class="num" data-i18n="col.power_kw">出力(kW)</th><th class="num" data-i18n="col.lph">油耗(L/h)</th><th class="num" data-i18n="col.sfc">比油耗</th></tr></thead>
-                <tbody id="tb-fuel-curve"></tbody>
-              </table>
+            <div class="curve-vsplit">
+              <div class="canvas-wrap"><canvas id="cv-fuel-curve"></canvas></div>
+              <div class="h-resizer" data-split-key="portal_fuel_curve" data-default-top="56"></div>
+              <div class="table-wrap">
+                <table class="data-table edit-table">
+                  <thead><tr><th>#</th><th class="num" data-i18n="col.power_kw">出力(kW)</th><th class="num" data-i18n="col.lph">油耗(L/h)</th><th class="num" data-i18n="col.sfc">比油耗</th></tr></thead>
+                  <tbody id="tb-fuel-curve"></tbody>
+                </table>
+              </div>
             </div>
-            <div class="canvas-wrap"><canvas id="cv-fuel-curve"></canvas></div>
           </div>
         </div>
       </section>

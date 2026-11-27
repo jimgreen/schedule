@@ -1427,7 +1427,8 @@
   $('#lang-select').onchange = (e) => {
     state.lang = e.target.value;
     localStorage.setItem('qinling_lang', state.lang);
-    applyI18n();
+    window.ScheduleTheme?.initVerticalSplitters(() => renderCharts());
+  applyI18n();
   };
 
   $('#btn-refresh-ov').onclick = () => loadAllData().catch((e) => toast(e.message, 'danger'));
@@ -1437,6 +1438,7 @@
 
   window.addEventListener('resize', () => requestAnimationFrame(renderCharts));
 
+  window.ScheduleTheme?.initVerticalSplitters(() => renderCharts());
   applyI18n();
   loadAllData().catch((e) => {
     $('#conn-badge').textContent = t('status.failed');

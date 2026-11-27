@@ -496,14 +496,66 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
 .tank-info small { font-size: 10.5px; color: var(--text-secondary); }
 
 .bar-list { display: flex; flex-direction: column; gap: 5px; flex-shrink: 0; }
-.bar-row { display: grid; grid-template-columns: 76px 1fr 62px; align-items: center; gap: 6px; font-size: 11.5px; }
+.bar-row { display: grid; grid-template-columns: 74px 1fr 62px; align-items: center; gap: 6px; font-size: 11.5px; }
 .bar-row span { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar-row strong { text-align: right; font-family: var(--font-mono); }
-.bar-track { height: 8px; border-radius: 4px; background: var(--bg-canvas); border: var(--border); overflow: hidden; }
+.bar-row strong { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.bar-track { height: 7px; border-radius: 4px; background: var(--bg-canvas); border: var(--border); overflow: hidden; }
 .bar-fill { height: 100%; border-radius: 3px; }
-.unit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; flex: 1; min-height: 0; overflow: auto; align-content: start; }
-.unit-chip { background: var(--bg-canvas); border: var(--border); border-radius: 5px; height: 28px; padding: 0 7px; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; }
-.unit-chip strong { font-family: var(--font-mono); }
+
+.vsplit-view { gap: 0 !important; }
+.curve-vsplit { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+/* 左栏 2×3 多能绩效砖 & 右栏 2×3 机组负载率卡：严格对称、紧凑居中、零空黑拉伸 */
+.sys-metric-grid,
+.unit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+}
+
+.metric-tile,
+.unit-chip {
+  background: var(--bg-canvas);
+  border: var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.metric-tile-lbl,
+.unit-chip-name {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metric-tile-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+.metric-tile-val small { font-size: 10.5px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
+
+.unit-chip-top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+.unit-chip-val { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 700; color: var(--text-primary); white-space: nowrap; }
+.unit-chip-bar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
+.unit-chip-track { height: 5px; border-radius: 3px; background: var(--bg-subtle); overflow: hidden; }
+.unit-chip-fill { height: 100%; border-radius: 3px; }
+.unit-chip-pct { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 10.5px; color: var(--text-secondary); }
 
 .canvas-wrap { flex: 1; min-height: 0; position: relative; width: 100%; height: 100%; }
 .canvas-wrap canvas { width: 100%; height: 100%; display: block; }

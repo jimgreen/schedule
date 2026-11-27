@@ -412,51 +412,60 @@
     const baseLoad = Number(row?.demand_kw || 0);
     const flexLoad = Object.values(row?.flexible_loads || {}).reduce((a, v) => a + Number(v || 0), 0);
     const h2Net = fc - ely;
+    const totLoad = baseLoad + flexLoad;
 
-    const line = (x1, y1, x2, y2, kw, color, rev = false) => {
+    const ortho = (pts, kw, color, rev = false) => {
       const act = Math.abs(kw) > 0.5;
-      const sw = act ? Math.min(5, 1.8 + Math.abs(kw) / 70) : 1.4;
+      const sw = act ? Math.min(4.6, 2.0 + Math.abs(kw) / 75) : 1.4;
       const glow = act && P.dark ? 'filter="url(#topo-glow)"' : '';
-      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${act ? color : P.grid}" stroke-width="${sw}" class="${act ? (rev ? 'flow-rev' : 'flow-anim') : ''}" ${glow} stroke-linecap="round"/>`;
+      const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p[0]} ${p[1]}`).join(' ');
+      return `
+        <path d="${d}" fill="none" stroke="${act ? color : P.grid}" stroke-opacity="${act ? 0.28 : 0.45}" stroke-width="${sw + 2}" stroke-linejoin="round"/>
+        ${act ? `<path d="${d}" fill="none" stroke="${color}" stroke-width="${sw}" class="${rev ? 'flow-rev' : 'flow-anim'}" ${glow} stroke-linecap="round" stroke-linejoin="round"/>` : ''}`;
     };
+
     const node = (x, y, wb, hb, title, val, sub, color, pct = 0) => {
-      const barW = ((wb - 20) * Math.max(0, Math.min(100, Number(pct || 0)))) / 100;
+      const barW = ((wb - 24) * Math.max(0, Math.min(100, Number(pct || 0)))) / 100;
       return `
       <g transform="translate(${x},${y})">
-        <rect width="${wb}" height="${hb}" rx="7" fill="${P.bg}" stroke="${color}" stroke-width="1.5"/>
+        <rect width="${wb}" height="${hb}" rx="8" fill="${P.bg}" stroke="${color}" stroke-width="1.5"/>
         <rect width="4" height="${hb}" rx="2" fill="${color}"/>
-        <text x="12" y="17" fill="${P.axis}" font-size="10.5" font-family="Inter,sans-serif">${title}</text>
-        <text x="12" y="36" fill="${P.text}" font-size="14.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
-        <text x="12" y="50" fill="${P.axis}" font-size="10" font-family="JetBrains Mono,Consolas,monospace">${sub}</text>
-        <rect x="12" y="${hb - 7}" width="${wb - 20}" height="3" rx="1.5" fill="${P.subtle}"/>
-        <rect x="12" y="${hb - 7}" width="${barW.toFixed(1)}" height="3" rx="1.5" fill="${color}"/>
+        <text x="14" y="20" fill="${P.axis}" font-size="11.5" font-weight="600" font-family="Inter,sans-serif">${title}</text>
+        <text x="14" y="45" fill="${P.text}" font-size="17.5" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${val}</text>
+        <text x="14" y="63" fill="${P.axis}" font-size="11" font-family="JetBrains Mono,Consolas,monospace">${sub}</text>
+        <rect x="14" y="${hb - 8}" width="${wb - 24}" height="3" rx="1.5" fill="${P.subtle}"/>
+        <rect x="14" y="${hb - 8}" width="${barW.toFixed(1)}" height="3" rx="1.5" fill="${color}"/>
       </g>`;
     };
+
     const h2Cap = st.snapshot?.case?.hydrogen_systems?.[0]?.tank?.capacity_kg || 120;
-    const windAvail = Math.max(1, Number(row?.wind_available_kw || 300));
-    const pvAvail = Math.max(1, Number(row?.pv_available_kw || 150));
+    const windAvail = Math.max(1, Number(row?.wind_available_kw || 250));
+    const pvAvail = Math.max(1, Number(row?.pv_available_kw || 260));
 
     svg.innerHTML = `
       <defs>
         <filter id="topo-glow" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="2.4" result="blur"/>
+          <feGaussianBlur stdDeviation="2.2" result="blur"/>
           <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
         </filter>
       </defs>
-      <rect x="245" y="148" width="330" height="32" rx="6" fill="${P.subtle}" stroke="${P.wind}" stroke-width="1.8" ${P.dark ? 'filter="url(#topo-glow)"' : ''}/>
-      <text x="410" y="168" text-anchor="middle" fill="${P.text}" font-size="12" font-weight="700">${t('s.bus')} · 400V AC</text>
-      ${line(130, 86, 300, 148, w, P.wind)}
-      ${line(410, 86, 410, 148, pv, P.pv)}
-      ${line(690, 86, 520, 148, dg, P.diesel)}
-      ${line(130, 240, 300, 180, batNet, P.bess, batNet < 0)}
-      ${line(410, 240, 410, 180, h2Net, h2Net >= 0 ? P.fc : P.ely, h2Net < 0)}
-      ${line(520, 180, 690, 240, baseLoad + flexLoad, P.load)}
-      ${node(45, 22, 170, 64, t('s.wind'), `${w.toFixed(1)} kW`, `Avail ${(row?.wind_available_kw ?? 0).toFixed(0)} kW`, P.wind, (w / windAvail) * 100)}
-      ${node(325, 22, 170, 64, t('s.pv'), `${pv.toFixed(1)} kW`, `Avail ${(row?.pv_available_kw ?? 0).toFixed(0)} kW`, P.pv, (pv / pvAvail) * 100)}
-      ${node(605, 22, 170, 64, t('s.diesel'), `${dg.toFixed(1)} kW`, dg > 0.5 ? 'ONLINE' : 'STANDBY', P.diesel, (dg / 300) * 100)}
-      ${node(45, 240, 170, 66, `${t('s.bess')} (VSG)`, `${batNet >= 0 ? '+' : ''}${batNet.toFixed(1)} kW`, `SOC ${Number(batSoc).toFixed(1)}%`, P.bess, Number(batSoc))}
-      ${node(315, 240, 190, 66, `${t('s.ely')} / ${t('s.fc')}`, ely > 0.5 ? `-${ely.toFixed(1)} kW` : `+${fc.toFixed(1)} kW`, `H2 ${Number(h2Kg).toFixed(1)} kg`, ely > 0.5 ? P.ely : P.fc, (Number(h2Kg) / h2Cap) * 100)}
-      ${node(605, 240, 170, 66, t('s.load'), `${(baseLoad + flexLoad).toFixed(1)} kW`, `Base ${baseLoad.toFixed(0)} + Flex ${flexLoad.toFixed(0)}`, P.load, ((baseLoad + flexLoad) / 400) * 100)}
+      ${ortho([[130, 96], [130, 154], [210, 154]], w, P.wind)}
+      ${ortho([[410, 96], [410, 154]], pv, P.pv)}
+      ${ortho([[690, 96], [690, 154], [610, 154]], dg, P.diesel)}
+      ${ortho([[130, 250], [130, 196], [210, 196]], batNet, P.bess, batNet < 0)}
+      ${ortho([[410, 250], [410, 196]], h2Net, h2Net >= 0 ? P.fc : P.ely, h2Net < 0)}
+      ${ortho([[610, 196], [690, 196], [690, 250]], totLoad, P.load)}
+
+      <rect x="190" y="154" width="440" height="42" rx="7" fill="${P.subtle}" stroke="${P.wind}" stroke-width="2" ${P.dark ? 'filter="url(#topo-glow)"' : ''}/>
+      <text x="410" y="173" text-anchor="middle" fill="${P.text}" font-size="13" font-weight="700">${t('s.bus')} · 400V AC</text>
+      <text x="410" y="189" text-anchor="middle" fill="${P.axis}" font-size="11" font-family="JetBrains Mono,Consolas,monospace">50.00 Hz · LOAD ${totLoad.toFixed(1)} kW · GREEN ${(w + pv + fc).toFixed(1)} kW</text>
+
+      ${node(32, 18, 196, 78, t('s.wind'), `${w.toFixed(1)} kW`, `Avail ${(row?.wind_available_kw ?? 0).toFixed(0)} kW`, P.wind, (w / windAvail) * 100)}
+      ${node(312, 18, 196, 78, t('s.pv'), `${pv.toFixed(1)} kW`, `Avail ${(row?.pv_available_kw ?? 0).toFixed(0)} kW`, P.pv, (pv / pvAvail) * 100)}
+      ${node(592, 18, 196, 78, t('s.diesel'), `${dg.toFixed(1)} kW`, dg > 0.5 ? 'ONLINE' : 'STANDBY (0 L/h)', P.diesel, (dg / 400) * 100)}
+      ${node(32, 250, 196, 80, `${t('s.bess')} (VSG)`, `${batNet >= 0 ? '+' : ''}${batNet.toFixed(1)} kW`, `SOC ${Number(batSoc).toFixed(1)}%`, P.bess, Number(batSoc))}
+      ${node(312, 250, 196, 80, `${t('s.ely')} / ${t('s.fc')}`, ely > 0.5 ? `-${ely.toFixed(1)} kW` : `+${fc.toFixed(1)} kW`, `H2 ${Number(h2Kg).toFixed(1)} kg`, ely > 0.5 ? P.ely : P.fc, (Number(h2Kg) / h2Cap) * 100)}
+      ${node(592, 250, 196, 80, t('s.load'), `${totLoad.toFixed(1)} kW`, `Base ${baseLoad.toFixed(0)} + Flex ${flexLoad.toFixed(0)}`, P.load, (totLoad / 360) * 100)}
     `;
   }
 
@@ -493,9 +502,22 @@
         .join('');
       window.ScheduleTheme?.renderMixDonut($('#svg-sys-mix'), mixItems, { centerText: `${(m.renewable_penetration_pct ?? 0).toFixed(0)}%`, centerSub: 'REN' });
       window.ScheduleTheme?.renderArcGauge($('#svg-sys-pen'), m.renewable_penetration_pct ?? 0, { max: 100, unit: '%', label: t('kpi.pen'), color: P.wind });
+
+      const kpiTiles = [
+        [t('m.ren_used'), m.total_renewable_used_kwh.toFixed(0), 'kWh', P.wind],
+        [t('m.curtail'), m.total_renewable_curtailed_kwh.toFixed(1), 'kWh', m.total_renewable_curtailed_kwh > 1 ? P.warn : P.ok],
+        [t('kpi.saved'), m.estimated_diesel_saved_liters.toFixed(0), 'L', P.ok],
+        [t('kpi.carbon'), m.carbon_reduced_kg.toFixed(0), 'kg', P.fc],
+        [t('m.h2_prod'), m.hydrogen_produced_kg.toFixed(1), 'kg', P.ely],
+        [t('kpi.zero'), m.zero_diesel_ratio_pct.toFixed(1), '%', P.bess],
+      ];
+      $('#sys-kpi-grid').innerHTML = kpiTiles
+        .map(([lbl, val, unit, col]) => `<div class="metric-tile" style="border-left-color:${col}"><span class="metric-tile-lbl">${lbl}</span><div class="metric-tile-val">${val}<small>${unit}</small></div></div>`)
+        .join('');
     } else {
       window.ScheduleTheme?.renderMixDonut($('#svg-sys-mix'), [], { centerText: '—', centerSub: 'REN' });
       window.ScheduleTheme?.renderArcGauge($('#svg-sys-pen'), 0, { label: t('kpi.pen'), color: P.wind });
+      $('#sys-kpi-grid').innerHTML = '';
     }
 
     const slider = $('#sys-step-slider');
@@ -512,23 +534,48 @@
     const curH2 = Object.values(curRow?.hydrogen || {})[0]?.level_kg ?? 54;
     const h2Pct = Math.min(100, Math.max(0, (100 * curH2) / h2Cap));
     $('#sys-gauges').innerHTML = `
-      <div class="tank-card"><div class="tank-col"><div class="tank-fill" style="height:${h2Pct.toFixed(1)}%;background:${P.fc}"></div></div><div class="tank-info"><span>H2</span><strong>${Number(curH2).toFixed(1)} kg</strong><small>${h2Pct.toFixed(1)}%</small></div></div>
-      <div class="tank-card"><div class="tank-col"><div class="tank-fill" style="height:${Number(curSoc).toFixed(1)}%;background:${P.bess}"></div></div><div class="tank-info"><span>SOC</span><strong>${Number(curSoc).toFixed(1)} %</strong><small>${(batCap * curSoc / 100).toFixed(0)} kWh</small></div></div>`;
+      <div class="tank-card"><div class="tank-col"><div class="tank-fill" style="height:${h2Pct.toFixed(1)}%;background:${P.fc}"></div></div><div class="tank-info"><span>H2</span><strong>${Number(curH2).toFixed(1)} kg</strong><small>${h2Pct.toFixed(1)}% / ${h2Cap} kg</small></div></div>
+      <div class="tank-card"><div class="tank-col"><div class="tank-fill" style="height:${Number(curSoc).toFixed(1)}%;background:${P.bess}"></div></div><div class="tank-info"><span>SOC</span><strong>${Number(curSoc).toFixed(1)} %</strong><small>${(batCap * curSoc / 100).toFixed(0)} / ${batCap} kWh</small></div></div>`;
 
-    const sec = plan?.security_report || {};
+    const sec = plan?.security_report || { passed: true };
+    const sp = $('#sys-sec-pill');
+    if (sp) {
+      sp.textContent = sec.passed ? t('sec.pass') : t('sec.warn');
+      sp.className = `pill ${sec.passed ? 'pill-ok' : 'pill-danger'}`;
+    }
     const rS = Math.max(0, Number(sec.min_reserve_slack_kw || 0)), gS = Math.max(0, Number(sec.min_grid_forming_slack_kw || 0));
     $('#sys-sec-bars').innerHTML = `
       <div class="bar-row"><span>${t('s.res_margin')}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, rS / 2.5).toFixed(1)}%;background:${P.ok}"></div></div><strong>+${rS.toFixed(0)} kW</strong></div>
       <div class="bar-row"><span>${t('s.gf_margin')}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, gS / 2.5).toFixed(1)}%;background:${P.wind}"></div></div><strong>+${gS.toFixed(0)} kW</strong></div>`;
 
-    $('#sys-unit-grid').innerHTML = curRow
-      ? [
-          [t('s.wind'), `${Number(curRow.renewables?.wind || 0).toFixed(1)} kW`], [t('s.pv'), `${Number(curRow.renewables?.pv || 0).toFixed(1)} kW`],
-          ['DG-1', `${Number(curRow.generators?.dg1?.power_kw || 0).toFixed(1)} kW`], ['DG-2', `${Number(curRow.generators?.dg2?.power_kw || 0).toFixed(1)} kW`],
-          [t('s.ely'), `${Object.values(curRow.hydrogen || {}).reduce((a, h) => a + Number(h.electrolyzer_kw || 0), 0).toFixed(1)} kW`],
-          [t('s.fc'), `${Object.values(curRow.hydrogen || {}).reduce((a, h) => a + Number(h.fuel_cell_kw || 0), 0).toFixed(1)} kW`],
-        ].map(([k, v]) => `<div class="unit-chip"><span>${k}</span><strong>${v}</strong></div>`).join('')
-      : '';
+    if (curRow) {
+      const capWind = c?.renewables?.find((r) => r.kind === 'wind')?.capacity_kw || 250;
+      const capPv = c?.renewables?.find((r) => r.kind === 'pv')?.capacity_kw || 260;
+      const capDg1 = c?.generators?.[0]?.max_power_kw || 250;
+      const capDg2 = c?.generators?.[1]?.max_power_kw || 150;
+      const capEly = c?.hydrogen_systems?.[0]?.electrolyzer?.max_power_kw || 180;
+      const capFc = c?.hydrogen_systems?.[0]?.fuel_cell?.max_power_kw || 120;
+
+      const units = [
+        [t('s.wind'), Number(curRow.renewables?.wind || 0), capWind, P.wind],
+        [t('s.pv'), Number(curRow.renewables?.pv || 0), capPv, P.pv],
+        ['DG-1', Number(curRow.generators?.dg1?.power_kw || 0), capDg1, P.diesel],
+        ['DG-2', Number(curRow.generators?.dg2?.power_kw || 0), capDg2, P.diesel],
+        [t('s.ely'), Object.values(curRow.hydrogen || {}).reduce((a, h) => a + Number(h.electrolyzer_kw || 0), 0), capEly, P.ely],
+        [t('s.fc'), Object.values(curRow.hydrogen || {}).reduce((a, h) => a + Number(h.fuel_cell_kw || 0), 0), capFc, P.fc],
+      ];
+      $('#sys-unit-grid').innerHTML = units
+        .map(([name, kw, cap, col]) => {
+          const pct = Math.min(100, Math.max(0, (100 * kw) / Math.max(1, cap)));
+          return `<div class="unit-chip" style="border-left-color:${col}">
+            <div class="unit-chip-top"><span class="unit-chip-name">${name}</span><strong class="unit-chip-val">${kw.toFixed(1)} kW</strong></div>
+            <div class="unit-chip-bar"><div class="unit-chip-track"><div class="unit-chip-fill" style="width:${pct.toFixed(1)}%;background:${col}"></div></div><span class="unit-chip-pct">${pct.toFixed(0)}%</span></div>
+          </div>`;
+        })
+        .join('');
+    } else {
+      $('#sys-unit-grid').innerHTML = '';
+    }
 
     const C = window.ScheduleCharts;
     if (rows.length) {
@@ -932,6 +979,7 @@
   setInterval(() => { $('#live-clock').textContent = new Date().toTimeString().slice(0, 8); }, 1000);
 
   initSidebar();
+  window.ScheduleTheme?.initVerticalSplitters(() => renderActiveView());
   applyI18n();
   switchView(st.view, false);
   loadSnapshot().catch((e) => {

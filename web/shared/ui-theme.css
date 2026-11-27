@@ -794,6 +794,38 @@ h1, h2, h3 {
   font-size: 12px;
 }
 
+/* 通用上下可拖拽水平分隔符（曲线在上 / 表格在下） */
+.h-resizer {
+  height: 8px;
+  flex: 0 0 8px;
+  cursor: ns-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  user-select: none;
+  touch-action: none;
+  z-index: 6;
+}
+.h-resizer::before {
+  content: "";
+  width: 56px;
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--border-strong);
+  transition: background 150ms ease, width 150ms ease, box-shadow 150ms ease;
+}
+.h-resizer:hover::before,
+.h-resizer.is-dragging::before {
+  width: 96px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-soft);
+}
+body.is-resizing-v {
+  cursor: ns-resize !important;
+  user-select: none !important;
+}
+
 .cmd-swatch {
   display: inline-flex;
   align-items: center;

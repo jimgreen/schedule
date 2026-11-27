@@ -523,6 +523,71 @@
     return { open, close };
   }
 
+  /** 通用上下可拖拽水平分隔条引擎（记忆比例 + 双击复位 + 实时触发图表重绘） */
+  function initVerticalSplitters(onResize) {
+    const STORAGE_PREFIX = 'qinling_vsplit_';
+    document.querySelectorAll('.h-resizer').forEach((bar) => {
+      if (bar._vsplitBound) return;
+      bar._vsplitBound = true;
+      const parent = bar.parentElement;
+      const topEl = bar.previousElementSibling;
+      const botEl = bar.nextElementSibling;
+      if (!parent || !topEl || !botEl) return;
+
+      const key = bar.dataset.splitKey || '';
+      const defPct = Math.min(80, Math.max(20, Number(bar.dataset.defaultTop) || 56));
+      bar.title = '拖拽调整上下高度 · 双击恢复默认';
+
+      const applyRatio = (pct, persist = false) => {
+        const clamped = Math.min(82, Math.max(18, pct));
+        topEl.style.flex = `0 0 calc(${clamped.toFixed(2)}% - 4px)`;
+        topEl.style.minHeight = '90px';
+        botEl.style.flex = '1 1 0';
+        botEl.style.minHeight = '90px';
+        if (persist && key) {
+          try { localStorage.setItem(STORAGE_PREFIX + key, clamped.toFixed(2)); } catch (_) {}
+        }
+        if (typeof onResize === 'function') requestAnimationFrame(onResize);
+      };
+
+      const saved = key ? Number(localStorage.getItem(STORAGE_PREFIX + key)) : NaN;
+      applyRatio(Number.isFinite(saved) && saved >= 18 && saved <= 82 ? saved : defPct, false);
+
+      let dragging = false;
+      bar.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        dragging = true;
+        bar.classList.add('is-dragging');
+        document.body.classList.add('is-resizing-v');
+        bar.setPointerCapture?.(e.pointerId);
+      });
+
+      const onMove = (e) => {
+        if (!dragging) return;
+        const rect = parent.getBoundingClientRect();
+        if (rect.height < 120) return;
+        const topOffset = topEl.getBoundingClientRect().top - rect.top;
+        const usableH = Math.max(120, rect.height - topOffset);
+        const relY = e.clientY - (rect.top + topOffset);
+        applyRatio((relY / usableH) * 100, true);
+      };
+
+      const onUp = () => {
+        if (!dragging) return;
+        dragging = false;
+        bar.classList.remove('is-dragging');
+        document.body.classList.remove('is-resizing-v');
+        if (typeof onResize === 'function') requestAnimationFrame(onResize);
+      };
+
+      bar.addEventListener('pointermove', onMove);
+      bar.addEventListener('pointerup', onUp);
+      bar.addEventListener('pointercancel', onUp);
+      bar.addEventListener('dblclick', () => applyRatio(defPct, true));
+    });
+  }
+
   // 初始化即应用持久化主题，避免首帧闪烁
   applyTheme(getTheme('sci-fi-cyan'));
 
@@ -543,5 +608,6 @@
     renderMixDonut,
     showToast,
     createCommandPalette,
+    initVerticalSplitters,
   };
 })();
