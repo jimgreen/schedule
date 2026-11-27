@@ -1,5 +1,415 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Schedule MILP 调度平台</title><link rel="stylesheet" href="/static/styles.css"></head><body><div id="app"><header><div><small>SCHEDULE / MILP</small><h1>园区电力调度控制台</h1></div><span id="connection">连接中</span></header><nav id="tabs"><button data-tab="overview">运行总览</button><button data-tab="weekly">周前计划</button><button data-tab="daily">日前计划</button><button data-tab="hourly">小时滚动</button><button data-tab="diesel">柴油机与油耗曲线</button><button data-tab="assets">资产与预测</button><button data-tab="solver">求解器与参数</button><button data-tab="control">控制与审计</button></nav><main>
-<section id="overview" class="view active"><div class="heading"><h2>运行总览</h2><button id="refresh">刷新</button></div><div class="cards"><article>当前负荷<strong id="load">—</strong><small>kW</small></article><article>柴油消耗<strong id="fuel">—</strong><small>L / 最新计划</small></article><article>求解器<strong id="solver">—</strong><small id="status">等待计划</small></article><article>数据库<strong id="db">检查中</strong></article></div><div class="grid"><div class="panel"><h3>功率平衡趋势</h3><div id="chart" class="chart">暂无计划结果</div></div><div class="panel"><h3>系统说明</h3><p>三个调度层级全部采用 MILP。柴油机油耗按分段线性曲线计入目标函数。</p></div></div></section>
-<section id="weekly" class="view"><div class="heading"><h2>周前计划 <small>168 × 60 min</small></h2><button class="solve" data-kind="weekly">求解</button></div><div id="plan-weekly"></div></section><section id="daily" class="view"><div class="heading"><h2>日前计划 <small>96 × 15 min</small></h2><button class="solve" data-kind="daily">求解</button></div><div id="plan-daily"></div></section><section id="hourly" class="view"><div class="heading"><h2>小时滚动 <small>16 × 15 min / 执行 1</small></h2><button class="solve" data-kind="hourly">执行滚动优化</button></div><div id="plan-hourly"></div></section>
-<section id="diesel" class="view"><div class="heading"><h2>柴油机与油耗曲线</h2><button id="reload">刷新资产</button></div><div class="grid"><div class="panel"><h3>柴油机组</h3><div id="generators"></div></div><div class="panel"><h3>油耗曲线（kW / L·h⁻¹）</h3><div id="fuelpoints"></div><div id="fuelchart" class="chart"></div></div></div><div class="panel"><h3>柴油消耗量统计</h3><div id="fuelstats"></div></div></section>
-<section id="assets" class="view"><div class="heading"><h2>资产与预测</h2></div><div id="assetsummary" class="panel"></div></section><section id="solver" class="view"><div class="heading"><h2>求解器与参数</h2><button id="solvers-refresh">刷新探测</button></div><div class="grid"><div id="solverlist" class="panel"></div><div class="panel"><label>时间限制 <input id="timelimit" type="number" value="30"></label><label>MIP Gap <input id="mipgap" type="number" value="0.01" step="0.01"></label></div></div></section><section id="control" class="view"><div class="heading"><h2>控制与审计</h2></div><div class="panel"><button data-control="pause">暂停自动滚动</button> <button data-control="resume">恢复自动滚动</button> <button data-control="publish">发布最新计划</button> <button data-control="execute">执行当前 15 分钟</button><div id="audit"></div></div></section></main><footer><span>SQLite: schedule.db</span><span id="toast">准备就绪</span></footer></div><script src="/static/app.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN" data-theme="nord-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>南极秦岭站微电网 MILP 调度控制台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M12 2L2 19h20L12 2z"/>
+        <path d="M12 9v5m0 3h.01"/>
+      </svg>
+      <h1 data-i18n="app.title">南极秦岭站微电网调度台</h1>
+      <span id="mode-badge" class="pill pill-ok" data-i18n="mode.islanded">孤岛模式</span>
+      <span id="conn-badge" class="pill pill-info" data-i18n="status.connecting">连接中</span>
+    </div>
+    <div class="top-actions">
+      <a href="/screen/system" class="btn btn-ghost link-btn" data-i18n="action.open_screen">大屏主页面</a>
+      <select id="global-solver" class="ctl-select" title="MILP Solver">
+        <option value="highs">HiGHS</option>
+        <option value="cplex">CPLEX</option>
+        <option value="cbc">CBC</option>
+      </select>
+      <button id="btn-cascade" class="btn btn-primary" data-i18n="action.cascade">三层联动求解</button>
+      <button id="btn-theme" class="btn btn-ghost" title="Theme">
+        <span id="theme-label" data-i18n="theme.nord">北欧极夜</span>
+      </button>
+      <select id="lang-select" class="ctl-select" aria-label="Language">
+        <option value="zh-CN">中文</option>
+        <option value="en-US">English</option>
+        <option value="ru-RU">Русский</option>
+      </select>
+    </div>
+  </header>
+
+  <nav id="tabs" class="tabbar" role="tablist">
+    <button class="tab active" data-tab="overview" data-i18n="tab.overview">运行总览</button>
+    <button class="tab" data-tab="weekly" data-i18n="tab.weekly">周前计划</button>
+    <button class="tab" data-tab="daily" data-i18n="tab.daily">日前计划</button>
+    <button class="tab" data-tab="hourly" data-i18n="tab.hourly">日内滚动</button>
+    <button class="tab" data-tab="assets" data-i18n="tab.assets">柴油机与风光氢储</button>
+    <button class="tab" data-tab="solver" data-i18n="tab.solver">安全与求解器</button>
+    <button class="tab" data-tab="control" data-i18n="tab.control">控制与审计</button>
+  </nav>
+
+  <div class="kpi-strip" id="kpi-strip">
+    <div class="kpi-item"><span class="kpi-lbl" data-i18n="kpi.penetration">绿电渗透</span><strong id="kpi-pen">—</strong><small>%</small></div>
+    <div class="kpi-item"><span class="kpi-lbl" data-i18n="kpi.utilization">消纳率</span><strong id="kpi-util">—</strong><small>%</small></div>
+    <div class="kpi-item"><span class="kpi-lbl" data-i18n="kpi.diesel">柴油消耗</span><strong id="kpi-diesel">—</strong><small>L</small></div>
+    <div class="kpi-item"><span class="kpi-lbl" data-i18n="kpi.saved">估算节油</span><strong id="kpi-saved">—</strong><small>L</small></div>
+    <div class="kpi-item"><span class="kpi-lbl" data-i18n="kpi.h2">储氢余量</span><strong id="kpi-h2">—</strong><small>kg</small></div>
+    <div class="kpi-item"><span class="kpi-lbl" data-i18n="kpi.soc">储能 SOC</span><strong id="kpi-soc">—</strong><small>%</small></div>
+    <div class="kpi-item"><span class="kpi-lbl" data-i18n="kpi.zero_dg">零柴时段</span><strong id="kpi-zero">—</strong><small>%</small></div>
+    <div class="kpi-item"><span class="kpi-lbl" data-i18n="kpi.security">安全校核</span><span id="kpi-sec" class="pill pill-info">—</span></div>
+  </div>
+
+  <main class="workspace">
+    <!-- 1. 运行总览 -->
+    <section id="overview" class="view active">
+      <div class="split-main">
+        <div class="panel panel-grow">
+          <div class="panel-head">
+            <h2 data-i18n="panel.power_balance">源-氢-储-柴-荷功率平衡</h2>
+            <div class="head-tools">
+              <div class="seg-group" id="ov-source-seg">
+                <button class="seg active" data-ov="weekly" data-i18n="tier.weekly">周前</button>
+                <button class="seg" data-ov="daily" data-i18n="tier.daily">日前</button>
+                <button class="seg" data-ov="hourly" data-i18n="tier.hourly">日内</button>
+              </div>
+              <button id="btn-refresh-ov" class="btn btn-sm" data-i18n="action.refresh">刷新</button>
+            </div>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-ov-power"></canvas></div>
+        </div>
+        <div class="panel panel-side">
+          <div class="panel-head">
+            <h2 data-i18n="panel.h2_soc_fuel">储氢 / SOC / 柴油消耗轨迹</h2>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-ov-energy"></canvas></div>
+        </div>
+      </div>
+      <div class="panel panel-bottom">
+        <div class="panel-head">
+          <h2 data-i18n="panel.metrics_summary">多能协同与减柴统计明细</h2>
+          <span id="ov-plan-meta" class="meta-text">—</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th data-i18n="col.tier">层级</th>
+                <th data-i18n="col.plan_id">计划编号</th>
+                <th class="num" data-i18n="col.demand_kwh">负荷 (kWh)</th>
+                <th class="num" data-i18n="col.ren_used_kwh">绿电消纳 (kWh)</th>
+                <th class="num" data-i18n="col.curtail_kwh">弃电 (kWh)</th>
+                <th class="num" data-i18n="col.h2_prod_kg">制氢 (kg)</th>
+                <th class="num" data-i18n="col.fc_kwh">氢发电 (kWh)</th>
+                <th class="num" data-i18n="col.diesel_l">柴油 (L)</th>
+                <th class="num" data-i18n="col.saved_l">节油 (L)</th>
+                <th class="num" data-i18n="col.carbon_saved">减碳 (kg)</th>
+                <th data-i18n="col.security">安全</th>
+              </tr>
+            </thead>
+            <tbody id="tb-ov-summary"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 周前计划 -->
+    <section id="weekly" class="view">
+      <div class="toolbar-row">
+        <div class="toolbar-left">
+          <h2 data-i18n="tab.weekly">周前计划</h2>
+          <span class="meta-text">168 × 60 min</span>
+          <span id="meta-weekly" class="meta-text">—</span>
+        </div>
+        <div class="toolbar-right">
+          <a href="/screen/weekly" class="btn btn-sm link-btn" data-i18n="action.screen_weekly">周前大屏</a>
+          <button class="btn btn-primary btn-solve" data-kind="weekly" data-i18n="action.solve_weekly">求解周前 MILP</button>
+          <button class="btn btn-sm btn-publish-tier" data-kind="weekly" data-i18n="action.publish">发布</button>
+        </div>
+      </div>
+      <div class="plan-split">
+        <div class="panel panel-grow">
+          <div class="panel-head"><h2 data-i18n="panel.weekly_chart">7日风光氢储柴功率与储氢轨迹</h2></div>
+          <div class="canvas-wrap"><canvas id="cv-weekly"></canvas></div>
+        </div>
+        <div class="panel panel-table">
+          <div class="panel-head">
+            <h2 data-i18n="panel.dispatch_table">调度明细</h2>
+            <div class="pager">
+              <button class="btn btn-xs" data-page-kind="weekly" data-dir="-1">‹</button>
+              <span id="pg-weekly" class="meta-text">1 / 1</span>
+              <button class="btn btn-xs" data-page-kind="weekly" data-dir="1">›</button>
+            </div>
+          </div>
+          <div class="table-wrap"><table class="data-table"><thead id="th-weekly"></thead><tbody id="tb-weekly"></tbody></table></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 日前计划 -->
+    <section id="daily" class="view">
+      <div class="toolbar-row">
+        <div class="toolbar-left">
+          <h2 data-i18n="tab.daily">日前计划</h2>
+          <span class="meta-text">96 × 15 min</span>
+          <select id="daily-day-index" class="ctl-select">
+            <option value="0">D1</option>
+            <option value="1">D2</option>
+            <option value="2">D3</option>
+            <option value="3">D4</option>
+            <option value="4">D5</option>
+            <option value="5">D6</option>
+            <option value="6">D7</option>
+          </select>
+          <span id="meta-daily" class="meta-text">—</span>
+        </div>
+        <div class="toolbar-right">
+          <a href="/screen/daily" class="btn btn-sm link-btn" data-i18n="action.screen_daily">日前大屏</a>
+          <button class="btn btn-primary btn-solve" data-kind="daily" data-i18n="action.solve_daily">求解日前 MILP</button>
+          <button class="btn btn-sm btn-publish-tier" data-kind="daily" data-i18n="action.publish">发布</button>
+        </div>
+      </div>
+      <div class="plan-split">
+        <div class="panel panel-grow">
+          <div class="panel-head"><h2 data-i18n="panel.daily_chart">24h 多能平衡与柴油消耗曲线</h2></div>
+          <div class="canvas-wrap"><canvas id="cv-daily"></canvas></div>
+        </div>
+        <div class="panel panel-table">
+          <div class="panel-head">
+            <h2 data-i18n="panel.dispatch_table">调度明细</h2>
+            <div class="pager">
+              <button class="btn btn-xs" data-page-kind="daily" data-dir="-1">‹</button>
+              <span id="pg-daily" class="meta-text">1 / 1</span>
+              <button class="btn btn-xs" data-page-kind="daily" data-dir="1">›</button>
+            </div>
+          </div>
+          <div class="table-wrap"><table class="data-table"><thead id="th-daily"></thead><tbody id="tb-daily"></tbody></table></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 日内滚动 -->
+    <section id="hourly" class="view">
+      <div class="toolbar-row">
+        <div class="toolbar-left">
+          <h2 data-i18n="tab.hourly">日内滚动</h2>
+          <span class="meta-text">16 × 15 min → 1</span>
+          <select id="roll-steps" class="ctl-select" title="Rolling Steps">
+            <option value="4">4 × 15m</option>
+            <option value="8" selected>8 × 15m</option>
+            <option value="16">16 × 15m</option>
+          </select>
+          <select id="roll-wind-delta" class="ctl-select" title="Wind Perturbation">
+            <option value="0">Wind 0%</option>
+            <option value="-0.15">Wind -15%</option>
+            <option value="-0.30">Wind -30%</option>
+            <option value="0.15">Wind +15%</option>
+          </select>
+          <span id="meta-hourly" class="meta-text">—</span>
+        </div>
+        <div class="toolbar-right">
+          <a href="/screen/intraday" class="btn btn-sm link-btn" data-i18n="action.screen_intraday">日内大屏</a>
+          <button class="btn btn-primary btn-solve" data-kind="hourly" data-i18n="action.solve_hourly">单步滚动求解</button>
+          <button id="btn-sim-rolling" class="btn btn-sm" data-i18n="action.sim_rolling">多步闭环仿真</button>
+          <button class="btn btn-sm btn-exec-hourly" data-i18n="action.execute">下发执行</button>
+        </div>
+      </div>
+      <div class="plan-split">
+        <div class="panel panel-grow">
+          <div class="panel-head"><h2 data-i18n="panel.hourly_chart">滚动窗口与已执行轨迹</h2></div>
+          <div class="canvas-wrap"><canvas id="cv-hourly"></canvas></div>
+        </div>
+        <div class="panel panel-table">
+          <div class="panel-head">
+            <h2 data-i18n="panel.dispatch_table">调度明细</h2>
+            <div class="pager">
+              <button class="btn btn-xs" data-page-kind="hourly" data-dir="-1">‹</button>
+              <span id="pg-hourly" class="meta-text">1 / 1</span>
+              <button class="btn btn-xs" data-page-kind="hourly" data-dir="1">›</button>
+            </div>
+          </div>
+          <div class="table-wrap"><table class="data-table"><thead id="th-hourly"></thead><tbody id="tb-hourly"></tbody></table></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 柴油机与风光氢储资产 -->
+    <section id="assets" class="view">
+      <div class="toolbar-row">
+        <div class="toolbar-left">
+          <h2 data-i18n="tab.assets">柴油机与风光氢储</h2>
+          <span class="meta-text" data-i18n="panel.fuel_curve">油耗曲线</span>
+        </div>
+        <div class="toolbar-right">
+          <button id="btn-save-case" class="btn btn-primary" data-i18n="action.save_case">保存配置</button>
+          <button id="btn-reload-case" class="btn btn-sm" data-i18n="action.refresh">刷新</button>
+          <button id="btn-reset-case" class="btn btn-danger btn-sm" data-i18n="action.reset_case">恢复默认算例</button>
+        </div>
+      </div>
+      <div class="assets-grid">
+        <div class="panel panel-grow">
+          <div class="panel-head"><h2 data-i18n="panel.diesel_list">柴油发电机组与设备参数</h2></div>
+          <div class="table-wrap">
+            <table class="data-table edit-table">
+              <thead>
+                <tr>
+                  <th data-i18n="col.device">设备</th>
+                  <th data-i18n="col.type">类型</th>
+                  <th class="num" data-i18n="col.min_p">最小 (kW)</th>
+                  <th class="num" data-i18n="col.max_p">额定/最大 (kW)</th>
+                  <th class="num" data-i18n="col.cap_param">容量/油价</th>
+                  <th class="num" data-i18n="col.eff_param">效率/系数</th>
+                </tr>
+              </thead>
+              <tbody id="tb-assets"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel panel-side">
+          <div class="panel-head">
+            <h2 data-i18n="panel.fuel_curve_title">分段线性油耗曲线 (kW / L·h⁻¹)</h2>
+            <select id="dg-curve-select" class="ctl-select"></select>
+          </div>
+          <div class="curve-layout">
+            <div class="table-wrap curve-table-wrap">
+              <table class="data-table edit-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th class="num" data-i18n="col.power_kw">出力 (kW)</th>
+                    <th class="num" data-i18n="col.lph">油耗率 (L/h)</th>
+                    <th class="num" data-i18n="col.sfc">比油耗 (L/kWh)</th>
+                  </tr>
+                </thead>
+                <tbody id="tb-fuel-curve"></tbody>
+              </table>
+            </div>
+            <div class="canvas-wrap curve-canvas-wrap"><canvas id="cv-fuel-curve"></canvas></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. 安全与求解器 -->
+    <section id="solver" class="view">
+      <div class="toolbar-row">
+        <div class="toolbar-left">
+          <h2 data-i18n="tab.solver">安全与求解器</h2>
+        </div>
+        <div class="toolbar-right">
+          <button id="btn-save-security" class="btn btn-primary" data-i18n="action.save_security">保存安全参数</button>
+          <button id="btn-probe-solvers" class="btn btn-sm" data-i18n="action.probe_solver">刷新探测</button>
+        </div>
+      </div>
+      <div class="panel form-panel">
+        <div class="compact-form-grid">
+          <label><span data-i18n="fld.time_limit">求解时限 (s)</span><input id="inp-timelimit" type="number" min="1" max="300" value="30"></label>
+          <label><span data-i18n="fld.mip_gap">MIP Gap</span><input id="inp-mipgap" type="number" min="0" max="0.2" step="0.005" value="0.01"></label>
+          <label><span data-i18n="fld.islanded">运行模式</span>
+            <select id="inp-islanded">
+              <option value="true" data-i18n="mode.islanded">孤岛模式</option>
+              <option value="false" data-i18n="mode.grid">并网联络</option>
+            </select>
+          </label>
+          <label><span data-i18n="fld.load_res">负荷备用比</span><input id="inp-load-res" type="number" min="0" max="0.5" step="0.01"></label>
+          <label><span data-i18n="fld.wind_res">风电波动备用比</span><input id="inp-wind-res" type="number" min="0" max="0.5" step="0.01"></label>
+          <label><span data-i18n="fld.pv_res">光伏波动备用比</span><input id="inp-pv-res" type="number" min="0" max="0.5" step="0.01"></label>
+          <label><span data-i18n="fld.gf_ratio">构网容量占比</span><input id="inp-gf-ratio" type="number" min="0" max="1" step="0.05"></label>
+          <label><span data-i18n="fld.curt_pen">弃电惩罚 (¥/kWh)</span><input id="inp-curt-pen" type="number" min="0" max="50" step="0.05"></label>
+        </div>
+      </div>
+      <div class="split-equal">
+        <div class="panel panel-grow">
+          <div class="panel-head"><h2 data-i18n="panel.solver_catalog">严格 MILP 求解器状态</h2></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th data-i18n="col.solver">求解器</th>
+                  <th data-i18n="col.status">状态</th>
+                  <th data-i18n="col.backend">接口 / 路径</th>
+                  <th data-i18n="col.detail">诊断</th>
+                </tr>
+              </thead>
+              <tbody id="tb-solvers"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel panel-grow">
+          <div class="panel-head">
+            <h2 data-i18n="panel.runtime_state">当前实时设备状态快照</h2>
+            <button id="btn-reset-rt" class="btn btn-danger btn-xs" data-i18n="action.reset_rt">重置实时状态</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th data-i18n="col.device">设备 / 维度</th>
+                  <th data-i18n="col.status">状态</th>
+                  <th class="num" data-i18n="col.value">当前值</th>
+                </tr>
+              </thead>
+              <tbody id="tb-runtime"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. 控制与审计 -->
+    <section id="control" class="view">
+      <div class="toolbar-row">
+        <div class="toolbar-left">
+          <h2 data-i18n="tab.control">控制与审计</h2>
+          <span id="ctrl-auto-badge" class="pill pill-ok">—</span>
+          <span id="ctrl-plan-refs" class="meta-text">—</span>
+        </div>
+        <div class="toolbar-right">
+          <button class="btn btn-sm" data-control="pause" data-i18n="action.pause">暂停自动滚动</button>
+          <button class="btn btn-sm" data-control="resume" data-i18n="action.resume">恢复自动滚动</button>
+          <button class="btn btn-danger btn-sm" data-control="rollback" data-i18n="action.rollback">版本回退</button>
+        </div>
+      </div>
+      <div class="panel panel-grow">
+        <div class="panel-head">
+          <h2 data-i18n="panel.audit_log">调度操作与柴油消耗量统计审计</h2>
+          <button id="btn-refresh-audit" class="btn btn-xs" data-i18n="action.refresh">刷新</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th data-i18n="col.time">时间 (UTC)</th>
+                <th data-i18n="col.action">动作</th>
+                <th data-i18n="col.plan_id">关联计划</th>
+                <th data-i18n="col.detail">详情</th>
+              </tr>
+            </thead>
+            <tbody id="tb-audit"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span id="footer-db">SQLite: schedule.db</span>
+    <span id="toast">就绪</span>
+  </footer>
+</div>
+
+<!-- 高危操作模态确认框 -->
+<div id="confirm-modal" class="modal-backdrop" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-head">
+      <h3 id="modal-title">—</h3>
+    </div>
+    <div class="modal-body" id="modal-body">—</div>
+    <div class="modal-foot">
+      <button id="modal-cancel" class="btn btn-sm" data-i18n="action.cancel">取消</button>
+      <button id="modal-confirm" class="btn btn-danger btn-sm" data-i18n="action.confirm">确认执行</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

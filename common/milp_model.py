@@ -6,202 +6,658 @@ from pyomo.environ import (
     Binary,
     ConcreteModel,
     Constraint,
-    Expression,
     NonNegativeReals,
     Objective,
-    Reals,
     Set,
     Var,
     minimize,
-    value,
 )
 
-from .schemas import CaseData, Horizon
+from .schemas import CaseData, CoordinationGuidance, Horizon, RuntimeState
 
 
-def _previous(value_list: list[float], index: int, default: float) -> float:
-    return default if index == 0 else value_list[index - 1]
+def build_dispatch_model(
+    case: CaseData,
+    horizon: Horizon,
+    baseline: dict[str, list[float]] | None = None,
+    guidance: CoordinationGuidance | None = None,
+    runtime_state: RuntimeState | None = None,
+    start_hour: float = 0.0,
+    forecast_override: dict[str, list[float]] | None = None,
+) -> ConcreteModel:
+    """构建南极秦岭站高比例新能源微电网 MILP 优化调度模型。
 
+    协调资源：风电、光伏、电解槽制氢、储氢罐、氢燃料电池、构网型电化学储能、
+    极寒柴油发电机组、分级柔性/可平移负荷（及可选联络线）。
+    """
+    forecast = case.forecast_for(horizon, start_hour=start_hour, override=forecast_override)
+    dt = horizon.step_hours
+    interval_min = horizon.interval_minutes
 
-def build_dispatch_model(case: CaseData, horizon: Horizon, baseline: dict[str, list[float]] | None = None) -> ConcreteModel:
-    forecast = case.forecast_for(horizon)
-    model = ConcreteModel(name=f"{horizon.name.value}_diesel_microgrid_milp")
+    model = ConcreteModel(name=f"{horizon.name.value}_qinling_microgrid_milp")
     model.T = Set(initialize=range(horizon.steps), ordered=True)
     model.G = Set(initialize=[g.id for g in case.generators], ordered=True)
     model.R = Set(initialize=[r.id for r in case.renewables], ordered=True)
     model.B = Set(initialize=[b.id for b in case.batteries], ordered=True)
+    model.H = Set(initialize=[h.id for h in case.hydrogen_systems], ordered=True)
     model.F = Set(initialize=[f.id for f in case.flexible_loads], ordered=True)
+
     generators = {g.id: g for g in case.generators}
     renewables = {r.id: r for r in case.renewables}
     batteries = {b.id: b for b in case.batteries}
+    hydrogens = {h.id: h for h in case.hydrogen_systems}
     flex_loads = {f.id: f for f in case.flexible_loads}
+
+    # 按同类型装机容量分摊预测功率，避免多场站重复叠加
+    kind_capacity: dict[str, float] = {"wind": 0.0, "pv": 0.0}
+    for ren in case.renewables:
+        kind_capacity[ren.kind] += ren.capacity_kw
+    renewable_available: dict[tuple[str, int], float] = {}
+    for ren in case.renewables:
+        key = "wind_kw" if ren.kind == "wind" else "pv_kw"
+        share = ren.capacity_kw / kind_capacity[ren.kind] if kind_capacity[ren.kind] > 0 else 1.0
+        for t in range(horizon.steps):
+            renewable_available[(ren.id, t)] = min(forecast[key][t] * share, ren.capacity_kw)
+
+    # 保存上下文元数据供结果抽取与校核使用
     model._case = case
     model._horizon = horizon
     model._forecast = forecast
+    model._renewable_available = renewable_available
+    model._runtime_state = runtime_state
+    model._guidance = guidance
 
+    # 统一合并基线参数（兼容既有 baseline 入参及新版 guidance 结构）
+    effective_baseline = dict(guidance.generator_baseline_kw) if guidance and guidance.generator_baseline_kw else {}
+    if baseline:
+        effective_baseline.update(baseline)
+
+    # ==========================
+    # 1. 决策变量定义
+    # ==========================
+    # 1.1 柴油发电机组变量与区间凸组合分段线性油耗变量
     model.unit_on = Var(model.G, model.T, domain=Binary)
     model.startup = Var(model.G, model.T, domain=Binary)
     model.shutdown = Var(model.G, model.T, domain=Binary)
     model.power = Var(model.G, model.T, domain=NonNegativeReals)
     model.fuel_lph = Var(model.G, model.T, domain=NonNegativeReals)
-    model.fuel_segment_on = Var(model.G, model.T, domain=Binary)
 
-    segment_ids = {(g.id, s) for g in case.generators for s in range(len(g.fuel_curve) - 1)}
-    breakpoint_ids = {(g.id, s) for g in case.generators for s in range(len(g.fuel_curve))}
-    model.SEG = Set(dimen=2, initialize=segment_ids)
-    model.BP = Set(dimen=2, initialize=breakpoint_ids)
-    model.fuel_segment = Var(model.SEG, model.T, domain=Binary)
-    model.fuel_lambda = Var(model.BP, model.T, domain=NonNegativeReals)
+    segment_ids = [(g.id, s) for g in case.generators for s in range(len(g.fuel_curve) - 1)]
+    model.SEG = Set(dimen=2, initialize=segment_ids, ordered=True)
+    model.fuel_segment_on = Var(model.SEG, model.T, domain=Binary)
+    model.seg_alpha = Var(model.SEG, model.T, domain=NonNegativeReals)
+    model.seg_beta = Var(model.SEG, model.T, domain=NonNegativeReals)
 
+    # 1.2 风光新能源变量
     model.renewable_dispatch = Var(model.R, model.T, domain=NonNegativeReals)
     model.renewable_curtailment = Var(model.R, model.T, domain=NonNegativeReals)
+
+    # 1.3 电化学储能变量
     model.charge = Var(model.B, model.T, domain=NonNegativeReals)
     model.discharge = Var(model.B, model.T, domain=NonNegativeReals)
-    model.soc = Var(model.B, model.T, domain=NonNegativeReals)
+    model.soc = Var(model.B, model.T, domain=NonNegativeReals)  # 单位: kWh
     model.storage_charge_mode = Var(model.B, model.T, domain=Binary)
+    model.battery_reserve = Var(model.B, model.T, domain=NonNegativeReals)
+    model.bat_term_pos = Var(model.B, domain=NonNegativeReals)
+    model.bat_term_neg = Var(model.B, domain=NonNegativeReals)
+
+    # 1.4 氢能系统变量（电解槽、储氢罐、氢燃料电池）
+    model.ely_on = Var(model.H, model.T, domain=Binary)
+    model.ely_startup = Var(model.H, model.T, domain=Binary)
+    model.ely_power = Var(model.H, model.T, domain=NonNegativeReals)
+    model.fc_on = Var(model.H, model.T, domain=Binary)
+    model.fc_startup = Var(model.H, model.T, domain=Binary)
+    model.fc_power = Var(model.H, model.T, domain=NonNegativeReals)
+    model.h2_level = Var(model.H, model.T, domain=NonNegativeReals)  # 单位: kg H2
+    model.fc_reserve = Var(model.H, model.T, domain=NonNegativeReals)
+    model.h2_term_pos = Var(model.H, domain=NonNegativeReals)
+    model.h2_term_neg = Var(model.H, domain=NonNegativeReals)
+
+    # 1.5 分级柔性/可平移负荷变量
+    model.flex_power = Var(model.F, model.T, domain=NonNegativeReals)
+    model.flex_dev_pos = Var(model.F, model.T, domain=NonNegativeReals)
+    model.flex_dev_neg = Var(model.F, model.T, domain=NonNegativeReals)
+
+    # 1.6 联络线（孤岛模式下强制为 0）与电网安全变量
     model.grid_import = Var(model.T, domain=NonNegativeReals)
     model.grid_export = Var(model.T, domain=NonNegativeReals)
     model.grid_import_mode = Var(model.T, domain=Binary)
-    model.flex_power = Var(model.F, model.T, domain=NonNegativeReals)
     model.reserve = Var(model.T, domain=NonNegativeReals)
+    model.reserve_required = Var(model.T, domain=NonNegativeReals)
+    model.reserve_shortfall = Var(model.T, domain=NonNegativeReals)
+    model.grid_forming_shortfall = Var(model.T, domain=NonNegativeReals)
     model.lost_load = Var(model.T, domain=NonNegativeReals)
 
+    # ==========================
+    # 2. 柴油发电机组与精确分段线性油耗约束
+    # ==========================
     def segment_sum_rule(m: ConcreteModel, g: str, t: int) -> Any:
-        return sum(m.fuel_segment[g, s, t] for gg, s in m.SEG if gg == g) == m.unit_on[g, t]
+        return sum(m.fuel_segment_on[g, s, t] for s in range(len(generators[g].fuel_curve) - 1)) == m.unit_on[g, t]
 
     model.segment_sum = Constraint(model.G, model.T, rule=segment_sum_rule)
 
-    def lambda_sum_rule(m: ConcreteModel, g: str, t: int) -> Any:
-        return sum(m.fuel_lambda[g, s, t] for gg, s in m.BP if gg == g) == m.unit_on[g, t]
+    def segment_convex_rule(m: ConcreteModel, g: str, s: int, t: int) -> Any:
+        return m.seg_alpha[g, s, t] + m.seg_beta[g, s, t] == m.fuel_segment_on[g, s, t]
 
-    model.lambda_sum = Constraint(model.G, model.T, rule=lambda_sum_rule)
-
-    def lambda_segment_rule(m: ConcreteModel, g: str, s: int, t: int) -> Any:
-        return m.fuel_lambda[g, s, t] + m.fuel_lambda[g, s + 1, t] <= m.fuel_segment[g, s, t] + (1 - m.unit_on[g, t])
-
-    model.lambda_segment = Constraint(model.SEG, model.T, rule=lambda_segment_rule)
+    model.segment_convex = Constraint(model.SEG, model.T, rule=segment_convex_rule)
 
     def power_curve_rule(m: ConcreteModel, g: str, t: int) -> Any:
-        points = generators[g].fuel_curve
-        return m.power[g, t] == sum(m.fuel_lambda[g, s, t] * points[s].power_kw for gg, s in m.BP if gg == g)
+        pts = generators[g].fuel_curve
+        return m.power[g, t] == sum(
+            m.seg_alpha[g, s, t] * pts[s].power_kw + m.seg_beta[g, s, t] * pts[s + 1].power_kw
+            for s in range(len(pts) - 1)
+        )
 
     model.fuel_curve_power_link = Constraint(model.G, model.T, rule=power_curve_rule)
 
     def fuel_curve_rule(m: ConcreteModel, g: str, t: int) -> Any:
-        points = generators[g].fuel_curve
-        return m.fuel_lph[g, t] == sum(m.fuel_lambda[g, s, t] * points[s].liters_per_hour for gg, s in m.BP if gg == g)
+        pts = generators[g].fuel_curve
+        return m.fuel_lph[g, t] == sum(
+            m.seg_alpha[g, s, t] * pts[s].liters_per_hour + m.seg_beta[g, s, t] * pts[s + 1].liters_per_hour
+            for s in range(len(pts) - 1)
+        )
 
     model.fuel_curve_rate_link = Constraint(model.G, model.T, rule=fuel_curve_rule)
 
-    model.generator_min_power = Constraint(model.G, model.T, rule=lambda m, g, t: m.power[g, t] >= generators[g].min_power_kw * m.unit_on[g, t])
-    model.generator_max_power = Constraint(model.G, model.T, rule=lambda m, g, t: m.power[g, t] <= generators[g].max_power_kw * m.unit_on[g, t])
+    model.generator_min_power = Constraint(
+        model.G, model.T, rule=lambda m, g, t: m.power[g, t] >= generators[g].min_power_kw * m.unit_on[g, t]
+    )
+    model.generator_max_power = Constraint(
+        model.G, model.T, rule=lambda m, g, t: m.power[g, t] <= generators[g].max_power_kw * m.unit_on[g, t]
+    )
+
+    def _gen_init_on(gid: str) -> int:
+        if runtime_state and gid in runtime_state.generator_on:
+            return int(runtime_state.generator_on[gid])
+        return int(generators[gid].initial_on)
+
+    def _gen_init_power(gid: str) -> float:
+        if runtime_state and gid in runtime_state.generator_power_kw:
+            return float(runtime_state.generator_power_kw[gid])
+        return float(generators[gid].initial_power_kw) if generators[gid].initial_on else 0.0
+
+    def _gen_init_up(gid: str) -> int:
+        if runtime_state and gid in runtime_state.generator_up_steps:
+            return int(runtime_state.generator_up_steps[gid])
+        return int(generators[gid].initial_up_steps)
+
+    def _gen_init_down(gid: str) -> int:
+        if runtime_state and gid in runtime_state.generator_down_steps:
+            return int(runtime_state.generator_down_steps[gid])
+        return int(generators[gid].initial_down_steps)
 
     def transition_rule(m: ConcreteModel, g: str, t: int) -> Any:
-        gen = generators[g]
-        previous_on = int(gen.initial_on)
-        if t > 0:
-            previous_on = m.unit_on[g, t - 1]
-        return m.unit_on[g, t] - previous_on == m.startup[g, t] - m.shutdown[g, t]
+        prev_on = _gen_init_on(g) if t == 0 else m.unit_on[g, t - 1]
+        return m.unit_on[g, t] - prev_on == m.startup[g, t] - m.shutdown[g, t]
 
     model.commitment_transition = Constraint(model.G, model.T, rule=transition_rule)
     model.start_stop_exclusive = Constraint(model.G, model.T, rule=lambda m, g, t: m.startup[g, t] + m.shutdown[g, t] <= 1)
 
     def ramp_up_rule(m: ConcreteModel, g: str, t: int) -> Any:
         gen = generators[g]
-        previous = gen.initial_power_kw if t == 0 else m.power[g, t - 1]
-        return m.power[g, t] - previous <= gen.ramp_up_kw_per_step
+        ru = gen.effective_ramp_up(dt)
+        su_ramp = max(gen.min_power_kw, ru)
+        prev_p = _gen_init_power(g) if t == 0 else m.power[g, t - 1]
+        prev_u = _gen_init_on(g) if t == 0 else m.unit_on[g, t - 1]
+        return m.power[g, t] - prev_p <= ru * prev_u + su_ramp * m.startup[g, t]
 
     def ramp_down_rule(m: ConcreteModel, g: str, t: int) -> Any:
         gen = generators[g]
-        previous = gen.initial_power_kw if t == 0 else m.power[g, t - 1]
-        return previous - m.power[g, t] <= gen.ramp_down_kw_per_step
+        rd = gen.effective_ramp_down(dt)
+        sd_ramp = max(gen.min_power_kw, rd)
+        prev_p = _gen_init_power(g) if t == 0 else m.power[g, t - 1]
+        return prev_p - m.power[g, t] <= rd * m.unit_on[g, t] + sd_ramp * m.shutdown[g, t]
 
     model.ramp_up = Constraint(model.G, model.T, rule=ramp_up_rule)
     model.ramp_down = Constraint(model.G, model.T, rule=ramp_down_rule)
 
     def min_up_rule(m: ConcreteModel, g: str, t: int) -> Any:
-        start = max(0, t - generators[g].min_up_steps + 1)
+        gen = generators[g]
+        min_up = gen.effective_min_up_steps(interval_min)
+        if _gen_init_on(g) == 1:
+            init_up = _gen_init_up(g)
+            rem_up = max(0, min_up - init_up) if init_up > 0 else 0
+            if t < rem_up:
+                return m.unit_on[g, t] == 1
+        start = max(0, t - min_up + 1)
         return sum(m.startup[g, k] for k in range(start, t + 1)) <= m.unit_on[g, t]
 
     def min_down_rule(m: ConcreteModel, g: str, t: int) -> Any:
-        start = max(0, t - generators[g].min_down_steps + 1)
+        gen = generators[g]
+        min_dn = gen.effective_min_down_steps(interval_min)
+        if _gen_init_on(g) == 0:
+            init_dn = _gen_init_down(g)
+            rem_dn = max(0, min_dn - init_dn) if init_dn > 0 else 0
+            if t < rem_dn:
+                return m.unit_on[g, t] == 0
+        start = max(0, t - min_dn + 1)
         return sum(m.shutdown[g, k] for k in range(start, t + 1)) <= 1 - m.unit_on[g, t]
 
     model.minimum_up_time = Constraint(model.G, model.T, rule=min_up_rule)
     model.minimum_down_time = Constraint(model.G, model.T, rule=min_down_rule)
 
+    # ==========================
+    # 3. 风光新能源消纳约束
+    # ==========================
     def renewable_available_rule(m: ConcreteModel, r: str, t: int) -> Any:
-        key = "wind_kw" if renewables[r].kind == "wind" else "pv_kw"
-        available = forecast[key][t]
-        return m.renewable_dispatch[r, t] + m.renewable_curtailment[r, t] == min(available, renewables[r].capacity_kw)
+        return m.renewable_dispatch[r, t] + m.renewable_curtailment[r, t] == renewable_available[(r, t)]
 
     model.renewable_available = Constraint(model.R, model.T, rule=renewable_available_rule)
 
+    if case.security.max_renewable_penetration < 1.0 - 1e-6:
+        def max_penetration_rule(m: ConcreteModel, t: int) -> Any:
+            total_ren = sum(m.renewable_dispatch[r, t] for r in m.R)
+            sink_power = (
+                forecast["demand_kw"][t]
+                + sum(m.flex_power[f, t] for f in m.F)
+                + sum(m.charge[b, t] for b in m.B)
+                + sum(m.ely_power[h, t] for h in m.H)
+            )
+            return total_ren <= case.security.max_renewable_penetration * sink_power
+
+        model.max_renewable_penetration = Constraint(model.T, rule=max_penetration_rule)
+
+    # ==========================
+    # 4. 电化学储能约束（含能量受限旋转备用与末态软追踪）
+    # ==========================
+    def _bat_init_kwh(bid: str) -> float:
+        bat = batteries[bid]
+        soc_frac = runtime_state.battery_soc[bid] if (runtime_state and bid in runtime_state.battery_soc) else bat.initial_soc
+        soc_frac = min(bat.max_soc, max(bat.min_soc, float(soc_frac)))
+        return soc_frac * bat.capacity_kwh
+
     def storage_soc_rule(m: ConcreteModel, b: str, t: int) -> Any:
-        battery = batteries[b]
-        previous_soc = battery.initial_soc * battery.capacity_kwh if t == 0 else m.soc[b, t - 1]
-        return m.soc[b, t] == previous_soc + battery.charge_efficiency * m.charge[b, t] * horizon.step_hours - m.discharge[b, t] * horizon.step_hours / battery.discharge_efficiency
+        bat = batteries[b]
+        prev_e = _bat_init_kwh(b) if t == 0 else m.soc[b, t - 1]
+        return m.soc[b, t] == prev_e + bat.charge_efficiency * m.charge[b, t] * dt - m.discharge[b, t] * dt / bat.discharge_efficiency
 
     model.soc_transition = Constraint(model.B, model.T, rule=storage_soc_rule)
-
     model.storage_soc_min = Constraint(model.B, model.T, rule=lambda m, b, t: m.soc[b, t] >= batteries[b].min_soc * batteries[b].capacity_kwh)
     model.storage_soc_max = Constraint(model.B, model.T, rule=lambda m, b, t: m.soc[b, t] <= batteries[b].max_soc * batteries[b].capacity_kwh)
     model.charge_mode_limit = Constraint(model.B, model.T, rule=lambda m, b, t: m.charge[b, t] <= batteries[b].max_charge_kw * m.storage_charge_mode[b, t])
     model.discharge_mode_limit = Constraint(model.B, model.T, rule=lambda m, b, t: m.discharge[b, t] <= batteries[b].max_discharge_kw * (1 - m.storage_charge_mode[b, t]))
 
+    # 储能旋转备用同时受功率裕度与当前 SOC 可持续放电能量约束
+    model.battery_reserve_power_cap = Constraint(
+        model.B, model.T, rule=lambda m, b, t: m.battery_reserve[b, t] <= batteries[b].max_discharge_kw
+    )
+    model.battery_reserve_power_headroom = Constraint(
+        model.B, model.T, rule=lambda m, b, t: m.battery_reserve[b, t] <= batteries[b].max_discharge_kw - m.discharge[b, t] + m.charge[b, t]
+    )
+    model.battery_reserve_energy = Constraint(
+        model.B,
+        model.T,
+        rule=lambda m, b, t: m.battery_reserve[b, t] * batteries[b].reserve_duration_hours
+        <= (m.soc[b, t] - batteries[b].min_soc * batteries[b].capacity_kwh) * batteries[b].discharge_efficiency,
+    )
+
     def terminal_soc_rule(m: ConcreteModel, b: str) -> Any:
-        terminal = batteries[b].terminal_soc
-        return Constraint.Skip if terminal is None else m.soc[b, horizon.steps - 1] == terminal * batteries[b].capacity_kwh
+        bat = batteries[b]
+        target_frac: float | None = None
+        if guidance and b in guidance.battery_terminal_soc:
+            target_frac = guidance.battery_terminal_soc[b]
+        elif bat.terminal_soc is not None:
+            target_frac = bat.terminal_soc
+        if target_frac is None:
+            return Constraint.Skip
+        target_kwh = min(bat.max_soc, max(bat.min_soc, target_frac)) * bat.capacity_kwh
+        return m.soc[b, horizon.steps - 1] - target_kwh == m.bat_term_pos[b] - m.bat_term_neg[b]
 
     model.terminal_soc = Constraint(model.B, rule=terminal_soc_rule)
 
-    model.grid_import_limit = Constraint(model.T, rule=lambda m, t: m.grid_import[t] <= case.grid.import_limit_kw * m.grid_import_mode[t])
-    model.grid_export_limit = Constraint(model.T, rule=lambda m, t: m.grid_export[t] <= case.grid.export_limit_kw * (1 - m.grid_import_mode[t]))
+    # ==========================
+    # 5. 氢能系统约束（电解槽制氢 + 储氢罐 + 燃料电池发电）
+    # ==========================
+    def _ely_init_on(hid: str) -> int:
+        if runtime_state and hid in runtime_state.electrolyzer_on:
+            return int(runtime_state.electrolyzer_on[hid])
+        return int(hydrogens[hid].electrolyzer.initial_on)
 
+    def _ely_init_p(hid: str) -> float:
+        if runtime_state and hid in runtime_state.electrolyzer_power_kw:
+            return float(runtime_state.electrolyzer_power_kw[hid])
+        ely = hydrogens[hid].electrolyzer
+        return float(ely.initial_power_kw) if ely.initial_on else 0.0
+
+    def _fc_init_on(hid: str) -> int:
+        if runtime_state and hid in runtime_state.fuel_cell_on:
+            return int(runtime_state.fuel_cell_on[hid])
+        return int(hydrogens[hid].fuel_cell.initial_on)
+
+    def _fc_init_p(hid: str) -> float:
+        if runtime_state and hid in runtime_state.fuel_cell_power_kw:
+            return float(runtime_state.fuel_cell_power_kw[hid])
+        fc = hydrogens[hid].fuel_cell
+        return float(fc.initial_power_kw) if fc.initial_on else 0.0
+
+    def _h2_init_kg(hid: str) -> float:
+        tank = hydrogens[hid].tank
+        min_kg = tank.min_level_fraction * tank.capacity_kg
+        max_kg = tank.max_level_fraction * tank.capacity_kg
+        if runtime_state and hid in runtime_state.hydrogen_level_kg:
+            return min(max_kg, max(min_kg, float(runtime_state.hydrogen_level_kg[hid])))
+        return tank.initial_level_fraction * tank.capacity_kg
+
+    model.ely_min_power = Constraint(
+        model.H, model.T, rule=lambda m, h, t: m.ely_power[h, t] >= hydrogens[h].electrolyzer.min_power_kw * m.ely_on[h, t]
+    )
+    model.ely_max_power = Constraint(
+        model.H, model.T, rule=lambda m, h, t: m.ely_power[h, t] <= hydrogens[h].electrolyzer.max_power_kw * m.ely_on[h, t]
+    )
+    model.ely_startup_rule = Constraint(
+        model.H,
+        model.T,
+        rule=lambda m, h, t: m.ely_startup[h, t] >= m.ely_on[h, t] - (_ely_init_on(h) if t == 0 else m.ely_on[h, t - 1]),
+    )
+
+    def ely_ramp_up_rule(m: ConcreteModel, h: str, t: int) -> Any:
+        ely = hydrogens[h].electrolyzer
+        ru = ely.ramp_up_kw_per_hour * dt
+        su = max(ely.min_power_kw, ru)
+        prev_p = _ely_init_p(h) if t == 0 else m.ely_power[h, t - 1]
+        prev_u = _ely_init_on(h) if t == 0 else m.ely_on[h, t - 1]
+        return m.ely_power[h, t] - prev_p <= ru * prev_u + su * m.ely_startup[h, t]
+
+    def ely_ramp_down_rule(m: ConcreteModel, h: str, t: int) -> Any:
+        ely = hydrogens[h].electrolyzer
+        rd = ely.ramp_down_kw_per_hour * dt
+        sd = max(ely.min_power_kw, rd)
+        prev_p = _ely_init_p(h) if t == 0 else m.ely_power[h, t - 1]
+        return prev_p - m.ely_power[h, t] <= rd * m.ely_on[h, t] + sd * (1 - m.ely_on[h, t])
+
+    model.ely_ramp_up = Constraint(model.H, model.T, rule=ely_ramp_up_rule)
+    model.ely_ramp_down = Constraint(model.H, model.T, rule=ely_ramp_down_rule)
+
+    model.fc_min_power = Constraint(
+        model.H, model.T, rule=lambda m, h, t: m.fc_power[h, t] >= hydrogens[h].fuel_cell.min_power_kw * m.fc_on[h, t]
+    )
+    model.fc_max_power = Constraint(
+        model.H, model.T, rule=lambda m, h, t: m.fc_power[h, t] <= hydrogens[h].fuel_cell.max_power_kw * m.fc_on[h, t]
+    )
+    model.fc_startup_rule = Constraint(
+        model.H,
+        model.T,
+        rule=lambda m, h, t: m.fc_startup[h, t] >= m.fc_on[h, t] - (_fc_init_on(h) if t == 0 else m.fc_on[h, t - 1]),
+    )
+
+    def fc_ramp_up_rule(m: ConcreteModel, h: str, t: int) -> Any:
+        fc = hydrogens[h].fuel_cell
+        ru = fc.ramp_up_kw_per_hour * dt
+        su = max(fc.min_power_kw, ru)
+        prev_p = _fc_init_p(h) if t == 0 else m.fc_power[h, t - 1]
+        prev_u = _fc_init_on(h) if t == 0 else m.fc_on[h, t - 1]
+        return m.fc_power[h, t] - prev_p <= ru * prev_u + su * m.fc_startup[h, t]
+
+    def fc_ramp_down_rule(m: ConcreteModel, h: str, t: int) -> Any:
+        fc = hydrogens[h].fuel_cell
+        rd = fc.ramp_down_kw_per_hour * dt
+        sd = max(fc.min_power_kw, rd)
+        prev_p = _fc_init_p(h) if t == 0 else m.fc_power[h, t - 1]
+        return prev_p - m.fc_power[h, t] <= rd * m.fc_on[h, t] + sd * (1 - m.fc_on[h, t])
+
+    model.fc_ramp_up = Constraint(model.H, model.T, rule=fc_ramp_up_rule)
+    model.fc_ramp_down = Constraint(model.H, model.T, rule=fc_ramp_down_rule)
+
+    # 防止电-氢-电同时运行环流
+    def h2_exclusive_rule(m: ConcreteModel, h: str, t: int) -> Any:
+        if hydrogens[h].allow_simultaneous_operation:
+            return Constraint.Skip
+        return m.ely_on[h, t] + m.fc_on[h, t] <= 1
+
+    model.hydrogen_exclusive = Constraint(model.H, model.T, rule=h2_exclusive_rule)
+
+    # 储氢罐质量守恒动力学 (kg H2)
+    def h2_balance_rule(m: ConcreteModel, h: str, t: int) -> Any:
+        hs = hydrogens[h]
+        prev_kg = _h2_init_kg(h) if t == 0 else m.h2_level[h, t - 1]
+        retention = max(0.0, 1.0 - hs.tank.self_discharge_per_hour * dt)
+        prod_kg = m.ely_power[h, t] * dt / hs.electrolyzer.kwh_per_kg_h2
+        cons_kg = m.fc_power[h, t] * dt * hs.fuel_cell.kg_h2_per_kwh
+        return m.h2_level[h, t] == retention * prev_kg + prod_kg - cons_kg
+
+    model.h2_balance = Constraint(model.H, model.T, rule=h2_balance_rule)
+    model.h2_level_min = Constraint(
+        model.H, model.T, rule=lambda m, h, t: m.h2_level[h, t] >= hydrogens[h].tank.min_level_fraction * hydrogens[h].tank.capacity_kg
+    )
+    model.h2_level_max = Constraint(
+        model.H, model.T, rule=lambda m, h, t: m.h2_level[h, t] <= hydrogens[h].tank.max_level_fraction * hydrogens[h].tank.capacity_kg
+    )
+
+    # 燃料电池旋转备用（受在线功率裕度与储氢罐可用氢气余量双约束）
+    model.fc_reserve_power = Constraint(
+        model.H,
+        model.T,
+        rule=lambda m, h, t: m.fc_reserve[h, t] <= hydrogens[h].fuel_cell.max_power_kw * m.fc_on[h, t] - m.fc_power[h, t],
+    )
+    model.fc_reserve_h2 = Constraint(
+        model.H,
+        model.T,
+        rule=lambda m, h, t: m.fc_reserve[h, t] * 0.5 * hydrogens[h].fuel_cell.kg_h2_per_kwh
+        <= m.h2_level[h, t] - hydrogens[h].tank.min_level_fraction * hydrogens[h].tank.capacity_kg,
+    )
+
+    def h2_terminal_rule(m: ConcreteModel, h: str) -> Any:
+        tank = hydrogens[h].tank
+        target_kg: float | None = None
+        if guidance and h in guidance.hydrogen_terminal_kg:
+            target_kg = guidance.hydrogen_terminal_kg[h]
+        elif tank.terminal_level_fraction is not None:
+            target_kg = tank.terminal_level_fraction * tank.capacity_kg
+        if target_kg is None:
+            return Constraint.Skip
+        min_kg = tank.min_level_fraction * tank.capacity_kg
+        max_kg = tank.max_level_fraction * tank.capacity_kg
+        clamped = min(max_kg, max(min_kg, target_kg))
+        return m.h2_level[h, horizon.steps - 1] - clamped == m.h2_term_pos[h] - m.h2_term_neg[h]
+
+    model.h2_terminal = Constraint(model.H, rule=h2_terminal_rule)
+
+    # ==========================
+    # 6. 分级柔性/可平移负荷约束
+    # ==========================
     model.flexible_load_min = Constraint(model.F, model.T, rule=lambda m, f, t: m.flex_power[f, t] >= flex_loads[f].min_kw)
     model.flexible_load_max = Constraint(model.F, model.T, rule=lambda m, f, t: m.flex_power[f, t] <= flex_loads[f].max_kw)
+
+    def flex_dev_rule(m: ConcreteModel, f: str, t: int) -> Any:
+        fl = flex_loads[f]
+        nominal = fl.nominal_kw if fl.nominal_kw is not None else 0.5 * (fl.min_kw + fl.max_kw)
+        return m.flex_power[f, t] - nominal == m.flex_dev_pos[f, t] - m.flex_dev_neg[f, t]
+
+    model.flex_deviation = Constraint(model.F, model.T, rule=flex_dev_rule)
+
+    horizon_hours = horizon.steps * dt
     for flex in case.flexible_loads:
-        if flex.shiftable_energy_kwh:
-            target_energy = flex.shiftable_energy_kwh * horizon.steps * horizon.step_hours / 24.0
-            setattr(model, f"flex_energy_{flex.id}", Constraint(expr=sum(model.flex_power[flex.id, t] * horizon.step_hours for t in model.T) == target_energy))
+        if flex.shiftable_energy_kwh > 0:
+            raw_target = flex.shiftable_energy_kwh * horizon_hours / 24.0
+            min_possible = flex.min_kw * horizon_hours
+            max_possible = flex.max_kw * horizon_hours
+            tol = flex.energy_tolerance_fraction
+            low = max(min_possible, raw_target * (1.0 - tol))
+            high = min(max_possible, raw_target * (1.0 + tol))
+            if low > high:
+                mid = min(max_possible, max(min_possible, raw_target))
+                low = high = mid
+            energy_expr = sum(model.flex_power[flex.id, t] * dt for t in model.T)
+            if abs(high - low) < 1e-6:
+                setattr(model, f"flex_energy_{flex.id}", Constraint(expr=energy_expr == low))
+            else:
+                setattr(model, f"flex_energy_min_{flex.id}", Constraint(expr=energy_expr >= low))
+                setattr(model, f"flex_energy_max_{flex.id}", Constraint(expr=energy_expr <= high))
+
+    # ==========================
+    # 7. 联络线（孤岛默认 0）与电网安全约束
+    # ==========================
+    if case.grid.islanded:
+        model.grid_import_limit = Constraint(model.T, rule=lambda m, t: m.grid_import[t] == 0.0)
+        model.grid_export_limit = Constraint(model.T, rule=lambda m, t: m.grid_export[t] == 0.0)
+    else:
+        model.grid_import_limit = Constraint(model.T, rule=lambda m, t: m.grid_import[t] <= case.grid.import_limit_kw * m.grid_import_mode[t])
+        model.grid_export_limit = Constraint(model.T, rule=lambda m, t: m.grid_export[t] <= case.grid.export_limit_kw * (1 - m.grid_import_mode[t]))
+
+    # 7.1 动态旋转备用（覆盖负荷波动 + 风电波动 + 光伏波动）
+    def reserve_required_rule(m: ConcreteModel, t: int) -> Any:
+        load_req = forecast["demand_kw"][t] * case.security.load_reserve_fraction
+        wind_req = sum(
+            m.renewable_dispatch[r, t] * max(case.security.wind_reserve_fraction, renewables[r].forecast_uncertainty_fraction)
+            for r in m.R
+            if renewables[r].kind == "wind"
+        )
+        pv_req = sum(
+            m.renewable_dispatch[r, t] * max(case.security.pv_reserve_fraction, renewables[r].forecast_uncertainty_fraction)
+            for r in m.R
+            if renewables[r].kind == "pv"
+        )
+        return m.reserve_required[t] == load_req + wind_req + pv_req
+
+    model.reserve_required_def = Constraint(model.T, rule=reserve_required_rule)
 
     def reserve_rule(m: ConcreteModel, t: int) -> Any:
-        required = forecast["demand_kw"][t] * case.forecast.reserve_fraction
-        available = sum(generators[g].max_power_kw * m.unit_on[g, t] - m.power[g, t] for g in m.G)
-        available += sum(batteries[b].max_discharge_kw - m.discharge[b, t] for b in m.B)
-        available += case.grid.import_limit_kw - m.grid_import[t]
-        return m.reserve[t] == available
+        gen_res = sum(generators[g].max_power_kw * m.unit_on[g, t] - m.power[g, t] for g in m.G)
+        bat_res = sum(m.battery_reserve[b, t] for b in m.B)
+        fc_res = sum(m.fc_reserve[h, t] for h in m.H)
+        grid_res = 0.0 if case.grid.islanded else (case.grid.import_limit_kw - m.grid_import[t])
+        return m.reserve[t] == gen_res + bat_res + fc_res + grid_res
 
     model.reserve_definition = Constraint(model.T, rule=reserve_rule)
-    model.reserve_requirement = Constraint(model.T, rule=lambda m, t: m.reserve[t] >= forecast["demand_kw"][t] * case.forecast.reserve_fraction)
-    model.lost_load_limit = Constraint(model.T, rule=lambda m, t: m.lost_load[t] <= forecast["demand_kw"][t] * 0.5)
+    model.reserve_requirement = Constraint(
+        model.T, rule=lambda m, t: m.reserve[t] + m.reserve_shortfall[t] >= m.reserve_required[t]
+    )
 
+    # 7.2 构网型电源在线容量支撑约束（保障孤岛电压与频率惯量稳定）
+    def grid_forming_ratio_rule(m: ConcreteModel, t: int) -> Any:
+        gf_online = (
+            sum(generators[g].max_power_kw * m.unit_on[g, t] for g in m.G if generators[g].grid_forming)
+            + sum(batteries[b].max_discharge_kw for b in m.B if batteries[b].grid_forming)
+            + sum(hydrogens[h].fuel_cell.max_power_kw * m.fc_on[h, t] for h in m.H if hydrogens[h].fuel_cell.grid_forming)
+        )
+        total_load = forecast["demand_kw"][t] + sum(m.flex_power[f, t] for f in m.F)
+        return gf_online + m.grid_forming_shortfall[t] >= case.security.min_grid_forming_ratio * total_load
+
+    def grid_forming_min_rule(m: ConcreteModel, t: int) -> Any:
+        gf_online = (
+            sum(generators[g].max_power_kw * m.unit_on[g, t] for g in m.G if generators[g].grid_forming)
+            + sum(batteries[b].max_discharge_kw for b in m.B if batteries[b].grid_forming)
+            + sum(hydrogens[h].fuel_cell.max_power_kw * m.fc_on[h, t] for h in m.H if hydrogens[h].fuel_cell.grid_forming)
+        )
+        return gf_online + m.grid_forming_shortfall[t] >= case.security.min_grid_forming_kw
+
+    model.grid_forming_ratio_req = Constraint(model.T, rule=grid_forming_ratio_rule)
+    model.grid_forming_min_req = Constraint(model.T, rule=grid_forming_min_rule)
+
+    # 7.3 应急失负荷安全上限
+    model.lost_load_limit = Constraint(
+        model.T, rule=lambda m, t: m.lost_load[t] <= forecast["demand_kw"][t] * case.security.max_lost_load_fraction
+    )
+
+    # 7.4 全站实时有功功率平衡
     def power_balance_rule(m: ConcreteModel, t: int) -> Any:
-        generation = sum(m.power[g, t] for g in m.G)
-        renewable = sum(m.renewable_dispatch[r, t] for r in m.R)
-        battery = sum(m.discharge[b, t] - m.charge[b, t] for b in m.B)
-        flexible = sum(m.flex_power[f, t] for f in m.F)
-        return generation + renewable + battery + m.grid_import[t] + m.lost_load[t] == forecast["demand_kw"][t] + flexible + m.grid_export[t]
+        diesel_gen = sum(m.power[g, t] for g in m.G)
+        ren_gen = sum(m.renewable_dispatch[r, t] for r in m.R)
+        bat_net = sum(m.discharge[b, t] - m.charge[b, t] for b in m.B)
+        h2_net = sum(m.fc_power[h, t] - m.ely_power[h, t] for h in m.H)
+        flex_load = sum(m.flex_power[f, t] for f in m.F)
+        return (
+            diesel_gen + ren_gen + bat_net + h2_net + m.grid_import[t] + m.lost_load[t]
+            == forecast["demand_kw"][t] + flex_load + m.grid_export[t]
+        )
 
     model.power_balance = Constraint(model.T, rule=power_balance_rule)
 
+    # ==========================
+    # 8. 上级调度基线偏差跟踪
+    # ==========================
     baseline_deviation = None
-    if baseline:
+    if effective_baseline:
         baseline_deviation = Var(model.G, model.T, domain=NonNegativeReals)
         model.baseline_deviation = baseline_deviation
-        model.baseline_upper = Constraint(model.G, model.T, rule=lambda m, g, t: m.baseline_deviation[g, t] >= m.power[g, t] - baseline.get(g, [0.0] * horizon.steps)[t])
-        model.baseline_lower = Constraint(model.G, model.T, rule=lambda m, g, t: m.baseline_deviation[g, t] >= baseline.get(g, [0.0] * horizon.steps)[t] - m.power[g, t])
+
+        def _base_val(g: str, t: int) -> float:
+            series = effective_baseline.get(g)
+            if not series:
+                return 0.0
+            return float(series[min(t, len(series) - 1)])
+
+        model.baseline_upper = Constraint(model.G, model.T, rule=lambda m, g, t: m.baseline_deviation[g, t] >= m.power[g, t] - _base_val(g, t))
+        model.baseline_lower = Constraint(model.G, model.T, rule=lambda m, g, t: m.baseline_deviation[g, t] >= _base_val(g, t) - m.power[g, t])
+
+    # ==========================
+    # 9. 新能源优先与最小化柴油消耗综合目标函数
+    # ==========================
+    soc_w = guidance.battery_soc_weight if guidance else 5.0
+    h2_w = guidance.hydrogen_level_weight if guidance else 72.0
+    dev_w = guidance.generator_deviation_weight if guidance else 0.25
 
     def objective_rule(m: ConcreteModel) -> Any:
-        fuel_cost = sum(m.fuel_lph[g, t] * generators[g].fuel_price_per_liter * horizon.step_hours for g in m.G for t in m.T)
-        startup_cost = sum(generators[g].startup_cost * m.startup[g, t] + generators[g].shutdown_cost * m.shutdown[g, t] for g in m.G for t in m.T)
-        grid_cost = sum(case.grid.import_price_per_kwh * m.grid_import[t] * horizon.step_hours - case.grid.export_price_per_kwh * m.grid_export[t] * horizon.step_hours for t in m.T)
-        storage_cost = sum(batteries[b].degradation_cost_per_kwh * (m.charge[b, t] + m.discharge[b, t]) * horizon.step_hours for b in m.B for t in m.T)
-        curtail_cost = sum(0.08 * m.renewable_curtailment[r, t] * horizon.step_hours for r in m.R for t in m.T)
-        reserve_cost = sum(0.01 * m.reserve[t] * horizon.step_hours for t in m.T)
-        lost_cost = sum(10000.0 * m.lost_load[t] * horizon.step_hours for t in m.T)
-        deviation_cost = 0 if baseline_deviation is None else sum(0.2 * m.baseline_deviation[g, t] for g in m.G for t in m.T)
-        return fuel_cost + startup_cost + grid_cost + storage_cost + curtail_cost + reserve_cost + lost_cost + deviation_cost
+        # 1) 柴油消耗成本 + 启停成本（极地高燃油综合成本，自然优先减少柴油发电）
+        fuel_cost = sum(m.fuel_lph[g, t] * generators[g].fuel_price_per_liter * dt for g in m.G for t in m.T)
+        dg_startup_cost = sum(
+            generators[g].startup_cost * m.startup[g, t] + generators[g].shutdown_cost * m.shutdown[g, t]
+            for g in m.G
+            for t in m.T
+        )
+        # 2) 新能源弃电惩罚（高于储能与氢能边际损耗，严格驱动新能源优先消纳）
+        curtail_cost = sum(
+            max(renewables[r].curtailment_cost_per_kwh, case.security.renewable_curtailment_penalty)
+            * m.renewable_curtailment[r, t]
+            * dt
+            for r in m.R
+            for t in m.T
+        )
+        # 3) 储能循环退化成本与氢能运维/启停成本
+        storage_cost = sum(
+            batteries[b].degradation_cost_per_kwh * (m.charge[b, t] + m.discharge[b, t]) * dt
+            for b in m.B
+            for t in m.T
+        )
+        h2_cost = sum(
+            hydrogens[h].electrolyzer.om_cost_per_kwh * m.ely_power[h, t] * dt
+            + hydrogens[h].electrolyzer.startup_cost * m.ely_startup[h, t]
+            + hydrogens[h].fuel_cell.om_cost_per_kwh * m.fc_power[h, t] * dt
+            + hydrogens[h].fuel_cell.startup_cost * m.fc_startup[h, t]
+            for h in m.H
+            for t in m.T
+        )
+        # 4) 柔性负荷调节平滑成本
+        flex_cost = sum(
+            flex_loads[f].adjustment_cost_per_kwh * (m.flex_dev_pos[f, t] + m.flex_dev_neg[f, t]) * dt
+            for f in m.F
+            for t in m.T
+        )
+        # 5) 联络线购售电成本（孤岛模式下为 0）
+        grid_cost = (
+            0.0
+            if case.grid.islanded
+            else sum(
+                case.grid.import_price_per_kwh * m.grid_import[t] * dt
+                - case.grid.export_price_per_kwh * m.grid_export[t] * dt
+                for t in m.T
+            )
+        )
+        # 6) 跨层末态储氢与储能引导（欠储惩罚高，超额储存绿氢/绿电施以极低权重，鼓励多消纳新能源）
+        terminal_cost = sum(soc_w * m.bat_term_neg[b] + 0.15 * soc_w * m.bat_term_pos[b] for b in m.B) + sum(
+            h2_w * m.h2_term_neg[h] + 0.10 * h2_w * m.h2_term_pos[h] for h in m.H
+        )
+        # 7) 上级计划基线偏离惩罚
+        deviation_cost = 0.0 if baseline_deviation is None else sum(dev_w * m.baseline_deviation[g, t] * dt for g in m.G for t in m.T)
+        # 8) 电网安全硬指标超高罚项（失负荷、旋转备用缺口、构网支撑缺口）
+        safety_cost = sum(
+            case.security.lost_load_penalty * m.lost_load[t] * dt
+            + 5000.0 * m.reserve_shortfall[t] * dt
+            + 8000.0 * m.grid_forming_shortfall[t] * dt
+            for t in m.T
+        )
+        return (
+            fuel_cost
+            + dg_startup_cost
+            + curtail_cost
+            + storage_cost
+            + h2_cost
+            + flex_cost
+            + grid_cost
+            + terminal_cost
+            + deviation_cost
+            + safety_cost
+        )
 
     model.objective = Objective(rule=objective_rule, sense=minimize)
     return model

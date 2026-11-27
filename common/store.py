@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import threading
@@ -16,12 +17,21 @@ from .schemas import (
     Forecast,
     FuelCurvePoint,
     GridConnection,
+    GridSecurityConfig,
+    HydrogenSystem,
     PlanResult,
     Renewable,
+    RuntimeState,
 )
 
 
 SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS station_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    station_name TEXT NOT NULL,
+    fuel_price_per_liter REAL NOT NULL DEFAULT 14.5,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS diesel_generators (
     id TEXT PRIMARY KEY,
     payload TEXT NOT NULL,
@@ -44,6 +54,11 @@ CREATE TABLE IF NOT EXISTS batteries (
     payload TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS hydrogen_systems (
+    id TEXT PRIMARY KEY,
+    payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS flexible_loads (
     id TEXT PRIMARY KEY,
     payload TEXT NOT NULL,
@@ -54,7 +69,17 @@ CREATE TABLE IF NOT EXISTS grid_connections (
     payload TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS security_configs (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS forecasts (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runtime_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     payload TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -78,7 +103,9 @@ CREATE TABLE IF NOT EXISTS control_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     auto_hourly_enabled INTEGER NOT NULL DEFAULT 1,
     last_published_plan_id TEXT,
-    last_executed_plan_id TEXT
+    last_executed_plan_id TEXT,
+    active_weekly_plan_id TEXT,
+    active_daily_plan_id TEXT
 );
 CREATE TABLE IF NOT EXISTS audit_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -95,7 +122,7 @@ def _now() -> str:
 
 
 class ScheduleStore:
-    """SQLite repository shared by the optimizer and the web API."""
+    """共享 SQLite 持久化仓库，支持风-光-氢-储-柴-荷资产、三层计划、实时状态与审计日志。"""
 
     def __init__(self, db_path: str | Path | None = None):
         default_path = Path(__file__).resolve().parents[1] / "data" / "schedule.db"
@@ -114,6 +141,12 @@ class ScheduleStore:
     def _initialize(self) -> None:
         with self._lock, self._connect() as connection:
             connection.executescript(SCHEMA_SQL)
+            # 兼容既有数据库升级补齐 control_state 新列
+            cols = {row["name"] for row in connection.execute("PRAGMA table_info(control_state)").fetchall()}
+            if "active_weekly_plan_id" not in cols:
+                connection.execute("ALTER TABLE control_state ADD COLUMN active_weekly_plan_id TEXT")
+            if "active_daily_plan_id" not in cols:
+                connection.execute("ALTER TABLE control_state ADD COLUMN active_daily_plan_id TEXT")
             connection.execute("INSERT OR IGNORE INTO control_state(id) VALUES (1)")
             connection.commit()
 
@@ -121,18 +154,43 @@ class ScheduleStore:
         timestamp = _now()
         with self._lock, self._connect() as connection:
             connection.execute("DELETE FROM fuel_curve_points")
-            for table in ("diesel_generators", "renewables", "batteries", "flexible_loads"):
+            for table in ("diesel_generators", "renewables", "batteries", "hydrogen_systems", "flexible_loads"):
                 connection.execute(f"DELETE FROM {table}")
+            connection.execute(
+                "INSERT OR REPLACE INTO station_meta(id,station_name,fuel_price_per_liter,updated_at) VALUES(1,?,?,?)",
+                (case.station_name, case.fuel_price_per_liter, timestamp),
+            )
             for generator in case.generators:
-                connection.execute("INSERT INTO diesel_generators(id,payload,updated_at) VALUES(?,?,?)", (generator.id, generator.model_dump_json(), timestamp))
+                connection.execute(
+                    "INSERT INTO diesel_generators(id,payload,updated_at) VALUES(?,?,?)",
+                    (generator.id, generator.model_dump_json(), timestamp),
+                )
                 connection.executemany(
                     "INSERT INTO fuel_curve_points(generator_id,point_index,power_kw,liters_per_hour) VALUES(?,?,?,?)",
                     [(generator.id, index, point.power_kw, point.liters_per_hour) for index, point in enumerate(generator.fuel_curve)],
                 )
-            for table, values in (("renewables", case.renewables), ("batteries", case.batteries), ("flexible_loads", case.flexible_loads)):
-                connection.executemany(f"INSERT INTO {table}(id,payload,updated_at) VALUES(?,?,?)", [(item.id, item.model_dump_json(), timestamp) for item in values])
-            connection.execute("INSERT OR REPLACE INTO grid_connections(id,payload,updated_at) VALUES(1,?,?)", (case.grid.model_dump_json(), timestamp))
-            connection.execute("INSERT OR REPLACE INTO forecasts(id,payload,updated_at) VALUES(1,?,?)", (case.forecast.model_dump_json(), timestamp))
+            for table, values in (
+                ("renewables", case.renewables),
+                ("batteries", case.batteries),
+                ("hydrogen_systems", case.hydrogen_systems),
+                ("flexible_loads", case.flexible_loads),
+            ):
+                connection.executemany(
+                    f"INSERT INTO {table}(id,payload,updated_at) VALUES(?,?,?)",
+                    [(item.id, item.model_dump_json(), timestamp) for item in values],
+                )
+            connection.execute(
+                "INSERT OR REPLACE INTO grid_connections(id,payload,updated_at) VALUES(1,?,?)",
+                (case.grid.model_dump_json(), timestamp),
+            )
+            connection.execute(
+                "INSERT OR REPLACE INTO security_configs(id,payload,updated_at) VALUES(1,?,?)",
+                (case.security.model_dump_json(), timestamp),
+            )
+            connection.execute(
+                "INSERT OR REPLACE INTO forecasts(id,payload,updated_at) VALUES(1,?,?)",
+                (case.forecast.model_dump_json(), timestamp),
+            )
             connection.commit()
 
     def load_case(self) -> CaseData | None:
@@ -142,23 +200,51 @@ class ScheduleStore:
             forecast_row = connection.execute("SELECT payload FROM forecasts WHERE id=1").fetchone()
             if not generator_rows or grid_row is None or forecast_row is None:
                 return None
+
+            meta_row = connection.execute("SELECT station_name, fuel_price_per_liter FROM station_meta WHERE id=1").fetchone()
+            security_row = connection.execute("SELECT payload FROM security_configs WHERE id=1").fetchone()
+
             generators = [DieselGenerator.model_validate_json(row["payload"]) for row in generator_rows]
-            points = connection.execute("SELECT generator_id,point_index,power_kw,liters_per_hour FROM fuel_curve_points ORDER BY generator_id,point_index").fetchall()
+            points = connection.execute(
+                "SELECT generator_id,point_index,power_kw,liters_per_hour FROM fuel_curve_points ORDER BY generator_id,point_index"
+            ).fetchall()
             point_map: dict[str, list[FuelCurvePoint]] = {}
             for row in points:
-                point_map.setdefault(row["generator_id"], []).append(FuelCurvePoint(power_kw=row["power_kw"], liters_per_hour=row["liters_per_hour"]))
+                point_map.setdefault(row["generator_id"], []).append(
+                    FuelCurvePoint(power_kw=row["power_kw"], liters_per_hour=row["liters_per_hour"])
+                )
             generators = [generator.model_copy(update={"fuel_curve": point_map.get(generator.id, generator.fuel_curve)}) for generator in generators]
+
             renewables = [Renewable.model_validate_json(row["payload"]) for row in connection.execute("SELECT payload FROM renewables ORDER BY id")]
             batteries = [Battery.model_validate_json(row["payload"]) for row in connection.execute("SELECT payload FROM batteries ORDER BY id")]
+            hydrogens = [HydrogenSystem.model_validate_json(row["payload"]) for row in connection.execute("SELECT payload FROM hydrogen_systems ORDER BY id")]
             flexible_loads = [FlexibleLoad.model_validate_json(row["payload"]) for row in connection.execute("SELECT payload FROM flexible_loads ORDER BY id")]
+
             return CaseData(
+                station_name=meta_row["station_name"] if meta_row else "南极秦岭站高比例新能源微电网",
+                fuel_price_per_liter=float(meta_row["fuel_price_per_liter"]) if meta_row else generators[0].fuel_price_per_liter,
                 generators=generators,
                 renewables=renewables,
                 batteries=batteries,
+                hydrogen_systems=hydrogens,
                 flexible_loads=flexible_loads,
                 grid=GridConnection.model_validate_json(grid_row["payload"]),
+                security=GridSecurityConfig.model_validate_json(security_row["payload"]) if security_row else GridSecurityConfig(),
                 forecast=Forecast.model_validate_json(forecast_row["payload"]),
             )
+
+    def save_runtime_state(self, state: RuntimeState) -> None:
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO runtime_state(id,payload,updated_at) VALUES(1,?,?)",
+                (state.model_dump_json(), _now()),
+            )
+            connection.commit()
+
+    def load_runtime_state(self) -> RuntimeState | None:
+        with self._lock, self._connect() as connection:
+            row = connection.execute("SELECT payload FROM runtime_state WHERE id=1").fetchone()
+            return None if row is None else RuntimeState.model_validate_json(row["payload"])
 
     def save_plan(self, plan: PlanResult) -> None:
         report = plan.solver_report
@@ -167,9 +253,20 @@ class ScheduleStore:
                 """INSERT OR REPLACE INTO plans
                 (plan_id,kind,horizon_steps,interval_minutes,status,solver,objective,mip_gap,elapsed_seconds,total_liters,created_at,payload)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (plan.plan_id, plan.kind.value, plan.horizon_steps, plan.interval_minutes, plan.status,
-                 report.solver, report.objective, report.mip_gap, report.elapsed_seconds,
-                 plan.fuel_summary.total_liters, plan.created_at, plan.model_dump_json()),
+                (
+                    plan.plan_id,
+                    plan.kind.value,
+                    plan.horizon_steps,
+                    plan.interval_minutes,
+                    plan.status,
+                    report.solver,
+                    report.objective,
+                    report.mip_gap,
+                    report.elapsed_seconds,
+                    plan.fuel_summary.total_liters,
+                    plan.created_at,
+                    plan.model_dump_json(),
+                ),
             )
             connection.commit()
 
@@ -181,29 +278,58 @@ class ScheduleStore:
     def list_plans(self, kind: str | None = None, limit: int = 20) -> list[PlanResult]:
         with self._lock, self._connect() as connection:
             if kind:
-                rows = connection.execute("SELECT payload FROM plans WHERE kind=? ORDER BY created_at DESC LIMIT ?", (kind, limit)).fetchall()
+                rows = connection.execute(
+                    "SELECT payload FROM plans WHERE kind=? ORDER BY created_at DESC LIMIT ?", (kind, limit)
+                ).fetchall()
             else:
                 rows = connection.execute("SELECT payload FROM plans ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
             return [PlanResult.model_validate_json(row["payload"]) for row in rows]
 
     def control_state(self) -> ControlState:
         with self._lock, self._connect() as connection:
-            row = connection.execute("SELECT auto_hourly_enabled,last_published_plan_id,last_executed_plan_id FROM control_state WHERE id=1").fetchone()
+            row = connection.execute(
+                "SELECT auto_hourly_enabled,last_published_plan_id,last_executed_plan_id,active_weekly_plan_id,active_daily_plan_id FROM control_state WHERE id=1"
+            ).fetchone()
             if row is None:
                 return ControlState()
-            return ControlState(auto_hourly_enabled=bool(row["auto_hourly_enabled"]), last_published_plan_id=row["last_published_plan_id"], last_executed_plan_id=row["last_executed_plan_id"])
+            return ControlState(
+                auto_hourly_enabled=bool(row["auto_hourly_enabled"]),
+                last_published_plan_id=row["last_published_plan_id"],
+                last_executed_plan_id=row["last_executed_plan_id"],
+                active_weekly_plan_id=row["active_weekly_plan_id"],
+                active_daily_plan_id=row["active_daily_plan_id"],
+            )
 
     def update_control(self, state: ControlState) -> None:
         with self._lock, self._connect() as connection:
-            connection.execute("UPDATE control_state SET auto_hourly_enabled=?,last_published_plan_id=?,last_executed_plan_id=? WHERE id=1", (int(state.auto_hourly_enabled), state.last_published_plan_id, state.last_executed_plan_id))
+            connection.execute(
+                """UPDATE control_state
+                SET auto_hourly_enabled=?,last_published_plan_id=?,last_executed_plan_id=?,active_weekly_plan_id=?,active_daily_plan_id=?
+                WHERE id=1""",
+                (
+                    int(state.auto_hourly_enabled),
+                    state.last_published_plan_id,
+                    state.last_executed_plan_id,
+                    state.active_weekly_plan_id,
+                    state.active_daily_plan_id,
+                ),
+            )
             connection.commit()
 
     def add_event(self, event: ControlEvent) -> None:
         with self._lock, self._connect() as connection:
-            connection.execute("INSERT INTO audit_events(action,plan_id,detail,created_at) VALUES(?,?,?,?)", (event.action, event.plan_id, event.detail, event.created_at))
+            connection.execute(
+                "INSERT INTO audit_events(action,plan_id,detail,created_at) VALUES(?,?,?,?)",
+                (event.action, event.plan_id, event.detail, event.created_at),
+            )
             connection.commit()
 
     def list_events(self, limit: int = 100) -> list[ControlEvent]:
         with self._lock, self._connect() as connection:
-            rows = connection.execute("SELECT action,plan_id,detail,created_at FROM audit_events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-            return [ControlEvent(action=row["action"], plan_id=row["plan_id"], detail=row["detail"], created_at=row["created_at"]) for row in rows]
+            rows = connection.execute(
+                "SELECT action,plan_id,detail,created_at FROM audit_events ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [
+                ControlEvent(action=row["action"], plan_id=row["plan_id"], detail=row["detail"], created_at=row["created_at"])
+                for row in rows
+            ]

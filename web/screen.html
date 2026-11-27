@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="nord-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>南极秦岭站微电网大屏可视化主页面</title>
+  <link rel="stylesheet" href="/static/screen.css">
+</head>
+<body>
+<div id="screen-app">
+  <header class="sc-topbar">
+    <div class="sc-brand">
+      <svg class="sc-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M12 2L2 19h20L12 2z"/>
+        <circle cx="12" cy="14" r="2"/>
+      </svg>
+      <h1 data-i18n="sc.title">南极秦岭站高比例新能源微电网大屏</h1>
+      <span id="sc-mode" class="pill pill-ok" data-i18n="mode.islanded">孤岛模式</span>
+      <span id="sc-clock" class="mono-dim">--:--:--</span>
+    </div>
+
+    <nav class="sc-switcher" id="sc-switcher" role="tablist">
+      <button class="sw-btn active" data-screen="system" data-i18n="sc.system">整站全景</button>
+      <button class="sw-btn" data-screen="weekly" data-i18n="sc.weekly">周前大屏</button>
+      <button class="sw-btn" data-screen="daily" data-i18n="sc.daily">日前大屏</button>
+      <button class="sw-btn" data-screen="intraday" data-i18n="sc.intraday">日内滚动</button>
+    </nav>
+
+    <div class="sc-actions">
+      <select id="sc-solver" class="ctl-select" title="MILP Solver">
+        <option value="highs">HiGHS</option>
+        <option value="cplex">CPLEX</option>
+        <option value="cbc">CBC</option>
+      </select>
+      <button id="sc-btn-cascade" class="btn btn-primary" data-i18n="action.cascade">三层联动</button>
+      <button id="sc-btn-tour" class="btn btn-sm" data-i18n="action.tour_off">轮巡:关</button>
+      <button id="sc-btn-full" class="btn btn-sm" data-i18n="action.fullscreen">全屏</button>
+      <button id="sc-btn-theme" class="btn btn-sm"><span id="sc-theme-lbl">北欧极夜</span></button>
+      <select id="sc-lang" class="ctl-select" aria-label="Language">
+        <option value="zh-CN">中文</option>
+        <option value="en-US">English</option>
+        <option value="ru-RU">Русский</option>
+      </select>
+      <a href="/" class="btn btn-sm link-btn" data-i18n="action.console">控制台</a>
+    </div>
+  </header>
+
+  <div class="sc-kpi-strip">
+    <div class="kpi-cell"><span data-i18n="kpi.pen">绿电渗透</span><strong id="sk-pen">—</strong><small>%</small></div>
+    <div class="kpi-cell"><span data-i18n="kpi.util">消纳率</span><strong id="sk-util">—</strong><small>%</small></div>
+    <div class="kpi-cell"><span data-i18n="kpi.diesel">柴油消耗</span><strong id="sk-diesel">—</strong><small>L</small></div>
+    <div class="kpi-cell"><span data-i18n="kpi.saved">估算节油</span><strong id="sk-saved">—</strong><small>L</small></div>
+    <div class="kpi-cell"><span data-i18n="kpi.carbon">减碳量</span><strong id="sk-carbon">—</strong><small>kg</small></div>
+    <div class="kpi-cell"><span data-i18n="kpi.h2">储氢余量</span><strong id="sk-h2">—</strong><small>kg</small></div>
+    <div class="kpi-cell"><span data-i18n="kpi.soc">储能 SOC</span><strong id="sk-soc">—</strong><small>%</small></div>
+    <div class="kpi-cell"><span data-i18n="kpi.zero">零柴时段</span><strong id="sk-zero">—</strong><small>%</small></div>
+    <div class="kpi-cell"><span data-i18n="kpi.sec">电网安全</span><span id="sk-sec" class="pill pill-info">—</span></div>
+  </div>
+
+  <main class="sc-main">
+    <!-- ==================== 1. 整站全景大屏 ==================== -->
+    <section id="view-system" class="sc-view active">
+      <div class="sys-top-grid">
+        <!-- 左翼：三层对比与能源结构 -->
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="sys.tier_cmp">三层协同运行对比</h2>
+            <span id="sys-plan-tag" class="mono-dim">—</span>
+          </div>
+          <div class="table-wrap compact-tbl">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th data-i18n="col.tier">层级</th>
+                  <th class="num" data-i18n="col.pen">渗透 (%)</th>
+                  <th class="num" data-i18n="col.util">消纳 (%)</th>
+                  <th class="num" data-i18n="col.diesel">柴油 (L)</th>
+                  <th data-i18n="col.sec">安全</th>
+                </tr>
+              </thead>
+              <tbody id="sys-tier-tbody"></tbody>
+            </table>
+          </div>
+          <div class="panel-subhead" data-i18n="sys.mix">一次电源发电结构</div>
+          <div id="sys-mix-bars" class="bar-list"></div>
+        </div>
+
+        <!-- 中枢：动态多能流 SVG 微电网拓扑 -->
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="sys.topology">秦岭站风-光-氢-储-柴-荷多能流拓扑</h2>
+            <div class="inline-tools">
+              <div class="seg-group" id="sys-src-seg">
+                <button class="seg active" data-src="weekly" data-i18n="tier.weekly">周前</button>
+                <button class="seg" data-src="daily" data-i18n="tier.daily">日前</button>
+                <button class="seg" data-src="hourly" data-i18n="tier.hourly">日内</button>
+              </div>
+              <button id="sys-play-btn" class="btn btn-xs">▶</button>
+              <input id="sys-step-slider" type="range" min="0" max="0" value="0" class="step-slider">
+              <span id="sys-step-lbl" class="mono-dim">T0</span>
+            </div>
+          </div>
+          <div class="topo-wrap" id="sys-topo-wrap">
+            <svg id="sys-topo-svg" viewBox="0 0 820 330" preserveAspectRatio="xMidYMid meet"></svg>
+          </div>
+        </div>
+
+        <!-- 右翼：氢储液位与孤岛安全裕度 -->
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="sys.storage_sec">氢储液位与孤岛安全裕度</h2>
+          </div>
+          <div class="tank-gauges" id="sys-gauges"></div>
+          <div class="panel-subhead" data-i18n="sys.sec_bars">安全边界余量</div>
+          <div id="sys-sec-bars" class="bar-list"></div>
+          <div class="panel-subhead" data-i18n="sys.unit_status">当前步长机组出力</div>
+          <div id="sys-unit-grid" class="unit-grid"></div>
+        </div>
+      </div>
+
+      <div class="sc-panel sys-bottom">
+        <div class="panel-head">
+          <h2 data-i18n="sys.trend">全站源-氢-储-柴-荷联合运行曲线</h2>
+          <span id="sys-trend-meta" class="mono-dim">—</span>
+        </div>
+        <div class="canvas-wrap"><canvas id="cv-sys-trend"></canvas></div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. 周前调度大屏 ==================== -->
+    <section id="view-weekly" class="sc-view">
+      <div class="tier-row-top">
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="wk.balance">7日（168 × 1h）全景风光氢储柴功率平衡</h2>
+            <div class="inline-tools">
+              <span id="wk-meta" class="mono-dim">—</span>
+              <button id="wk-solve-btn" class="btn btn-primary btn-xs" data-i18n="action.solve_weekly">求解周前</button>
+            </div>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-wk-balance"></canvas></div>
+        </div>
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="wk.daily_bars">D1–D7 分日绿电 / 制氢 / 柴油对比</h2>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-wk-bars"></canvas></div>
+        </div>
+      </div>
+      <div class="tier-row-bot">
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="wk.h2_soc">跨日储氢罐 (kg) &amp; 储能 SOC (%) 大循环轨迹</h2>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-wk-h2soc"></canvas></div>
+        </div>
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="wk.gantt">168h 关键机组启停甘特图与累计油耗</h2>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-wk-gantt"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 日前调度大屏 ==================== -->
+    <section id="view-daily" class="sc-view">
+      <div class="tier-row-top">
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="dy.balance">24h（96 × 15m）精细化多能功率平衡</h2>
+            <div class="inline-tools">
+              <select id="dy-day-sel" class="ctl-select ctl-xs">
+                <option value="0">D1</option>
+                <option value="1">D2</option>
+                <option value="2">D3</option>
+                <option value="3">D4</option>
+                <option value="4">D5</option>
+                <option value="5">D6</option>
+                <option value="6">D7</option>
+              </select>
+              <span id="dy-meta" class="mono-dim">—</span>
+              <button id="dy-solve-btn" class="btn btn-primary btn-xs" data-i18n="action.solve_daily">求解日前</button>
+            </div>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-dy-balance"></canvas></div>
+        </div>
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="dy.guidance">周前引导目标跟踪与柴油消耗</h2>
+          </div>
+          <div id="dy-guide-bars" class="bar-list"></div>
+          <div class="canvas-wrap"><canvas id="cv-dy-fuel"></canvas></div>
+        </div>
+      </div>
+      <div class="tier-row-bot">
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="dy.loads">分级负荷响应（刚性基荷 / 柔性电采暖 / 可平移科研）</h2>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-dy-loads"></canvas></div>
+        </div>
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="dy.reserve">96点孤岛旋转备用安全走廊（可用备用 vs 动态需求）</h2>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-dy-reserve"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. 日内滚动大屏 ==================== -->
+    <section id="view-intraday" class="sc-view">
+      <div class="tier-row-top">
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="id.stitch">已执行轨迹 + 未来 16×15m 滚动窗口（高亮首步 T0）</h2>
+            <div class="inline-tools">
+              <select id="id-roll-steps" class="ctl-select ctl-xs">
+                <option value="4">4×15m</option>
+                <option value="8" selected>8×15m</option>
+                <option value="16">16×15m</option>
+              </select>
+              <select id="id-wind-delta" class="ctl-select ctl-xs">
+                <option value="0">Wind 0%</option>
+                <option value="-0.15">Wind -15%</option>
+                <option value="-0.30">Wind -30%</option>
+                <option value="0.15">Wind +15%</option>
+              </select>
+              <button id="id-step-btn" class="btn btn-primary btn-xs" data-i18n="action.solve_hourly">单步滚动</button>
+              <button id="id-sim-btn" class="btn btn-xs" data-i18n="action.sim_rolling">闭环仿真</button>
+            </div>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-id-stitch"></canvas></div>
+        </div>
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="id.exec_cmd">当前执行步（T0）精确下发定值</h2>
+            <span id="id-meta" class="mono-dim">—</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th data-i18n="col.device">设备 / 资源</th>
+                  <th data-i18n="col.state">状态</th>
+                  <th class="num" data-i18n="col.setpoint">下发定值</th>
+                </tr>
+              </thead>
+              <tbody id="id-cmd-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="tier-row-bot">
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="id.h2soc">滚动窗口实时 SOC (%) &amp; 储氢 (kg) 动态轨迹</h2>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-id-h2soc"></canvas></div>
+        </div>
+        <div class="sc-panel">
+          <div class="panel-head">
+            <h2 data-i18n="id.contrib">扰动吸收与多能实时贡献分解</h2>
+          </div>
+          <div class="canvas-wrap"><canvas id="cv-id-contrib"></canvas></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="sc-footer">
+    <span id="sc-status-left">SQLite: schedule.db</span>
+    <span id="sc-toast">就绪</span>
+  </footer>
+</div>
+
+<script src="/static/screen.js"></script>
+</body>
+</html>
