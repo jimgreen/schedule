@@ -80,6 +80,12 @@ def test_portal_has_cockpit_home_dual_mode_sidebar_and_four_screens():
         "cv-home-wk",
         "cv-home-dy",
         "cv-home-id",
+        "nav-tree-group",
+        "nav-tree-children",
+        "sys-polar-banner",
+        "wk-polar-banner",
+        "dy-polar-banner",
+        "id-polar-banner",
     ):
         assert marker in html, f"门户缺少关键元素: {marker}"
 

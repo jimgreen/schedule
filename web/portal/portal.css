@@ -40,8 +40,8 @@ body.view-home .cockpit-bg-img {
   filter: brightness(0.42) blur(2px) saturate(0.92);
 }
 body:not(.view-home) .cockpit-bg-img {
-  filter: brightness(0.24) blur(7px) saturate(0.85);
-  transform: scale(1.03);
+  filter: brightness(0.32) blur(4px) saturate(0.92);
+  transform: scale(1.02);
 }
 html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
 
@@ -227,29 +227,93 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   background: var(--bg-subtle);
   color: var(--accent);
 }
-.nav-sublinks {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
-  padding: 0 4px 4px 26px;
+.nav-tree-group {
+  display: flex;
+  flex-direction: column;
 }
-.nav-sublinks a {
-  height: 20px;
+.nav-tree-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.nav-tree-main {
+  flex: 1;
+  min-width: 0;
+}
+.nav-caret {
+  width: 24px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
-  border: var(--border);
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  font-size: 10.5px;
-  text-decoration: none;
-  white-space: nowrap;
+  font-size: 11px;
+  transition: transform 160ms ease, color 140ms ease, background 140ms ease;
 }
-.nav-sublinks a:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+.nav-caret:hover { background: var(--bg-hover); color: var(--accent); }
+.nav-tree-group:not(.is-open) .nav-caret { transform: rotate(-90deg); }
+
+.nav-tree-children {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 17px;
+  padding-left: 10px;
+  border-left: 1px dashed var(--border-strong);
+}
+.nav-tree-group:not(.is-open) .nav-tree-children { display: none; }
+
+.nav-tree-leaf {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 25px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  text-decoration: none;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+.nav-tree-leaf::before {
+  content: "";
+  position: absolute;
+  left: -10px;
+  top: 50%;
+  width: 8px;
+  height: 1px;
+  background: var(--border-strong);
+}
+.nav-tree-leaf .leaf-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  flex-shrink: 0;
+}
+.nav-tree-leaf:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.nav-tree-leaf:hover .leaf-dot { background: var(--accent); }
+.nav-tree-leaf.active {
   background: var(--bg-selected);
+  color: var(--accent);
+  font-weight: 600;
+}
+.nav-tree-leaf.active .leaf-dot {
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
 }
 .sub-link-grp {
   display: inline-flex;
@@ -487,8 +551,78 @@ html[data-color-scheme="light"] .home-glass {
 }
 .tier-foot .btn { justify-content: center; padding: 0 4px; font-size: 11px; }
 
-/* ==================== 面板、网格与通用数据表 ==================== */
+/* ==================== 面板、极地气象态势条与全息毛玻璃 ==================== */
+.polar-banner {
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px;
+  margin-bottom: 6px;
+  background: color-mix(in srgb, var(--bg-surface-solid) 86%, transparent);
+  border: var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-card);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+}
+html[data-color-scheme="light"] .polar-banner { background: var(--bg-surface); }
+.pb-group {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.pb-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 9px;
+  border-right: var(--border);
+  white-space: nowrap;
+}
+.pb-item:first-child { padding-left: 0; }
+.pb-item:last-child { border-right: 0; }
+.pb-item span { font-size: 11px; color: var(--text-secondary); }
+.pb-item strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.pb-item strong.is-accent { color: var(--accent); }
+.pb-item strong.is-ok { color: var(--ok); }
+.pb-item strong.is-warn { color: var(--warn); }
+.pb-item strong.is-danger { color: var(--danger); }
+.pb-item small { font-size: 10.5px; color: var(--text-secondary); }
+
+.polar-pulse {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 21px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.polar-pulse::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: polar-blink 1.6s ease-in-out infinite;
+}
+.polar-pulse.is-blizzard { background: var(--danger-soft); color: var(--danger); }
+.polar-pulse.is-katabatic { background: var(--ok-soft); color: var(--ok); }
+.polar-pulse.is-polar { background: var(--info-soft); color: var(--accent); }
+@keyframes polar-blink {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
+
 .sc-panel {
+  position: relative;
   background: var(--bg-surface);
   border: var(--border);
   border-radius: var(--radius-card);
@@ -499,6 +633,31 @@ html[data-color-scheme="light"] .home-glass {
   gap: 6px;
   min-height: 0;
   overflow: hidden;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.sc-panel.polar-glass {
+  background: color-mix(in srgb, var(--bg-surface-solid) 85%, transparent);
+  backdrop-filter: blur(10px);
+}
+.sc-panel.polar-glass::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--accent), var(--ok), transparent);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.sc-panel.polar-glass:hover {
+  border-color: var(--border-strong);
+}
+html[data-color-scheme="light"] .sc-panel.polar-glass {
+  background: var(--bg-surface);
+}
+html[data-color-scheme="light"] .sc-panel.polar-glass::after {
+  opacity: 0.35;
 }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; flex-shrink: 0; }
 .panel-subhead { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); flex-shrink: 0; }
