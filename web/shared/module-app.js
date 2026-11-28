@@ -334,13 +334,128 @@
     await selectMode(st.modeId);
   }
 
-  function renderEmptyDbState() {
+  function openManualCaseModal(onSaved) {
+    showModal({
+      title: '手工录入站区基础模型（写入 schedule.db）',
+      bodyHtml: `
+        <label>站点名称<input id="mc-name" type="text" placeholder="例如：秦岭站微电网"></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <label>风电装机 (kW)<input id="mc-wind" type="number" min="0" step="10" placeholder="如 150"></label>
+          <label>光伏装机 (kW)<input id="mc-pv" type="number" min="0" step="10" placeholder="如 170"></label>
+          <label>柴发最小功率 (kW)<input id="mc-dgmin" type="number" min="0" step="5" placeholder="如 70"></label>
+          <label>柴发最大功率 (kW)<input id="mc-dgmax" type="number" min="1" step="5" placeholder="如 300"></label>
+          <label>柴油价格 (¥/L)<input id="mc-price" type="number" min="0" step="0.5" placeholder="如 14.5"></label>
+          <label>储能电量 (kWh)<input id="mc-bcap" type="number" min="0" step="10" placeholder="0 表示不配"></label>
+          <label>储能功率上限 (kW)<input id="mc-bpwr" type="number" min="0" step="10" placeholder="如 100"></label>
+          <label>储能日动作次数<input id="mc-bcyc" type="number" min="0.5" step="0.5" placeholder="如 2"></label>
+          <label>基荷参考 (kW)<input id="mc-load" type="number" min="0" step="5" placeholder="如 60"></label>
+          <label>储氢容量 (kg)<input id="mc-h2" type="number" min="0" step="10" placeholder="0 表示不配"></label>
+        </div>
+      `,
+      onOk: async () => {
+        const station_name = ($('#mc-name').value || '').trim();
+        const dgMin = Number($('#mc-dgmin').value);
+        const dgMax = Number($('#mc-dgmax').value);
+        const price = Number($('#mc-price').value);
+        const windCap = Number($('#mc-wind').value) || 0;
+        const pvCap = Number($('#mc-pv').value) || 0;
+        const bCap = Number($('#mc-bcap').value) || 0;
+        const bPwr = Number($('#mc-bpwr').value) || 0;
+        const bCyc = Number($('#mc-bcyc').value) || 2;
+        const loadBase = Number($('#mc-load').value);
+        const h2Cap = Number($('#mc-h2').value) || 0;
+        if (!station_name) throw new Error('请输入站点名称');
+        if (!(dgMax > 0) || Number.isNaN(dgMin) || dgMin < 0 || dgMin > dgMax) throw new Error('请填写合法的柴发功率上下限');
+        if (Number.isNaN(price) || price < 0) throw new Error('请填写合法的柴油价格');
+        if (Number.isNaN(loadBase) || loadBase < 0) throw new Error('请填写基荷参考值（≥0）');
+        const p1 = Math.max(0.1, dgMin);
+        const pMid = +((p1 + dgMax) / 2).toFixed(2);
+        const payload = {
+          station_name,
+          fuel_price_per_liter: price,
+          generators: [{
+            id: 'dg1',
+            name: '柴油发电机-1',
+            min_power_kw: dgMin,
+            max_power_kw: dgMax,
+            fuel_price_per_liter: price,
+            fuel_curve: [
+              { power_kw: p1, liters_per_hour: +(p1 * 0.28).toFixed(2) },
+              { power_kw: pMid, liters_per_hour: +(pMid * 0.25).toFixed(2) },
+              { power_kw: dgMax, liters_per_hour: +(dgMax * 0.24).toFixed(2) },
+            ],
+          }],
+          renewables: [
+            ...(windCap > 0 ? [{ id: 'wind', name: '风电阵列', kind: 'wind', capacity_kw: windCap }] : []),
+            ...(pvCap > 0 ? [{ id: 'pv', name: '光伏阵列', kind: 'pv', capacity_kw: pvCap }] : []),
+          ],
+          batteries: bCap > 0 && bPwr > 0 ? [{
+            id: 'bat1',
+            name: '电化学储能-1',
+            capacity_kwh: bCap,
+            max_charge_kw: bPwr,
+            max_discharge_kw: bPwr,
+            charge_efficiency: 0.92,
+            discharge_efficiency: 0.92,
+            min_soc: 0.15,
+            max_soc: 0.90,
+            initial_soc: 0.50,
+            max_daily_cycles: bCyc,
+          }] : [],
+          hydrogen_systems: h2Cap > 0 ? [{
+            id: 'h2_sys1',
+            name: '电-氢-电系统-1',
+            electrolyzer: { id: 'ely1', name: '电解制氢-1', min_power_kw: 15, max_power_kw: 100, kwh_per_kg_h2: 52, efficiency: 0.641, min_up_hours: 1.0, startup_cost: 3 },
+            tank: { id: 'tank1', name: '储氢罐-1', capacity_kg: h2Cap, min_level_fraction: 0.12, max_level_fraction: 0.95, initial_level_fraction: 0.45 },
+            fuel_cell: { id: 'fc1', name: '燃料电池-1', min_power_kw: 10, max_power_kw: 80, kg_h2_per_kwh: 0.06, efficiency: 0.50, min_up_hours: 1.0, startup_cost: 4 },
+          }] : [],
+          forecast: {
+            demand_kw: Array(168).fill(loadBase),
+            wind_kw: Array(168).fill(0),
+            pv_kw: Array(168).fill(0),
+          },
+        };
+        await api('/api/case', { method: 'PUT', body: JSON.stringify(payload) });
+        toast('站区模型已写入 schedule.db', 'ok');
+        await onSaved();
+      },
+    });
+  }
+
+  async function renderEmptyDbState() {
     closeLogStream();
+    let dsRows = '<tr><td colspan="4">—</td></tr>';
+    try {
+      const ds = await api('/api/datasources/status');
+      const labels = { model: '电网模型 (devices.db)', renewgen: '新能源预测 (renewgen.db)', load: '负荷预测 (load.db)', weather: '气象预测 (weather.db)', schedule: '调度库 (schedule.db)' };
+      dsRows = Object.entries(labels).map(([k, lbl]) => {
+        const info = ds[k] || {};
+        return `<tr>
+          <td><strong>${lbl}</strong></td>
+          <td><span class="pill ${info.exists ? 'pill-ok' : 'pill-warn'}">${info.exists ? '已建库' : '缺失'}</span></td>
+          <td class="mono-dim">${escHtml(info.storage_format || '—')}</td>
+          <td class="num">${info.tables ? info.tables.length : 0}</td>
+        </tr>`;
+      }).join('');
+    } catch (_) { /* ignore */ }
+
     $('#mod-main').innerHTML = `
-      <div class="panel" style="flex:1;justify-content:center;align-items:center;gap:10px">
-        <h2>数据库尚无电网模型记录</h2>
-        <div class="mono-dim">已自动构造空表结构，页面不展示任何虚假数据；请向 devices.db / renewgen.db / load.db 写入真实数据后同步。</div>
-        <button id="btn-empty-sync" class="btn btn-primary btn-xs">从数据库同步模型</button>
+      <div class="panel" style="flex:1;justify-content:center;align-items:center;gap:12px">
+        <div style="width:min(620px,96%);display:flex;flex-direction:column;gap:10px">
+          <div class="panel-head">
+            <h2>数据库暂无电网模型记录（空态不造数）</h2>
+            <div class="inline-tools">
+              <button id="btn-empty-sync" class="btn btn-primary btn-xs">从 devices.db 同步</button>
+              <button id="btn-empty-manual" class="btn btn-xs">+ 手工录入模型</button>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:180px">
+            <table class="data-table">
+              <thead><tr><th>数据库文件</th><th>状态</th><th>格式</th><th class="num">表数</th></tr></thead>
+              <tbody>${dsRows}</tbody>
+            </table>
+          </div>
+        </div>
       </div>`;
     $('#btn-empty-sync').onclick = async () => {
       try {
@@ -349,6 +464,7 @@
         toast('已同步真实电网模型', 'ok');
       } catch (e) { toast(e.message, 'danger'); }
     };
+    $('#btn-empty-manual').onclick = () => openManualCaseModal(() => loadModes());
   }
 
   async function selectMode(modeId) {
@@ -386,6 +502,8 @@
           </div>
           <div class="inline-tools">
             <button id="btn-sync-forecast" class="btn btn-xs" title="从 renewgen.db / load.db / weather.db 拉取最新预测">同步预测库</button>
+            <button id="btn-csv-in" class="btn btn-xs" title="粘贴或上传 CSV 批量录入风/光/荷预测">导入 CSV</button>
+            <button id="btn-csv-out" class="btn btn-xs" title="导出当前预测曲线 CSV">导出 CSV</button>
             <button id="btn-scale-dn" class="btn btn-xs">-10%</button>
             <button id="btn-scale-up" class="btn btn-xs">+10%</button>
             <button id="btn-smooth" class="btn btn-xs">平滑</button>
@@ -530,12 +648,12 @@
         host.innerHTML = `<div class="dg-split">
           <div class="dg-pane">
             <div class="sub-sec-head">
-              <span>柴油发电机组参数（点击行切换右侧油耗曲线）</span>
-              <span class="mono-dim">${gens.length} 台</span>
+              <span>柴油发电机组 (${gens.length})</span>
+              <button id="btn-dg-add" class="btn btn-xs" type="button">+ 新增柴发</button>
             </div>
             <div class="table-wrap" style="border-top:0">
               <table class="data-table edit-table">
-                <thead><tr><th>机组名称</th><th class="num">功率下限 (kW)</th><th class="num">功率上限 (kW)</th><th class="num">柴油价格 (¥/L)</th><th class="num">启机 (¥)</th></tr></thead>
+                <thead><tr><th>机组名称</th><th class="num">下限(kW)</th><th class="num">上限(kW)</th><th class="num">油价(¥/L)</th><th class="num">启机(¥)</th><th>操作</th></tr></thead>
                 <tbody>${gens.map((g, i) => `
                   <tr class="${i === st.selectedDgIdx ? 'selected' : ''}" data-dg-row="${i}">
                     <td style="cursor:pointer"><strong>${escHtml(g.name)}</strong></td>
@@ -543,6 +661,7 @@
                     <td class="cell-edit"><input type="number" step="5" min="1" value="${g.max_power_kw}" data-dg="${i}.max_power_kw"></td>
                     <td class="cell-edit"><input type="number" step="0.1" min="0" value="${g.fuel_price_per_liter}" data-dg="${i}.fuel_price_per_liter"></td>
                     <td class="cell-edit"><input type="number" step="5" min="0" value="${g.startup_cost}" data-dg="${i}.startup_cost"></td>
+                    <td><button class="btn btn-xs" type="button" data-dg-del="${i}" ${gens.length <= 1 ? 'disabled' : ''}>删</button></td>
                   </tr>`).join('')}</tbody>
               </table>
             </div>
@@ -573,9 +692,48 @@
 
         host.querySelectorAll('tr[data-dg-row]').forEach((tr) => {
           tr.onclick = (ev) => {
-            if (ev.target.tagName === 'INPUT') return;
+            if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'BUTTON') return;
             st.selectedDgIdx = Number(tr.dataset.dgRow);
             renderBottomTable();
+          };
+        });
+        const dgAddBtn = $('#btn-dg-add');
+        if (dgAddBtn) dgAddBtn.onclick = () => {
+          const n = gens.length + 1;
+          gens.push({
+            id: `dg_u${Date.now().toString().slice(-4)}`,
+            name: `柴油发电机-${n}`,
+            fuel_type: 'diesel',
+            min_power_kw: 50,
+            max_power_kw: 200,
+            fuel_price_per_liter: c.fuel_price_per_liter || 14.5,
+            startup_cost: 40,
+            shutdown_cost: 10,
+            grid_forming: true,
+            fuel_curve: [
+              { power_kw: 50, liters_per_hour: 15 },
+              { power_kw: 125, liters_per_hour: 32 },
+              { power_kw: 200, liters_per_hour: 49 },
+            ],
+          });
+          st.selectedDgIdx = gens.length - 1;
+          renderBottomTable();
+          toast('已添加柴发机组，请核对参数后保存', 'ok');
+        };
+        host.querySelectorAll('button[data-dg-del]').forEach((btn) => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.dgDel);
+            if (gens.length <= 1) return;
+            showModal({
+              title: '删除柴发机组',
+              danger: true,
+              bodyHtml: `<div>确认从当前计算模式移除 <strong>${escHtml(gens[idx].name)}</strong>？</div>`,
+              onOk: async () => {
+                gens.splice(idx, 1);
+                st.selectedDgIdx = Math.min(st.selectedDgIdx, gens.length - 1);
+                renderBottomTable();
+              },
+            });
           };
         });
         host.querySelectorAll('input[data-dg]').forEach((inp) => {
@@ -626,19 +784,24 @@
         };
         requestAnimationFrame(drawFuelCurvePreview);
       } else if (st.inputSubTab === 'battery') {
-        const bats = c.batteries || [];
-        host.innerHTML = `<table class="data-table edit-table">
+        const bats = c.batteries || (c.batteries = []);
+        host.innerHTML = `<div class="sub-sec-head">
+            <span>电化学储能单元 (${bats.length})</span>
+            <button id="btn-bat-add" class="btn btn-xs" type="button">+ 新增储能</button>
+          </div>
+          <table class="data-table edit-table">
           <thead><tr>
             <th>储能单元</th>
-            <th class="num">电量 (kWh)</th>
-            <th class="num">充电上限 (kW)</th>
-            <th class="num">放电上限 (kW)</th>
-            <th class="num">SOC 下限 (%)</th>
-            <th class="num">SOC 上限 (%)</th>
-            <th class="num">初始 SOC (%)</th>
-            <th class="num">充电效率 (%)</th>
-            <th class="num">放电效率 (%)</th>
-            <th class="num">日动作次数 (次/日)</th>
+            <th class="num">电量(kWh)</th>
+            <th class="num">充电上限(kW)</th>
+            <th class="num">放电上限(kW)</th>
+            <th class="num">SOC下限(%)</th>
+            <th class="num">SOC上限(%)</th>
+            <th class="num">初始SOC(%)</th>
+            <th class="num">充效(%)</th>
+            <th class="num">放效(%)</th>
+            <th class="num">日动作(次/日)</th>
+            <th>操作</th>
           </tr></thead>
           <tbody>${bats.map((b, i) => `<tr>
             <td><strong>${escHtml(b.name)}</strong></td>
@@ -651,7 +814,39 @@
             <td class="cell-edit"><input type="number" step="0.5" min="50" max="100" value="${(b.charge_efficiency * 100).toFixed(1)}" data-bat="${i}.charge_efficiency" data-pct="1"></td>
             <td class="cell-edit"><input type="number" step="0.5" min="50" max="100" value="${(b.discharge_efficiency * 100).toFixed(1)}" data-bat="${i}.discharge_efficiency" data-pct="1"></td>
             <td class="cell-edit"><input type="number" step="0.5" min="0.5" max="50" value="${b.max_daily_cycles ?? 2.0}" data-bat="${i}.max_daily_cycles"></td>
-          </tr>`).join('') || '<tr><td colspan="10">—</td></tr>'}</tbody></table>`;
+            <td><button class="btn btn-xs" type="button" data-bat-del="${i}">删</button></td>
+          </tr>`).join('') || '<tr><td colspan="11">—</td></tr>'}</tbody></table>`;
+
+        $('#btn-bat-add').onclick = () => {
+          const n = bats.length + 1;
+          bats.push({
+            id: `bat_u${Date.now().toString().slice(-4)}`,
+            name: `电化学储能-${n}`,
+            capacity_kwh: 100,
+            max_charge_kw: 50,
+            max_discharge_kw: 50,
+            charge_efficiency: 0.92,
+            discharge_efficiency: 0.92,
+            min_soc: 0.15,
+            max_soc: 0.90,
+            initial_soc: 0.50,
+            max_daily_cycles: 2.0,
+            grid_forming: true,
+          });
+          renderBottomTable();
+          toast('已添加储能单元，请核对参数后保存', 'ok');
+        };
+        host.querySelectorAll('button[data-bat-del]').forEach((btn) => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.batDel);
+            showModal({
+              title: '删除储能单元',
+              danger: true,
+              bodyHtml: `<div>确认从当前计算模式移除 <strong>${escHtml(bats[idx].name)}</strong>？</div>`,
+              onOk: async () => { bats.splice(idx, 1); renderBottomTable(); },
+            });
+          };
+        });
 
         host.querySelectorAll('input[data-bat]').forEach((inp) => {
           inp.onchange = () => {
@@ -666,9 +861,27 @@
           };
         });
       } else if (st.inputSubTab === 'hydrogen') {
-        const h2s = c.hydrogen_systems || [];
+        const h2s = c.hydrogen_systems || (c.hydrogen_systems = []);
+        const addHydrogenUnit = () => {
+          const n = h2s.length + 1;
+          const suf = Date.now().toString().slice(-4);
+          h2s.push({
+            id: `h2_${suf}`,
+            name: `电-氢-电系统-${n}`,
+            electrolyzer: { id: `ely_${suf}`, name: `电解制氢-${n}`, min_power_kw: 15, max_power_kw: 100, kwh_per_kg_h2: 52, efficiency: 0.641, min_up_hours: 1.0, startup_cost: 3 },
+            tank: { id: `tank_${suf}`, name: `储氢罐-${n}`, capacity_kg: 100, min_level_fraction: 0.12, max_level_fraction: 0.95, initial_level_fraction: 0.45 },
+            fuel_cell: { id: `fc_${suf}`, name: `燃料电池-${n}`, min_power_kw: 10, max_power_kw: 80, kg_h2_per_kwh: 0.06, efficiency: 0.50, min_up_hours: 1.0, startup_cost: 4 },
+            allow_simultaneous_operation: false,
+          });
+          renderBottomTable();
+          toast('已录入氢能系统，请核对参数后保存', 'ok');
+        };
         if (!h2s.length) {
-          host.innerHTML = '<div style="padding:16px;color:var(--text-secondary)">当前模式未配置氢能系统</div>';
+          host.innerHTML = `<div style="padding:18px;display:flex;align-items:center;gap:10px;color:var(--text-secondary)">
+            <span>—</span>
+            <button id="btn-h2-add-empty" class="btn btn-primary btn-xs" type="button">+ 录入氢能系统</button>
+          </div>`;
+          $('#btn-h2-add-empty').onclick = addHydrogenUnit;
           return;
         }
         const elyRows = h2s.map((h, i) => {
@@ -712,7 +925,13 @@
 
         host.innerHTML = `<div class="h2-stack">
           <div class="h2-card">
-            <div class="sub-sec-head"><span>电解制氢参数</span><span class="mono-dim">LHV = 33.33 kWh/kg</span></div>
+            <div class="sub-sec-head">
+              <span>电解制氢参数 (LHV = 33.33 kWh/kg)</span>
+              <div class="inline-tools">
+                <button id="btn-h2-add" class="btn btn-xs" type="button">+ 新增氢能系统</button>
+                <button id="btn-h2-del" class="btn btn-xs" type="button">删除末组</button>
+              </div>
+            </div>
             <table class="data-table edit-table">
               <thead><tr><th>设备名称</th><th class="num">开机成本 (¥)</th><th class="num">最小功率 (kW)</th><th class="num">最大功率 (kW)</th><th class="num">电氢效率 (%)</th><th class="num">最小开机时间 (h)</th><th class="num">折算耗电 (kWh/kg)</th></tr></thead>
               <tbody>${elyRows}</tbody>
@@ -734,6 +953,17 @@
           </div>
         </div>`;
 
+        $('#btn-h2-add').onclick = addHydrogenUnit;
+        $('#btn-h2-del').onclick = () => {
+          const last = h2s[h2s.length - 1];
+          if (!last) return;
+          showModal({
+            title: '删除氢能系统',
+            danger: true,
+            bodyHtml: `<div>确认从当前计算模式移除 <strong>${escHtml(last.name)}</strong>？</div>`,
+            onOk: async () => { h2s.pop(); renderBottomTable(); },
+          });
+        };
         host.querySelectorAll('input[data-h2]').forEach((inp) => {
           inp.onchange = () => {
             const [part, idxS, fld] = inp.dataset.h2.split('.');
@@ -830,6 +1060,55 @@
       fc.demand_kw = prev.demand_kw; fc.wind_kw = prev.wind_kw; fc.pv_kw = prev.pv_kw;
       drawCurve();
       renderBottomTable();
+    };
+    $('#btn-csv-in').onclick = () => {
+      showModal({
+        title: `导入 CSV 预测曲线 (${meta.steps} 行：风电,光伏,负荷)`,
+        bodyHtml: `
+          <label>选择 CSV 文件<input id="csv-file-inp" type="file" accept=".csv,.txt"></label>
+          <label>或直接粘贴数值行（逗号/制表符分隔：wind_kw, pv_kw, demand_kw）
+            <textarea id="csv-text-inp" rows="7" style="width:100%;padding:6px;border:var(--border);border-radius:var(--radius-btn);background:var(--bg-canvas);color:var(--text-primary);font-family:var(--font-mono);font-size:11.5px" placeholder="12.5, 0.0, 58.2&#10;14.0, 2.5, 60.1"></textarea>
+          </label>
+        `,
+        onOk: async () => {
+          const raw = ($('#csv-text-inp').value || '').trim();
+          if (!raw) throw new Error('请上传或粘贴 CSV 内容');
+          const lines = raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          const parsed = [];
+          lines.forEach((ln) => {
+            const parts = ln.split(/[\s,;]+/).map(Number).filter((x) => !Number.isNaN(x));
+            if (parts.length >= 3) parsed.push(parts.slice(-3));
+          });
+          if (!parsed.length) throw new Error('未识别到有效的 3 列数值（风电,光伏,负荷）');
+          pushUndo();
+          for (let i = 0; i < meta.steps; i++) {
+            const row = parsed[Math.min(i, parsed.length - 1)];
+            fc.wind_kw[i] = Math.round(Math.max(0, row[0]) * 10) / 10;
+            fc.pv_kw[i] = Math.round(Math.max(0, row[1]) * 10) / 10;
+            fc.demand_kw[i] = Math.round(Math.max(0, row[2]) * 10) / 10;
+          }
+          drawCurve();
+          renderBottomTable();
+          toast(`已导入 ${Math.min(parsed.length, meta.steps)} 行预测数据，请点击「保存至当前模式」写库`, 'ok');
+        },
+      });
+      const finp = $('#csv-file-inp');
+      if (finp) finp.onchange = async () => {
+        const f = finp.files?.[0];
+        if (f) $('#csv-text-inp').value = await f.text();
+      };
+    };
+    $('#btn-csv-out').onclick = () => {
+      const rows = ['step,wind_kw,pv_kw,demand_kw'];
+      for (let i = 0; i < fc.demand_kw.length; i++) {
+        rows.push(`${i},${fc.wind_kw[i]},${fc.pv_kw[i]},${fc.demand_kw[i]}`);
+      }
+      const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${modName}_${st.modeId}_forecast.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
     };
     $('#btn-sync-forecast').onclick = async () => {
       try {

@@ -1149,7 +1149,15 @@
 
   function renderAssetsView() {
     const c = st.snapshot?.case;
-    if (!c) return;
+    if (!c) {
+      $('#tb-assets').innerHTML = `<tr><td colspan="6" style="text-align:center;padding:18px;color:var(--text-secondary)">
+        数据库暂无设备模型记录 · 请点击右上「同步电网模型」或前往 <a href="/weekly/input" style="color:var(--accent)">输入数据</a> 手工录入
+      </td></tr>`;
+      $('#dg-curve-select').innerHTML = '';
+      $('#tb-fuel-curve').innerHTML = '<tr><td colspan="4">—</td></tr>';
+      window.ScheduleCharts.drawLine($('#cv-fuel-curve'), { series: [], emptyText: '—' });
+      return;
+    }
     const H2_LHV = 33.33;
     const rows = [];
     c.generators.forEach((g, i) => rows.push(`<tr><td>${g.name}</td><td>Diesel</td><td class="cell-edit"><input type="number" step="5" value="${g.min_power_kw}" data-bind="gen.${i}.min_power_kw"></td><td class="cell-edit"><input type="number" step="5" value="${g.max_power_kw}" data-bind="gen.${i}.max_power_kw"></td><td class="cell-edit"><input type="number" step="0.5" value="${g.fuel_price_per_liter}" data-bind="gen.${i}.fuel_price_per_liter"></td><td class="cell-edit"><input type="number" step="5" value="${g.startup_cost}" data-bind="gen.${i}.startup_cost"></td></tr>`));
@@ -1196,6 +1204,8 @@
       Object.entries(rt.hydrogen_level_kg || {}).forEach(([id, v]) => rows.push(`<tr><td>${id} H2</td><td><span class="pill pill-info">TANK</span></td><td class="num">${Number(v).toFixed(2)} kg</td></tr>`));
       Object.entries(rt.generator_on || {}).forEach(([id, on]) => rows.push(`<tr><td>${id}</td><td><span class="pill ${on ? 'pill-warn' : 'pill-ok'}">${on ? 'ON' : 'OFF'}</span></td><td class="num">${Number(rt.generator_power_kw?.[id] || 0).toFixed(1)} kW</td></tr>`));
       $('#tb-runtime').innerHTML = rows.join('');
+    } else {
+      $('#tb-runtime').innerHTML = '<tr><td colspan="3">—</td></tr>';
     }
   }
 
@@ -1336,6 +1346,7 @@
   $('#dg-curve-select').onchange = (e) => { st.selectedDgIdx = Number(e.target.value) || 0; renderFuelCurve(); };
 
   $('#btn-save-case').onclick = async () => {
+    if (!st.snapshot?.case) { toast('数据库暂无模型，请先同步或录入', 'warn'); return; }
     try {
       const c = structuredClone(st.snapshot.case);
       $$('[data-bind]').forEach((inp) => {
@@ -1374,6 +1385,7 @@
   };
 
   $('#btn-save-security').onclick = async () => {
+    if (!st.snapshot?.case) { toast('数据库暂无模型，请先同步或录入', 'warn'); return; }
     try {
       const c = structuredClone(st.snapshot.case);
       c.grid.islanded = $('#inp-islanded').value === 'true';

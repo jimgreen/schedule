@@ -967,7 +967,13 @@
 
   function renderAssets() {
     const c = state.caseData;
-    if (!c) return;
+    if (!c) {
+      $('#tb-assets').innerHTML = '<tr><td colspan="6" class="meta-text">—</td></tr>';
+      $('#dg-curve-select').innerHTML = '';
+      $('#tb-fuel-curve').innerHTML = '<tr><td colspan="4" class="meta-text">—</td></tr>';
+      drawLineChart($('#cv-fuel-curve'), { series: [], emptyText: '—' });
+      return;
+    }
     const rows = [];
     c.generators.forEach((g, idx) => {
       rows.push(`<tr>
@@ -1110,6 +1116,8 @@
         rows.push(`<tr><td>${id}</td><td><span class="pill ${on ? 'pill-warn' : 'pill-ok'}">${on ? 'ON' : 'OFF'}</span></td><td class="num">${Number(p).toFixed(1)} kW</td></tr>`);
       });
       $('#tb-runtime').innerHTML = rows.join('');
+    } else {
+      $('#tb-runtime').innerHTML = '<tr><td colspan="3" class="meta-text">—</td></tr>';
     }
   }
 
