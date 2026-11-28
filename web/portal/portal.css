@@ -666,8 +666,11 @@ html[data-color-scheme="light"] .sc-panel.polar-glass::after {
 .sys-top-grid { flex: 1.52; min-height: 0; display: grid; grid-template-columns: 1.12fr 1.96fr 1.12fr; gap: 8px; }
 .sys-bottom { flex: 0.94; min-height: 0; }
 .sys-side-panel { justify-content: space-between; }
-.tier-row-top { flex: 1.15; min-height: 0; display: grid; grid-template-columns: 1.55fr 1fr; gap: 8px; }
-.tier-row-bot { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tier-row-top,
+.tier-row-bot { min-height: 0; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 8px; }
+.tier-row-top { flex: 1.15; }
+.tier-row-bot { flex: 1; }
+#view-solver .tier-row-bot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .assets-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.35fr 1fr; gap: 8px; }
 .curve-tbl { flex: 0 0 auto; max-height: 150px; }
 .form-panel { flex: 0 0 auto; }

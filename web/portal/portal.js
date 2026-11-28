@@ -966,7 +966,7 @@
   function renderWeeklyView() {
     const plan = st.snapshot?.plans?.weekly, weather = st.snapshot?.weather?.weekly;
     const rows = plan?.dispatch || [], P = pal(), C = window.ScheduleCharts;
-    $('#wk-meta').textContent = plan ? `${plan.plan_id} | ${plan.fuel_summary.total_liters.toFixed(1)} L | ${plan.energy_metrics.renewable_penetration_pct.toFixed(1)}%` : '—';
+    $('#wk-meta').textContent = plan ? `${plan.plan_id} | ${plan.fuel_summary.total_liters.toFixed(1)} L | ${plan.energy_metrics.renewable_penetration_pct.toFixed(1)}%` : '';
 
     const maxWs = weather?.wind_speed_ms?.length ? Math.max(...weather.wind_speed_ms) : null;
     const minTemp = weather?.temperature_c?.length ? Math.min(...weather.temperature_c) : null;
@@ -1021,7 +1021,7 @@
   function renderDailyView() {
     const plan = st.snapshot?.plans?.daily, weather = st.snapshot?.weather?.daily;
     const rows = plan?.dispatch || [], P = pal(), C = window.ScheduleCharts;
-    $('#dy-meta').textContent = plan ? `${plan.plan_id}${plan.parent_plan_id ? ` ← ${plan.parent_plan_id}` : ''} | ${plan.fuel_summary.total_liters.toFixed(1)} L` : '—';
+    $('#dy-meta').textContent = plan ? `${plan.plan_id}${plan.parent_plan_id ? ` ← ${plan.parent_plan_id}` : ''} | ${plan.fuel_summary.total_liters.toFixed(1)} L` : '';
 
     const avgWs = weather?.wind_speed_ms?.length ? weather.wind_speed_ms.reduce((a, b) => a + b, 0) / weather.wind_speed_ms.length : null;
     const peakIrr = weather?.irradiance_wm2?.length ? Math.max(...weather.irradiance_wm2) : null;
@@ -1097,7 +1097,7 @@
     } else if (hourly?.dispatch?.length) {
       rows = hourly.dispatch;
       $('#id-meta').textContent = `${hourly.plan_id} | Exec 1/16 | ${hourly.fuel_summary.total_liters.toFixed(2)} L`;
-    } else $('#id-meta').textContent = '—';
+    } else $('#id-meta').textContent = '';
 
     const curWs = hasNum(weather?.wind_speed_ms?.[0]) ? Number(weather.wind_speed_ms[0]) : null;
     const curIrr = hasNum(weather?.irradiance_wm2?.[0]) ? Number(weather.irradiance_wm2[0]) : null;
