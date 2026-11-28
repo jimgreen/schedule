@@ -275,6 +275,7 @@
             </select>
           </div>
           <div class="inline-tools">
+            <button id="btn-sync-forecast" class="btn btn-xs" title="从 renewgen.db / load.db / weather.db 拉取最新预测">同步预测库</button>
             <button id="btn-scale-dn" class="btn btn-xs">-10%</button>
             <button id="btn-scale-up" class="btn btn-xs">+10%</button>
             <button id="btn-smooth" class="btn btn-xs">平滑</button>
@@ -467,6 +468,25 @@
       fc.demand_kw = prev.demand_kw; fc.wind_kw = prev.wind_kw; fc.pv_kw = prev.pv_kw;
       drawCurve();
       renderBottomTable();
+    };
+    $('#btn-sync-forecast').onclick = async () => {
+      try {
+        const res = await api('/api/datasources/sync-forecast', {
+          method: 'POST',
+          body: JSON.stringify({ module: modName, mode_id: st.modeId, apply_to_case: modName === 'weekly' }),
+        });
+        if (res.input_forecast?.demand_kw?.length === fc.demand_kw.length) {
+          pushUndo();
+          fc.demand_kw = res.input_forecast.demand_kw;
+          fc.wind_kw = res.input_forecast.wind_kw;
+          fc.pv_kw = res.input_forecast.pv_kw;
+          drawCurve();
+          renderBottomTable();
+        }
+        const s = res.sources || {};
+        const hit = [s.renewgen?.available ? '新能源' : '', s.load?.available ? '负荷' : '', s.weather?.available ? '气象' : ''].filter(Boolean);
+        toast(hit.length ? `已从预测库同步：${hit.join(' / ')}` : '预测库文件暂未就绪，保持当前输入曲线', hit.length ? 'ok' : 'warn');
+      } catch (e) { toast(e.message, 'danger'); }
     };
     $('#btn-save-input').onclick = async () => {
       try {

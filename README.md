@@ -15,6 +15,15 @@
 - **高比例新能源孤岛电网安全**：默认孤岛运行，内置负荷+风电+光伏波动动态旋转备用、储能 SOC 能量受限备用、燃料电池储氢受限备用、构网型电源（VSG 储能 / 同步柴发）在线支撑容量约束及独立后验安全校核。
 - **严格 MILP 求解器**：支持 `highs`、`cplex`、`cbc`，不可用时明确报错，绝不静默降级为 LP。
 
+## 数据源与 RTDB 读写集成
+
+- **默认数据库路径**（均支持环境变量覆盖）：
+  - 新能源预测输入：`D:\codex\workspace\realtime\qinling\sqldb\forecast\renewgen.db`（`SCHEDULE_RENEWGEN_DB`）
+  - 负荷预测输入：`D:\codex\workspace\realtime\qinling\sqldb\forecast\load.db`（`SCHEDULE_LOAD_DB`）
+  - 气象预测输入：`D:\codex\workspace\realtime\qinling\sqldb\forecast\weather.db`（`SCHEDULE_WEATHER_DB`）
+  - 调度计划结果保存：`D:\codex\workspace\realtime\qinling\sqldb\schedule\schedule.db`（`SCHEDULE_DB_PATH`）
+- **RTDB 原生读写协议**：`schedule.db` 自动维护 `rtdb_schema_database (storage_format='native')`、`rtdb_schema_tables`、`rtdb_schema_columns` 元数据目录，并同步落盘扁平标量宽表 `schedule_dispatch_intervals`，可被 `D:\codex\rtdb` 引擎直接读写；读端同时兼容 RTDB 原生表与 `rtdb_data_*` 托管分表，并提供 `/api/datasources/status`、`/api/datasources/sync-forecast`、`/api/rtdb/tables`、`/api/rtdb/table/{table}` 与 `/api/rtdb/table/{table}/upsert` 接口。
+
 ## 启动与验证
 
 ```powershell

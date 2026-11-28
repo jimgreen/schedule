@@ -7,6 +7,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .rtdb_adapter import DEFAULT_SCHEDULE_DB, sync_rtdb_native_catalog
 from .schemas import (
     Battery,
     CaseData,
@@ -103,6 +104,29 @@ CREATE TABLE IF NOT EXISTS plans (
     payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_plans_kind_created ON plans(kind, created_at DESC);
+CREATE TABLE IF NOT EXISTS schedule_dispatch_intervals (
+    plan_id TEXT NOT NULL,
+    step INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    mode_id TEXT NOT NULL DEFAULT 'default',
+    interval_minutes INTEGER NOT NULL,
+    demand_kw REAL NOT NULL DEFAULT 0,
+    wind_kw REAL NOT NULL DEFAULT 0,
+    pv_kw REAL NOT NULL DEFAULT 0,
+    diesel_kw REAL NOT NULL DEFAULT 0,
+    fuel_lph REAL NOT NULL DEFAULT 0,
+    battery_net_kw REAL NOT NULL DEFAULT 0,
+    soc_pct REAL NOT NULL DEFAULT 0,
+    electrolyzer_kw REAL NOT NULL DEFAULT 0,
+    fuel_cell_kw REAL NOT NULL DEFAULT 0,
+    h2_level_kg REAL NOT NULL DEFAULT 0,
+    flex_load_kw REAL NOT NULL DEFAULT 0,
+    reserve_kw REAL NOT NULL DEFAULT 0,
+    reserve_required_kw REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (plan_id, step)
+);
+CREATE INDEX IF NOT EXISTS idx_dispatch_intervals_kind ON schedule_dispatch_intervals(kind, created_at DESC);
 CREATE TABLE IF NOT EXISTS control_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     auto_hourly_enabled INTEGER NOT NULL DEFAULT 1,
@@ -158,8 +182,8 @@ class ScheduleStore:
     """共享 SQLite 持久化仓库，支持风-光-氢-储-柴-荷资产、三层计划、实时状态与审计日志。"""
 
     def __init__(self, db_path: str | Path | None = None):
-        default_path = Path(__file__).resolve().parents[1] / "data" / "schedule.db"
-        self.db_path = Path(db_path or os.getenv("SCHEDULE_DB_PATH", default_path))
+        env_path = os.getenv("SCHEDULE_DB_PATH")
+        self.db_path = Path(db_path) if db_path is not None else (Path(env_path) if env_path else DEFAULT_SCHEDULE_DB)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._initialize()
@@ -181,7 +205,64 @@ class ScheduleStore:
             if "active_daily_plan_id" not in cols:
                 connection.execute("ALTER TABLE control_state ADD COLUMN active_daily_plan_id TEXT")
             connection.execute("INSERT OR IGNORE INTO control_state(id) VALUES (1)")
+            sync_rtdb_native_catalog(
+                connection,
+                database_name=self.db_path.stem or "schedule",
+                database_label="秦岭站微电网调度计划",
+            )
             connection.commit()
+
+    @staticmethod
+    def _write_dispatch_intervals(
+        connection: sqlite3.Connection,
+        plan_id: str,
+        kind: str,
+        mode_id: str,
+        interval_minutes: int,
+        dispatch_rows: list[dict],
+        created_at: str,
+    ) -> None:
+        """同步写入 RTDB 友好的扁平标量调度明细宽表，供 AGC / SCADA / RTDB 下游直接查询。"""
+        connection.execute("DELETE FROM schedule_dispatch_intervals WHERE plan_id=?", (plan_id,))
+        records = []
+        for idx, row in enumerate(dispatch_rows):
+            step = int(row.get("step", idx))
+            demand_kw = float(row.get("demand_kw", 0.0))
+            wind_kw = float(row.get("renewables", {}).get("wind", 0.0))
+            pv_kw = float(row.get("renewables", {}).get("pv", 0.0))
+            diesel_kw = sum(float(g.get("power_kw", 0.0)) for g in (row.get("generators") or {}).values())
+            fuel_lph = sum(float(g.get("fuel_lph", 0.0)) for g in (row.get("generators") or {}).values())
+            bats = list((row.get("batteries") or {}).values())
+            bat_net_kw = sum(float(b.get("discharge_kw", 0.0)) - float(b.get("charge_kw", 0.0)) for b in bats)
+            soc_pct = float(bats[0].get("soc_pct", 0.0)) if bats else 0.0
+            h2s = list((row.get("hydrogen") or {}).values())
+            ely_kw = sum(float(h.get("electrolyzer_kw", 0.0)) for h in h2s)
+            fc_kw = sum(float(h.get("fuel_cell_kw", 0.0)) for h in h2s)
+            h2_kg = float(h2s[0].get("level_kg", 0.0)) if h2s else 0.0
+            flex_kw = sum(float(v) for v in (row.get("flexible_loads") or {}).values())
+            res_kw = float(row.get("reserve_kw", 0.0))
+            res_req_kw = float(row.get("reserve_required_kw", 0.0))
+            records.append(
+                (
+                    plan_id, step, kind, mode_id, int(interval_minutes),
+                    round(demand_kw, 3), round(wind_kw, 3), round(pv_kw, 3),
+                    round(diesel_kw, 3), round(fuel_lph, 3),
+                    round(bat_net_kw, 3), round(soc_pct, 2),
+                    round(ely_kw, 3), round(fc_kw, 3), round(h2_kg, 3),
+                    round(flex_kw, 3), round(res_kw, 3), round(res_req_kw, 3),
+                    created_at,
+                )
+            )
+        if records:
+            connection.executemany(
+                """INSERT OR REPLACE INTO schedule_dispatch_intervals(
+                    plan_id, step, kind, mode_id, interval_minutes,
+                    demand_kw, wind_kw, pv_kw, diesel_kw, fuel_lph,
+                    battery_net_kw, soc_pct, electrolyzer_kw, fuel_cell_kw, h2_level_kg,
+                    flex_load_kw, reserve_kw, reserve_required_kw, created_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                records,
+            )
 
     def save_case(self, case: CaseData) -> None:
         timestamp = _now()
@@ -301,6 +382,15 @@ class ScheduleStore:
                     plan.model_dump_json(),
                 ),
             )
+            self._write_dispatch_intervals(
+                connection,
+                plan_id=plan.plan_id,
+                kind=plan.kind.value,
+                mode_id="default",
+                interval_minutes=plan.interval_minutes,
+                dispatch_rows=plan.dispatch,
+                created_at=plan.created_at,
+            )
             connection.commit()
 
     def get_plan(self, plan_id: str) -> PlanResult | None:
@@ -413,6 +503,15 @@ class ScheduleStore:
                     record.created_at,
                     record.model_dump_json(),
                 ),
+            )
+            self._write_dispatch_intervals(
+                connection,
+                plan_id=record.run_id,
+                kind=record.module.value,
+                mode_id=record.mode_id,
+                interval_minutes=record.interval_minutes,
+                dispatch_rows=record.dispatch,
+                created_at=record.created_at,
             )
             connection.commit()
 

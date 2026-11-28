@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 
 from common.coordination import initial_runtime_state
 from common.module_modes import (
@@ -12,6 +14,12 @@ from common.module_modes import (
     execute_module_mode,
     module_horizon,
     validate_algo_params,
+)
+from common.rtdb_adapter import (
+    ForecastDataSourceReader,
+    inspect_rtdb_database,
+    rtdb_read_rows,
+    rtdb_upsert_rows,
 )
 from common.sample_data import default_case, qinling_weather_profile
 from common.schemas import (
@@ -38,6 +46,18 @@ from weekly_plan.planner import WeeklyPlanner
 
 router = APIRouter(prefix="/api")
 store = ScheduleStore()
+forecast_reader = ForecastDataSourceReader()
+
+
+class ForecastSyncRequest(BaseModel):
+    module: ModuleName | None = None
+    mode_id: str | None = None
+    apply_to_case: bool = True
+
+
+class RtdbUpsertRequest(BaseModel):
+    db: str = "schedule"
+    rows: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def ensure_case() -> CaseData:
@@ -356,18 +376,35 @@ def dashboard_snapshot() -> dict:
     d_plan = latest_daily[0] if latest_daily else None
     h_plan = latest_hourly[0] if latest_hourly else None
 
-    def _plan_weather(plan_obj, default_steps: int, default_iv: int) -> dict:
+    def _plan_weather(mod_key: str, plan_obj, default_steps: int, default_iv: int) -> dict:
+        w_kw = None
+        p_kw = None
+        steps = default_steps
+        iv = default_iv
         if plan_obj is not None and plan_obj.dispatch:
+            steps = len(plan_obj.dispatch)
+            iv = plan_obj.interval_minutes
             w_kw = [float(r.get("wind_available_kw", r.get("renewables", {}).get("wind", 0.0))) for r in plan_obj.dispatch]
             p_kw = [float(r.get("pv_available_kw", r.get("renewables", {}).get("pv", 0.0))) for r in plan_obj.dispatch]
-            return qinling_weather_profile(
-                steps=len(plan_obj.dispatch),
-                interval_minutes=plan_obj.interval_minutes,
-                start_hour=0.0,
-                wind_kw=w_kw,
-                pv_kw=p_kw,
-            )
-        return qinling_weather_profile(steps=default_steps, interval_minutes=default_iv, start_hour=0.0)
+        weather_data, _ = forecast_reader.load_weather(
+            module=mod_key,
+            steps=steps,
+            interval_minutes=iv,
+            fallback_wind_kw=w_kw,
+            fallback_pv_kw=p_kw,
+        )
+        return weather_data
+
+    ds_full = forecast_reader.status_summary(store.db_path)
+    ds_compact = {
+        k: {
+            "path": v["path"],
+            "exists": v["exists"],
+            "storage_format": v["storage_format"],
+            "table_count": len(v["tables"]),
+        }
+        for k, v in ds_full.items()
+    }
 
     return {
         "station": case.station_name,
@@ -381,10 +418,11 @@ def dashboard_snapshot() -> dict:
             "hourly": h_plan.model_dump(mode="json") if h_plan else None,
         },
         "weather": {
-            "weekly": _plan_weather(w_plan, 168, 60),
-            "daily": _plan_weather(d_plan, 96, 15),
-            "hourly": _plan_weather(h_plan, 16, 15),
+            "weekly": _plan_weather("weekly", w_plan, 168, 60),
+            "daily": _plan_weather("daily", d_plan, 96, 15),
+            "hourly": _plan_weather("intraday", h_plan, 16, 15),
         },
+        "datasources": ds_compact,
         "generated_at": _now(),
     }
 
@@ -612,3 +650,154 @@ def get_module_logs(module: str, mode_id: str | None = None, limit: int = 120) -
     ensure_module_modes(store, mod)
     logs = store.list_module_logs(mod.value, mode_id=mode_id, limit=max(1, min(limit, 500)))
     return {"module": mod.value, "logs": [entry.model_dump(mode="json") for entry in logs]}
+
+
+# ==================== 外部预测数据库同步与 RTDB 读写 API ====================
+
+def _resolve_db_path(db_key: str):
+    key = (db_key or "schedule").strip().lower()
+    mapping = {
+        "schedule": store.db_path,
+        "renewgen": forecast_reader.renewgen_db,
+        "load": forecast_reader.load_db,
+        "weather": forecast_reader.weather_db,
+    }
+    if key not in mapping:
+        raise HTTPException(status_code=404, detail=f"未知数据库标识: {db_key}")
+    return key, mapping[key]
+
+
+@router.get("/datasources/status")
+def datasources_status() -> dict:
+    """查看新能源/负荷/气象三大预测库与 schedule.db 的实时状态及 RTDB 目录信息。"""
+    return forecast_reader.status_summary(store.db_path)
+
+
+@router.post("/datasources/sync-forecast")
+def sync_forecast_from_dbs(req: ForecastSyncRequest) -> dict:
+    """从 renewgen.db / load.db / weather.db 拉取最新预测，更新全站算例或指定模块计算模式。"""
+    mod = req.module or ModuleName.weekly
+    horizon = module_horizon(mod)
+
+    ren_data, ren_meta = forecast_reader.load_renewgen(mod.value, horizon.steps, horizon.interval_minutes)
+    load_data, load_meta = forecast_reader.load_load(mod.value, horizon.steps, horizon.interval_minutes)
+    weather_data, weather_meta = forecast_reader.load_weather(
+        mod.value,
+        horizon.steps,
+        horizon.interval_minutes,
+        fallback_wind_kw=ren_data.get("wind_kw") if ren_data else None,
+        fallback_pv_kw=ren_data.get("pv_kw") if ren_data else None,
+    )
+
+    updated_targets: list[str] = []
+    synced_forecast: dict[str, list[float]] = {}
+
+    # 1. 更新指定模块模式（或该模块全部/首个模式）
+    if req.module is not None:
+        modes = ensure_module_modes(store, mod)
+        target_mode = store.get_module_mode(mod.value, req.mode_id) if req.mode_id else modes[0]
+        if target_mode is None:
+            raise HTTPException(status_code=404, detail=f"未找到计算模式: {req.mode_id}")
+        merged_fc = {
+            "demand_kw": load_data if load_data is not None else list(target_mode.input_forecast["demand_kw"]),
+            "wind_kw": ren_data["wind_kw"] if (ren_data and "wind_kw" in ren_data) else list(target_mode.input_forecast["wind_kw"]),
+            "pv_kw": ren_data["pv_kw"] if (ren_data and "pv_kw" in ren_data) else list(target_mode.input_forecast["pv_kw"]),
+        }
+        updated_mode = target_mode.model_copy(update={"input_forecast": merged_fc, "updated_at": _now()})
+        store.save_module_mode(updated_mode)
+        store.add_module_log(
+            ModuleLogEntry(
+                module=mod,
+                mode_id=updated_mode.mode_id,
+                level="INFO",
+                event="forecast_synced",
+                message=(
+                    f"已同步外部预测库 | renewgen={ren_meta.get('source')} | "
+                    f"load={load_meta.get('source')} | weather={weather_meta.get('source')}"
+                ),
+                created_at=_now(),
+            )
+        )
+        updated_targets.append(f"{mod.value}:{updated_mode.mode_id}")
+        synced_forecast = merged_fc
+
+    # 2. 更新全站主算例 168h 预测基准（当 apply_to_case=True 且存在外部周前预测数据时）
+    if req.apply_to_case:
+        case = ensure_case()
+        w_ren, _ = forecast_reader.load_renewgen("weekly", 168, 60)
+        w_load, _ = forecast_reader.load_load("weekly", 168, 60)
+        if w_ren or w_load:
+            fc_patch: dict[str, Any] = {}
+            if w_load is not None:
+                fc_patch["demand_kw"] = w_load
+            if w_ren and "wind_kw" in w_ren:
+                fc_patch["wind_kw"] = w_ren["wind_kw"]
+            if w_ren and "pv_kw" in w_ren:
+                fc_patch["pv_kw"] = w_ren["pv_kw"]
+            if fc_patch:
+                case = case.model_copy(update={"forecast": case.forecast.model_copy(update=fc_patch)})
+                store.save_case(case)
+                updated_targets.append("case:weekly_168h")
+                if not synced_forecast:
+                    synced_forecast = {
+                        "demand_kw": list(case.forecast.demand_kw),
+                        "wind_kw": list(case.forecast.wind_kw),
+                        "pv_kw": list(case.forecast.pv_kw),
+                    }
+
+    return {
+        "module": mod.value,
+        "updated_targets": updated_targets,
+        "sources": {
+            "renewgen": ren_meta,
+            "load": load_meta,
+            "weather": weather_meta,
+        },
+        "input_forecast": synced_forecast,
+        "weather_preview": {
+            "steps": weather_data["steps"],
+            "source": weather_data.get("source", "fallback_default"),
+            "windows_count": len(weather_data.get("windows", [])),
+        },
+    }
+
+
+@router.get("/rtdb/tables")
+def list_rtdb_tables(db: str = "schedule") -> dict:
+    """查看指定 RTDB 数据库（schedule/renewgen/load/weather）的全部逻辑表与字段目录。"""
+    _, path = _resolve_db_path(db)
+    return inspect_rtdb_database(path)
+
+
+@router.get("/rtdb/table/{table}")
+def read_rtdb_table(
+    table: str,
+    db: str = "schedule",
+    order_by: str | None = None,
+    descending: bool = False,
+    limit: int = 200,
+) -> dict:
+    """只读查询指定 RTDB 逻辑表记录（自动兼容原生表与 rtdb_data_* 托管分表）。"""
+    key, path = _resolve_db_path(db)
+    try:
+        rows = rtdb_read_rows(path, table, order_by=order_by, descending=descending, limit=limit)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"db": key, "path": str(path), "table": table, "count": len(rows), "rows": rows}
+
+
+@router.post("/rtdb/table/{table}/upsert")
+def upsert_rtdb_table(table: str, req: RtdbUpsertRequest) -> dict:
+    """向调度结果 RTDB（schedule.db）按主键原子写入/更新行数据；外部预测库强制只读保护。"""
+    key, path = _resolve_db_path(req.db)
+    if key != "schedule":
+        raise HTTPException(status_code=403, detail=f"外部预测库 '{key}' 为只读数据源，仅允许写入 schedule RTDB")
+    try:
+        written = rtdb_upsert_rows(path, table, req.rows)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"db": key, "table": table, "written": written}
