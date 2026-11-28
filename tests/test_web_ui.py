@@ -94,6 +94,9 @@ def test_portal_has_cockpit_home_dual_mode_sidebar_and_four_screens():
     assert "sidebar-docked" in css
     for lang in ("'zh-CN'", "'en-US'", "'ru-RU'"):
         assert lang in js
+    # 人机界面严禁硬编码气象或储能假数字回退
+    for forbidden in ("?? 10.2", "?? 320", "?? -11.5", "?? 54", "?? 55", "?? 11.2", ": 16.5;", ": -22.5;"):
+        assert forbidden not in js, f"portal.js 残留硬编码假数字回退: {forbidden}"
 
 
 def test_console_exposes_fuel_curve_and_links_to_shared_layer():

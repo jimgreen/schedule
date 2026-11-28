@@ -14,6 +14,10 @@ def test_health_and_solver_catalog():
 
 
 def test_default_case_runtime_state_and_control():
+    # 先触发落库初始化（优先同步真实 devices.db），再验证纯只读数据库读取
+    reset_resp = client.post("/api/case/reset")
+    assert reset_resp.status_code == 200
+
     case_resp = client.get("/api/case")
     assert case_resp.status_code == 200
     case_body = case_resp.json()
@@ -38,12 +42,15 @@ def test_dashboard_snapshot_portal_screen_and_console_routes():
     snap = client.get("/api/dashboard/snapshot")
     assert snap.status_code == 200
     body = snap.json()
-    assert {"case", "runtime_state", "control", "solvers", "plans", "weather"}.issubset(body)
+    assert {"case", "runtime_state", "control", "solvers", "plans", "weather", "datasources"}.issubset(body)
     assert {"weekly", "daily", "hourly"}.issubset(body["plans"])
     assert {"weekly", "daily", "hourly"}.issubset(body["weather"])
-    assert len(body["weather"]["weekly"]["wind_speed_ms"]) == 168
-    assert len(body["weather"]["weekly"]["temperature_c"]) == 168
-    assert len(body["weather"]["weekly"]["windows"]) >= 1
+    assert {"model", "renewgen", "load", "weather", "schedule"}.issubset(body["datasources"])
+    # 严格来源于数据库：若 weather.db 不存在，返回 null 绝不伪造内存数据
+    if not body["datasources"]["weather"]["exists"]:
+        assert body["weather"]["weekly"] is None
+    else:
+        assert len(body["weather"]["weekly"]["wind_speed_ms"]) == 168
 
     for path in ("/", "/screen", "/screen/system", "/screen/weekly", "/screen/daily", "/screen/intraday"):
         resp = client.get(path)

@@ -271,10 +271,11 @@ def default_modes_for_module(module: ModuleName, base_case: CaseData | None = No
 
 
 def ensure_module_modes(store: ScheduleStore, module: ModuleName) -> list[ModuleModeConfig]:
-    """确保指定模块在 SQLite 中已初始化默认多计算模式。"""
+    """确保指定模块在 schedule.db 中已初始化多计算模式（优先基于 schedule.db 真实电网模型）。"""
     modes = store.list_module_modes(module.value)
     if not modes:
-        defaults = default_modes_for_module(module)
+        stored_case = store.load_case()
+        defaults = default_modes_for_module(module, base_case=stored_case)
         for m in defaults:
             store.save_module_mode(m)
         store.add_module_log(
@@ -282,7 +283,7 @@ def ensure_module_modes(store: ScheduleStore, module: ModuleName) -> list[Module
                 module=module,
                 level="INFO",
                 event="modes_initialized",
-                message=f"已为 {module.value} 模块初始化 {len(defaults)} 套独立计算模式",
+                message=f"已为 {module.value} 模块初始化 {len(defaults)} 套独立计算模式（来源={'schedule.db' if stored_case else 'default'}）",
                 created_at=_now(),
             )
         )

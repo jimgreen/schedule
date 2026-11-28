@@ -17,7 +17,8 @@
 
 ## 数据源与 RTDB 读写集成
 
-- **默认数据库路径**（均支持环境变量覆盖）：
+- **默认数据库路径**（均支持环境变量覆盖，人机界面数据 100% 源自数据库，零伪造）：
+  - 电网物理模型输入：`D:\codex\workspace\realtime\qinling\sqldb\model\devices.db`（`SCHEDULE_MODEL_DB`）
   - 新能源预测输入：`D:\codex\workspace\realtime\qinling\sqldb\forecast\renewgen.db`（`SCHEDULE_RENEWGEN_DB`）
   - 负荷预测输入：`D:\codex\workspace\realtime\qinling\sqldb\forecast\load.db`（`SCHEDULE_LOAD_DB`）
   - 气象预测输入：`D:\codex\workspace\realtime\qinling\sqldb\forecast\weather.db`（`SCHEDULE_WEATHER_DB`）

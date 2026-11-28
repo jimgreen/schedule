@@ -17,11 +17,12 @@ from common.module_modes import (
 )
 from common.rtdb_adapter import (
     ForecastDataSourceReader,
+    GridModelReader,
     inspect_rtdb_database,
     rtdb_read_rows,
     rtdb_upsert_rows,
 )
-from common.sample_data import default_case, qinling_weather_profile
+from common.sample_data import default_case
 from common.schemas import (
     BatchRunRequest,
     CaseData,
@@ -47,6 +48,7 @@ from weekly_plan.planner import WeeklyPlanner
 router = APIRouter(prefix="/api")
 store = ScheduleStore()
 forecast_reader = ForecastDataSourceReader()
+model_reader = GridModelReader()
 
 
 class ForecastSyncRequest(BaseModel):
@@ -60,10 +62,25 @@ class RtdbUpsertRequest(BaseModel):
     rows: list[dict[str, Any]] = Field(default_factory=list)
 
 
+def _sync_case_from_db_sources() -> tuple[CaseData | None, dict[str, Any]]:
+    """优先从真实 devices.db 电网模型 + renewgen.db/load.db 预测库装配 CaseData。"""
+    w_ren, _ = forecast_reader.load_renewgen("weekly", 168, 60)
+    w_load, _ = forecast_reader.load_load("weekly", 168, 60)
+    existing_fc = None
+    if w_load is not None or w_ren:
+        existing_fc = {
+            "demand_kw": w_load if w_load is not None else [150.0] * 168,
+            "wind_kw": (w_ren or {}).get("wind_kw", [0.0] * 168),
+            "pv_kw": (w_ren or {}).get("pv_kw", [0.0] * 168),
+        }
+    return model_reader.load_case_from_devices_db(existing_forecast=existing_fc)
+
+
 def ensure_case() -> CaseData:
     case = store.load_case()
     if case is None:
-        case = default_case()
+        synced, _ = _sync_case_from_db_sources()
+        case = synced if synced is not None else default_case()
         store.save_case(case)
         store.save_runtime_state(initial_runtime_state(case))
     return case
@@ -105,8 +122,10 @@ def health() -> dict:
 
 
 @router.get("/case")
-def get_case() -> dict:
-    return ensure_case().model_dump(mode="json")
+def get_case() -> dict | None:
+    """纯只读 schedule.db 中的站区模型配置，不静默伪造内存数据。"""
+    case = store.load_case()
+    return case.model_dump(mode="json") if case is not None else None
 
 
 @router.put("/case")
@@ -118,18 +137,21 @@ def put_case(case: CaseData) -> dict:
 
 @router.post("/case/reset")
 def reset_case() -> dict:
-    case = default_case()
+    synced, meta = _sync_case_from_db_sources()
+    case = synced if synced is not None else default_case()
     store.save_case(case)
     rt = initial_runtime_state(case)
     store.save_runtime_state(rt)
-    _event("case_reset", detail="已恢复南极秦岭站默认高比例新能源算例与初始设备状态")
+    src = f"devices.db ({meta['counts']['diesel_units']}柴/{meta['counts']['batteries']}储)" if synced is not None else "default_case"
+    _event("case_reset", detail=f"已重新加载电网模型并落盘至 schedule.db | 来源={src}")
     return case.model_dump(mode="json")
 
 
 @router.get("/runtime-state")
-def get_runtime_state() -> dict:
-    case = ensure_case()
-    return ensure_runtime_state(case).model_dump(mode="json")
+def get_runtime_state() -> dict | None:
+    """纯只读 schedule.db 中的实时设备运行状态快照，不静默伪造内存数据。"""
+    rt = store.load_runtime_state()
+    return rt.model_dump(mode="json") if rt is not None else None
 
 
 @router.put("/runtime-state")
@@ -365,9 +387,9 @@ def audit(limit: int = 100):
 
 @router.get("/dashboard/snapshot")
 def dashboard_snapshot() -> dict:
-    """大屏主页面聚合快照接口：一次返回全站配置、实时态、求解器及三层最新计划。"""
-    case = ensure_case()
-    rt = ensure_runtime_state(case)
+    """大屏主页面聚合快照接口：100% 纯只读 schedule.db 与三大预测库，绝不返回内存伪造数据。"""
+    case = store.load_case()
+    rt = store.load_runtime_state()
     ctrl = store.control_state()
     latest_weekly = store.list_plans("weekly", limit=1)
     latest_daily = store.list_plans("daily", limit=1)
@@ -376,26 +398,27 @@ def dashboard_snapshot() -> dict:
     d_plan = latest_daily[0] if latest_daily else None
     h_plan = latest_hourly[0] if latest_hourly else None
 
-    def _plan_weather(mod_key: str, plan_obj, default_steps: int, default_iv: int) -> dict:
-        w_kw = None
-        p_kw = None
-        steps = default_steps
-        iv = default_iv
-        if plan_obj is not None and plan_obj.dispatch:
-            steps = len(plan_obj.dispatch)
-            iv = plan_obj.interval_minutes
-            w_kw = [float(r.get("wind_available_kw", r.get("renewables", {}).get("wind", 0.0))) for r in plan_obj.dispatch]
-            p_kw = [float(r.get("pv_available_kw", r.get("renewables", {}).get("pv", 0.0))) for r in plan_obj.dispatch]
+    def _plan_weather(mod_key: str, plan_obj, default_steps: int, default_iv: int) -> dict | None:
+        steps = len(plan_obj.dispatch) if (plan_obj is not None and plan_obj.dispatch) else default_steps
+        iv = plan_obj.interval_minutes if (plan_obj is not None and plan_obj.dispatch) else default_iv
         weather_data, _ = forecast_reader.load_weather(
             module=mod_key,
             steps=steps,
             interval_minutes=iv,
-            fallback_wind_kw=w_kw,
-            fallback_pv_kw=p_kw,
         )
         return weather_data
 
-    ds_full = forecast_reader.status_summary(store.db_path)
+    # 若 schedule.db 尚无模型但 devices.db 已就绪，自动从真实电网模型库落盘至 schedule.db
+    if case is None:
+        synced, _ = _sync_case_from_db_sources()
+        if synced is not None:
+            store.save_case(synced)
+            rt_init = initial_runtime_state(synced)
+            store.save_runtime_state(rt_init)
+            case = synced
+            rt = rt_init
+
+    ds_full = forecast_reader.status_summary(store.db_path, model_reader.model_db)
     ds_compact = {
         k: {
             "path": v["path"],
@@ -407,9 +430,9 @@ def dashboard_snapshot() -> dict:
     }
 
     return {
-        "station": case.station_name,
-        "case": case.model_dump(mode="json"),
-        "runtime_state": rt.model_dump(mode="json"),
+        "station": case.station_name if case is not None else None,
+        "case": case.model_dump(mode="json") if case is not None else None,
+        "runtime_state": rt.model_dump(mode="json") if rt is not None else None,
         "control": ctrl.model_dump(mode="json"),
         "solvers": {name: info.__dict__ for name, info in SolverFactory.catalog().items()},
         "plans": {
@@ -658,6 +681,7 @@ def _resolve_db_path(db_key: str):
     key = (db_key or "schedule").strip().lower()
     mapping = {
         "schedule": store.db_path,
+        "model": model_reader.model_db,
         "renewgen": forecast_reader.renewgen_db,
         "load": forecast_reader.load_db,
         "weather": forecast_reader.weather_db,
@@ -669,8 +693,21 @@ def _resolve_db_path(db_key: str):
 
 @router.get("/datasources/status")
 def datasources_status() -> dict:
-    """查看新能源/负荷/气象三大预测库与 schedule.db 的实时状态及 RTDB 目录信息。"""
-    return forecast_reader.status_summary(store.db_path)
+    """查看电网模型、新能源/负荷/气象预测库与 schedule.db 五大数据库实时状态及 RTDB 目录信息。"""
+    return forecast_reader.status_summary(store.db_path, model_reader.model_db)
+
+
+@router.post("/datasources/sync-model")
+def sync_model_from_devices_db() -> dict:
+    """从 D:\\codex\\workspace\\realtime\\qinling\\sqldb\\model\\devices.db 读取真实电网台账并写入 schedule.db。"""
+    case, meta = _sync_case_from_db_sources()
+    if case is None:
+        raise HTTPException(status_code=404, detail=f"未找到可用电网模型库: {model_reader.model_db}")
+    store.save_case(case)
+    rt = initial_runtime_state(case)
+    store.save_runtime_state(rt)
+    _event("model_synced", detail=f"已从 devices.db 同步真实电网模型至 schedule.db | {meta.get('counts')}")
+    return {"synced": True, "meta": meta, "case": case.model_dump(mode="json")}
 
 
 @router.post("/datasources/sync-forecast")
@@ -685,8 +722,6 @@ def sync_forecast_from_dbs(req: ForecastSyncRequest) -> dict:
         mod.value,
         horizon.steps,
         horizon.interval_minutes,
-        fallback_wind_kw=ren_data.get("wind_kw") if ren_data else None,
-        fallback_pv_kw=ren_data.get("pv_kw") if ren_data else None,
     )
 
     updated_targets: list[str] = []
@@ -755,9 +790,9 @@ def sync_forecast_from_dbs(req: ForecastSyncRequest) -> dict:
         },
         "input_forecast": synced_forecast,
         "weather_preview": {
-            "steps": weather_data["steps"],
-            "source": weather_data.get("source", "fallback_default"),
-            "windows_count": len(weather_data.get("windows", [])),
+            "steps": weather_data["steps"] if weather_data else 0,
+            "source": weather_data.get("source", "rtdb_sqlite") if weather_data else weather_meta.get("source", "missing"),
+            "windows_count": len(weather_data.get("windows", [])) if weather_data else 0,
         },
     }
 

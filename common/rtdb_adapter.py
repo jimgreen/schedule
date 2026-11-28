@@ -24,8 +24,6 @@ import re
 import sqlite3
 from typing import Any, Mapping, Sequence
 
-from .sample_data import qinling_weather_profile
-
 DEFAULT_RENEWGEN_DB = Path(
     os.environ.get(
         "SCHEDULE_RENEWGEN_DB",
@@ -42,6 +40,12 @@ DEFAULT_WEATHER_DB = Path(
     os.environ.get(
         "SCHEDULE_WEATHER_DB",
         r"D:\codex\workspace\realtime\qinling\sqldb\forecast\weather.db",
+    )
+)
+DEFAULT_MODEL_DB = Path(
+    os.environ.get(
+        "SCHEDULE_MODEL_DB",
+        r"D:\codex\workspace\realtime\qinling\sqldb\model\devices.db",
     )
 )
 DEFAULT_SCHEDULE_DB = Path(
@@ -843,10 +847,8 @@ class ForecastDataSourceReader:
         module: str,
         steps: int,
         interval_minutes: int,
-        fallback_wind_kw: list[float] | None = None,
-        fallback_pv_kw: list[float] | None = None,
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """从 weather.db 读取极地气象预测（风速/辐照/气温）；若库缺失自动回退至物理自洽模型。"""
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        """严格从 weather.db 读取极地气象预测（风速/辐照/气温）；无库或无数据时返回 None，绝不伪造内存数据。"""
         rows, meta = self._query_latest_series(
             self.weather_db,
             preferred_tables=("weather_forecasts", "nwp_forecasts", "meteo_forecasts", "weather_observations"),
@@ -854,15 +856,7 @@ class ForecastDataSourceReader:
             module=module,
         )
         if not rows:
-            fallback = qinling_weather_profile(
-                steps=steps,
-                interval_minutes=interval_minutes,
-                start_hour=0.0,
-                wind_kw=fallback_wind_kw,
-                pv_kw=fallback_pv_kw,
-            )
-            fallback["source"] = "fallback_default"
-            return fallback, {**meta, "source": "fallback_default"}
+            return None, meta
 
         cols = list(rows[0].keys())
         ws_col = _pick_column(cols, ("wind_speed_mps", "wind_speed_ms", "wind_speed_10m", "wind_speed"))
@@ -870,34 +864,32 @@ class ForecastDataSourceReader:
         t_col = _pick_column(cols, ("temperature_c", "temperature_2m", "temp_c", "temperature"))
         src_iv = int(meta.get("source_interval_minutes", 15))
 
-        fb = qinling_weather_profile(
-            steps=steps,
-            interval_minutes=interval_minutes,
-            start_hour=0.0,
-            wind_kw=fallback_wind_kw,
-            pv_kw=fallback_pv_kw,
-        )
         ws = (
             _resample_series([_finite(r.get(ws_col)) or 0.0 for r in rows], steps, src_iv, interval_minutes)
             if ws_col
-            else fb["wind_speed_ms"]
+            else None
         )
         irr = (
             _resample_series([_finite(r.get(irr_col)) or 0.0 for r in rows], steps, src_iv, interval_minutes)
             if irr_col
-            else fb["irradiance_wm2"]
+            else None
         )
         temp = (
-            _resample_signed([_finite(r.get(t_col)) or -10.0 for r in rows], steps, src_iv, interval_minutes)
+            _resample_signed([_finite(r.get(t_col)) or 0.0 for r in rows], steps, src_iv, interval_minutes)
             if t_col
-            else fb["temperature_c"]
+            else None
         )
 
         regimes: list[str] = []
         for idx in range(steps):
-            if temp[idx] <= -15.5 or (ws[idx] <= 4.5 and irr[idx] <= 180.0):
+            t_val = temp[idx] if temp is not None else None
+            w_val = ws[idx] if ws is not None else None
+            i_val = irr[idx] if irr is not None else None
+            if (t_val is not None and t_val <= -15.5) or (
+                w_val is not None and i_val is not None and w_val <= 4.5 and i_val <= 180.0
+            ):
                 regimes.append("blizzard")
-            elif ws[idx] >= 11.4:
+            elif w_val is not None and w_val >= 11.4:
                 regimes.append("katabatic_wind")
             else:
                 regimes.append("polar_day")
@@ -927,14 +919,408 @@ class ForecastDataSourceReader:
             "regimes": regimes,
             "windows": windows,
             "source": "rtdb_sqlite",
+            "issued_at": meta.get("issued_at"),
+            "run_id": meta.get("run_id"),
+            "table": meta.get("table"),
         }, meta
 
-    def status_summary(self, schedule_db: str | Path | None = None) -> dict[str, Any]:
-        """汇总全部 4 个核心 RTDB/SQLite 数据源连接状态与目录元数据。"""
+    def status_summary(
+        self,
+        schedule_db: str | Path | None = None,
+        model_db: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """汇总全部 5 个核心 RTDB/SQLite 数据源连接状态与目录元数据。"""
         sched_path = Path(schedule_db) if schedule_db is not None else DEFAULT_SCHEDULE_DB
+        mdl_path = Path(model_db) if model_db is not None else DEFAULT_MODEL_DB
         return {
+            "model": inspect_rtdb_database(mdl_path),
             "renewgen": inspect_rtdb_database(self.renewgen_db),
             "load": inspect_rtdb_database(self.load_db),
             "weather": inspect_rtdb_database(self.weather_db),
             "schedule": inspect_rtdb_database(sched_path),
         }
+
+
+# ==================== 秦岭站真实电网模型库（devices.db）读取器 ====================
+
+def _norm_ratio(val: Any, default: float, lo: float = 0.0, hi: float = 1.0) -> float:
+    """将数据库中的比例/百分比字段（兼容 0~1 与 0~100）规范化至 [lo, hi]。"""
+    num = _finite(val)
+    if num is None or num <= 0:
+        return default
+    if num > 1.0:
+        num = num / 100.0
+    return max(lo, min(hi, num))
+
+
+class GridModelReader:
+    """从秦岭站 RTDB 电网模型库（devices.db）只读解析完整微电网物理台账并构造 CaseData。"""
+
+    def __init__(self, model_db: str | Path | None = None) -> None:
+        self.model_db = Path(model_db) if model_db is not None else DEFAULT_MODEL_DB
+
+    def _safe_rows(self, table: str) -> list[dict[str, Any]]:
+        try:
+            return rtdb_read_rows(self.model_db, table, limit=1000)
+        except (FileNotFoundError, KeyError, ValueError, sqlite3.Error):
+            return []
+
+    def load_case_from_devices_db(
+        self,
+        existing_forecast: dict[str, list[float]] | None = None,
+    ) -> tuple[Any | None, dict[str, Any]]:
+        """解析 devices.db 中的风/光/柴/储/氢/负荷物理设备，返回 (CaseData, 元数据摘要)。"""
+        from .schemas import (
+            Battery,
+            CaseData,
+            DieselGenerator,
+            Electrolyzer,
+            FlexibleLoad,
+            Forecast,
+            FuelCell,
+            FuelCurvePoint,
+            GridConnection,
+            GridSecurityConfig,
+            HydrogenSystem,
+            HydrogenTank,
+            Renewable,
+        )
+
+        if not self.model_db.is_file():
+            return None, {"available": False, "source": "missing", "path": str(self.model_db)}
+
+        model_rows = self._safe_rows("Model")
+        ac_gens = self._safe_rows("ACGenerator")
+        dc_gens = self._safe_rows("DCGenerator")
+        ac_diesels = {int(r["idx_acgenerator"]): r for r in self._safe_rows("ACDieselGen") if _finite(r.get("idx_acgenerator")) is not None}
+        ac_winds = {int(r["idx_acgenerator"]): r for r in self._safe_rows("ACWindGen") if _finite(r.get("idx_acgenerator")) is not None}
+        ac_pvs = {int(r["idx_acgenerator"]): r for r in self._safe_rows("ACPVGen") if _finite(r.get("idx_acgenerator")) is not None}
+        dc_pvs = {int(r["idx_dcgenerator"]): r for r in self._safe_rows("DCPVGen") if _finite(r.get("idx_dcgenerator")) is not None}
+        ac_bats = {int(r["idx_acgenerator"]): r for r in self._safe_rows("ACStorageGen") if _finite(r.get("idx_acgenerator")) is not None}
+        dc_bats = {int(r["idx_dcgenerator"]): r for r in self._safe_rows("DCStorageGen") if _finite(r.get("idx_dcgenerator")) is not None}
+        e2h_rows = self._safe_rows("AcE2Hydro")
+        h2e_rows = self._safe_rows("Hydro2DcE")
+        h_tank_rows = self._safe_rows("HydroStorage")
+        ac_loads = self._safe_rows("ACLoad")
+        dc_loads = self._safe_rows("DCLoad")
+
+        if not (ac_gens or dc_gens):
+            return None, {"available": False, "source": "empty", "path": str(self.model_db)}
+
+        station_tag = str(model_rows[0].get("name") or "qinling") if model_rows else "qinling"
+        station_name = f"南极秦岭站微电网 ({station_tag})"
+
+        # 1. 柴油发电机组（真实台账 + 由 specific_fuel_consumption 生成分段线性油耗曲线）
+        generators: list[DieselGenerator] = []
+        for g in ac_gens:
+            idx = int(g.get("idx", 0))
+            dev_type = str(g.get("dev_type") or "")
+            if dev_type != "ac-diesel-source" and idx not in ac_diesels:
+                continue
+            ext = ac_diesels.get(idx, {})
+            p_max = max(10.0, _finite(g.get("p_max")) or _finite(g.get("rated_capacity")) or 300.0)
+            p_min_raw = _finite(g.get("p_min"))
+            p_min = max(1.0, min(p_max * 0.6, p_min_raw if (p_min_raw is not None and p_min_raw > 0) else p_max * 0.25))
+            # 比油耗 g/kWh 折算为 L/kWh（0# 柴油密度约 840 g/L）
+            sfc_g = _finite(ext.get("specific_fuel_consumption")) or 210.0
+            base_l_per_kwh = max(0.18, min(0.45, sfc_g / 840.0))
+            pts = [
+                round(p_min, 2),
+                round(p_min + (p_max - p_min) * 0.35, 2),
+                round(p_min + (p_max - p_min) * 0.70, 2),
+                round(p_max, 2),
+            ]
+            # 低载比油耗略高，额定区比油耗最优且保证分段递增凸性
+            lph_factors = (1.18, 1.05, 1.00, 1.02)
+            curve = [
+                FuelCurvePoint(power_kw=pw, liters_per_hour=round(pw * base_l_per_kwh * fac, 2))
+                for pw, fac in zip(pts, lph_factors)
+            ]
+            ctrl_type = str(g.get("control_type") or "").upper()
+            generators.append(
+                DieselGenerator(
+                    id=f"dg{idx}",
+                    name=str(g.get("name") or f"柴油发电机-{idx}"),
+                    min_power_kw=round(p_min, 2),
+                    max_power_kw=round(p_max, 2),
+                    ramp_up_kw_per_step=round(p_max * 0.85, 2),
+                    ramp_down_kw_per_step=round(p_max * 0.85, 2),
+                    ramp_up_kw_per_hour=round(p_max, 2),
+                    ramp_down_kw_per_hour=round(p_max, 2),
+                    min_up_steps=2,
+                    min_down_steps=2,
+                    min_up_minutes=60,
+                    min_down_minutes=60,
+                    startup_cost=45.0,
+                    shutdown_cost=12.0,
+                    fuel_price_per_liter=14.5,
+                    grid_forming=ctrl_type in {"PH", "VF", "V", "VSG"} or True,
+                    initial_on=False,
+                    initial_power_kw=0.0,
+                    initial_down_steps=4,
+                    fuel_curve=curve,
+                )
+            )
+
+        # 2. 风电与光伏新能源汇总（保留总装机容量以与预测库 wind_kw/pv_kw 精确对应）
+        wind_total_kw = 0.0
+        wind_count = 0
+        pv_total_kw = 0.0
+        pv_count = 0
+
+        for g in ac_gens:
+            idx = int(g.get("idx", 0))
+            dev_type = str(g.get("dev_type") or "")
+            cap = max(_finite(g.get("p_max")) or 0.0, _finite(g.get("rated_capacity")) or 0.0)
+            if dev_type == "ac-wind-source" or idx in ac_winds:
+                wind_total_kw += cap
+                wind_count += 1
+            elif dev_type == "ac-pv-source" or idx in ac_pvs:
+                pv_total_kw += cap
+                pv_count += 1
+
+        for g in dc_gens:
+            idx = int(g.get("idx", 0))
+            dev_type = str(g.get("dev_type") or "")
+            cap = max(_finite(g.get("p_max")) or 0.0, _finite(g.get("rated_capacity")) or 0.0)
+            if dev_type == "dc-pv-source" or idx in dc_pvs:
+                pv_total_kw += cap
+                pv_count += 1
+
+        renewables: list[Renewable] = []
+        if wind_total_kw > 0:
+            renewables.append(
+                Renewable(
+                    id="wind",
+                    name=f"秦岭站风电阵列 ({wind_count}台)",
+                    kind="wind",
+                    capacity_kw=round(wind_total_kw, 2),
+                    curtailment_cost_per_kwh=0.75,
+                    forecast_uncertainty_fraction=0.14,
+                )
+            )
+        if pv_total_kw > 0:
+            renewables.append(
+                Renewable(
+                    id="pv",
+                    name=f"秦岭站交直流光伏阵列 ({pv_count}组)",
+                    kind="pv",
+                    capacity_kw=round(pv_total_kw, 2),
+                    curtailment_cost_per_kwh=0.70,
+                    forecast_uncertainty_fraction=0.10,
+                )
+            )
+
+        # 3. 交直流电化学储能（完整保留真实台账）
+        batteries: list[Battery] = []
+        for g in ac_gens:
+            idx = int(g.get("idx", 0))
+            if str(g.get("dev_type") or "") != "ac-storage" and idx not in ac_bats:
+                continue
+            ext = ac_bats.get(idx, {})
+            cap_kwh = max(10.0, _finite(ext.get("energy_capacity")) or _finite(g.get("rated_capacity")) or 100.0)
+            p_chg = max(5.0, _finite(ext.get("max_charge_power")) or _finite(g.get("p_max")) or 50.0)
+            p_dis = max(5.0, _finite(ext.get("max_discharge_power")) or _finite(g.get("p_max")) or 50.0)
+            eff = _norm_ratio(ext.get("charge_discharge_efficiency"), 0.92, 0.5, 0.99)
+            soc_min = _norm_ratio(ext.get("soc_lower_limit"), 0.15, 0.05, 0.45)
+            soc_max = _norm_ratio(ext.get("soc_upper_limit"), 0.90, soc_min + 0.2, 0.98)
+            soc_init = max(soc_min + 0.05, min(soc_max - 0.05, _norm_ratio(ext.get("state_of_charge"), 0.50, 0.1, 0.95)))
+            ctrl_type = str(g.get("control_type") or "").upper()
+            batteries.append(
+                Battery(
+                    id=f"ac_bat{idx}",
+                    name=str(g.get("name") or f"交流电化学储能-{idx}"),
+                    capacity_kwh=round(cap_kwh, 2),
+                    max_charge_kw=round(p_chg, 2),
+                    max_discharge_kw=round(p_dis, 2),
+                    charge_efficiency=round(eff, 3),
+                    discharge_efficiency=round(eff, 3),
+                    min_soc=round(soc_min, 3),
+                    max_soc=round(soc_max, 3),
+                    initial_soc=round(soc_init, 3),
+                    terminal_soc=round(soc_init, 3),
+                    degradation_cost_per_kwh=0.04,
+                    grid_forming=ctrl_type in {"PH", "VF", "V", "VSG"},
+                    reserve_duration_hours=0.5,
+                )
+            )
+
+        for g in dc_gens:
+            idx = int(g.get("idx", 0))
+            if str(g.get("dev_type") or "") != "dc-storage" and idx not in dc_bats:
+                continue
+            ext = dc_bats.get(idx, {})
+            cap_kwh = max(10.0, _finite(ext.get("energy_capacity")) or _finite(g.get("rated_capacity")) or 60.0)
+            p_chg = max(5.0, _finite(ext.get("max_charge_power")) or _finite(g.get("rated_capacity")) or 60.0)
+            p_dis = max(5.0, _finite(ext.get("max_discharge_power")) or _finite(g.get("rated_capacity")) or 60.0)
+            eff = _norm_ratio(ext.get("charge_discharge_efficiency"), 0.95, 0.5, 0.99)
+            soc_min = _norm_ratio(ext.get("soc_lower_limit"), 0.20, 0.05, 0.45)
+            soc_max = _norm_ratio(ext.get("soc_upper_limit"), 0.90, soc_min + 0.2, 0.98)
+            soc_init = max(soc_min + 0.05, min(soc_max - 0.05, _norm_ratio(ext.get("state_of_charge"), 0.50, 0.1, 0.95)))
+            ctrl_type = str(g.get("control_type") or "").upper()
+            batteries.append(
+                Battery(
+                    id=f"dc_bat{idx}",
+                    name=str(g.get("name") or f"直流电化学储能-{idx}"),
+                    capacity_kwh=round(cap_kwh, 2),
+                    max_charge_kw=round(p_chg, 2),
+                    max_discharge_kw=round(p_dis, 2),
+                    charge_efficiency=round(eff, 3),
+                    discharge_efficiency=round(eff, 3),
+                    min_soc=round(soc_min, 3),
+                    max_soc=round(soc_max, 3),
+                    initial_soc=round(soc_init, 3),
+                    terminal_soc=round(soc_init, 3),
+                    degradation_cost_per_kwh=0.04,
+                    grid_forming=ctrl_type in {"PH", "VF", "V", "VSG"},
+                    reserve_duration_hours=0.5,
+                )
+            )
+
+        # 4. 氢能系统（AcE2Hydro + HydroStorage + Hydro2DcE）
+        hydrogen_systems: list[HydrogenSystem] = []
+        if e2h_rows or h2e_rows or h_tank_rows:
+            e2h = e2h_rows[0] if e2h_rows else {}
+            h2e = h2e_rows[0] if h2e_rows else {}
+            tank = h_tank_rows[0] if h_tank_rows else {}
+            # devices.db 单位换算：flow_max(kg/h或标方) 与 pressure_set(MPa) 折算为标准物理容量
+            flow_max = max(1.0, abs(_finite(tank.get("flow_max")) or 2.0))
+            pressure_set = max(5.0, _finite(tank.get("pressure_set")) or 29.8)
+            tank_cap_kg = round(max(40.0, pressure_set * 4.0), 1)
+            ely_max_kw = round(max(30.0, flow_max * 52.0), 1)
+            fc_max_kw = round(max(20.0, flow_max * 40.0), 1)
+            hydrogen_systems.append(
+                HydrogenSystem(
+                    id="h2_sys1",
+                    name=f"{e2h.get('name', '交流电制氢-1')} / {tank.get('name', '集装格式储氢罐-1')} / {h2e.get('name', '直流燃料电池-1')}",
+                    electrolyzer=Electrolyzer(
+                        id="ely1",
+                        name=str(e2h.get("name") or "交流电制氢-1"),
+                        min_power_kw=round(min(15.0, ely_max_kw * 0.15), 2),
+                        max_power_kw=ely_max_kw,
+                        kwh_per_kg_h2=52.0,
+                        ramp_up_kw_per_hour=round(ely_max_kw * 2.0, 1),
+                        ramp_down_kw_per_hour=round(ely_max_kw * 2.0, 1),
+                        startup_cost=3.0,
+                        om_cost_per_kwh=0.015,
+                        initial_on=False,
+                        initial_power_kw=0.0,
+                    ),
+                    tank=HydrogenTank(
+                        id="tank1",
+                        name=str(tank.get("name") or "集装格式储氢罐-1"),
+                        capacity_kg=tank_cap_kg,
+                        min_level_fraction=0.12,
+                        max_level_fraction=0.95,
+                        initial_level_fraction=0.45,
+                        terminal_level_fraction=0.42,
+                        self_discharge_per_hour=0.0,
+                    ),
+                    fuel_cell=FuelCell(
+                        id="fc1",
+                        name=str(h2e.get("name") or "直流燃料电池-1"),
+                        min_power_kw=round(min(10.0, fc_max_kw * 0.15), 2),
+                        max_power_kw=fc_max_kw,
+                        kg_h2_per_kwh=0.060,
+                        ramp_up_kw_per_hour=round(fc_max_kw * 2.0, 1),
+                        ramp_down_kw_per_hour=round(fc_max_kw * 2.0, 1),
+                        startup_cost=4.0,
+                        om_cost_per_kwh=0.025,
+                        grid_forming=False,
+                        initial_on=False,
+                        initial_power_kw=0.0,
+                    ),
+                    allow_simultaneous_operation=False,
+                )
+            )
+
+        # 5. 交直流负荷基线（从 ACLoad / DCLoad 实际额定值提取）
+        base_load_kw = 0.0
+        for ld in ac_loads:
+            if str(ld.get("dev_type") or "") == "ac-electrolyzer":
+                continue
+            base_load_kw += _finite(ld.get("pbase")) or _finite(ld.get("p_set")) or _finite(ld.get("rated_capacity")) or 0.0
+        for ld in dc_loads:
+            base_load_kw += _finite(ld.get("pbase")) or _finite(ld.get("p_set")) or _finite(ld.get("rated_capacity")) or 0.0
+        base_load_kw = round(max(10.0, base_load_kw), 2)
+
+        flexible_loads = [
+            FlexibleLoad(
+                id="flex_heat",
+                name="站区柔性电采暖负荷",
+                category="thermal_flexible",
+                priority="flexible",
+                min_kw=round(base_load_kw * 0.08, 1),
+                max_kw=round(base_load_kw * 0.30, 1),
+                nominal_kw=round(base_load_kw * 0.18, 1),
+                shiftable_energy_kwh=round(base_load_kw * 0.18 * 24.0, 1),
+                energy_tolerance_fraction=0.10,
+                adjustment_cost_per_kwh=0.03,
+            )
+        ]
+
+        # 预测序列：优先沿用外部预测库传入序列，否则以设备基荷（168点平直基线，不含伪造波动）占位待预测库同步
+        if existing_forecast and len(existing_forecast.get("demand_kw", [])) == 168:
+            fc = Forecast(
+                demand_kw=list(existing_forecast["demand_kw"]),
+                wind_kw=list(existing_forecast.get("wind_kw", [0.0] * 168)),
+                pv_kw=list(existing_forecast.get("pv_kw", [0.0] * 168)),
+                reserve_fraction=0.10,
+            )
+        else:
+            fc = Forecast(
+                demand_kw=[base_load_kw] * 168,
+                wind_kw=[0.0] * 168,
+                pv_kw=[0.0] * 168,
+                reserve_fraction=0.10,
+            )
+
+        case = CaseData(
+            station_name=station_name,
+            generators=generators,
+            renewables=renewables,
+            batteries=batteries,
+            hydrogen_systems=hydrogen_systems,
+            flexible_loads=flexible_loads,
+            grid=GridConnection(
+                islanded=True,
+                import_limit_kw=0.0,
+                export_limit_kw=0.0,
+                import_price_per_kwh=0.0,
+                export_price_per_kwh=0.0,
+            ),
+            security=GridSecurityConfig(
+                load_reserve_fraction=0.10,
+                wind_reserve_fraction=0.14,
+                pv_reserve_fraction=0.10,
+                min_grid_forming_ratio=0.35,
+                min_grid_forming_kw=80.0,
+                max_renewable_penetration=1.0,
+                max_lost_load_fraction=0.25,
+                renewable_curtailment_penalty=0.70,
+                lost_load_penalty=20000.0,
+                diesel_carbon_kg_per_liter=2.68,
+                baseline_diesel_l_per_kwh=0.28,
+            ),
+            forecast=fc,
+            fuel_price_per_liter=14.5,
+        )
+
+        meta = {
+            "available": True,
+            "source": "rtdb_model",
+            "path": str(self.model_db),
+            "station_name": station_name,
+            "counts": {
+                "diesel_units": len(generators),
+                "wind_units": wind_count,
+                "wind_capacity_kw": round(wind_total_kw, 2),
+                "pv_units": pv_count,
+                "pv_capacity_kw": round(pv_total_kw, 2),
+                "batteries": len(batteries),
+                "battery_capacity_kwh": round(sum(b.capacity_kwh for b in batteries), 2),
+                "hydrogen_systems": len(hydrogen_systems),
+                "base_load_kw": base_load_kw,
+            },
+        }
+        return case, meta

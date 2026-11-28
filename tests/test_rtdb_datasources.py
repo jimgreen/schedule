@@ -11,10 +11,12 @@ import api.routes as routes_mod
 from api.main import app
 from common.rtdb_adapter import (
     DEFAULT_LOAD_DB,
+    DEFAULT_MODEL_DB,
     DEFAULT_RENEWGEN_DB,
     DEFAULT_SCHEDULE_DB,
     DEFAULT_WEATHER_DB,
     ForecastDataSourceReader,
+    GridModelReader,
     inspect_rtdb_database,
     rtdb_read_rows,
     rtdb_upsert_rows,
@@ -160,10 +162,29 @@ def _seed_weather_native_db(path: Path) -> None:
 
 
 def test_default_workspace_db_paths_match_qinling_spec():
+    assert str(DEFAULT_MODEL_DB).endswith(r"realtime\qinling\sqldb\model\devices.db")
     assert str(DEFAULT_RENEWGEN_DB).endswith(r"realtime\qinling\sqldb\forecast\renewgen.db")
     assert str(DEFAULT_LOAD_DB).endswith(r"realtime\qinling\sqldb\forecast\load.db")
     assert str(DEFAULT_WEATHER_DB).endswith(r"realtime\qinling\sqldb\forecast\weather.db")
     assert str(DEFAULT_SCHEDULE_DB).endswith(r"realtime\qinling\sqldb\schedule\schedule.db")
+
+
+def test_real_devices_db_loads_qinling_grid_and_solves_milp():
+    if not DEFAULT_MODEL_DB.is_file():
+        return
+    case, meta = GridModelReader(DEFAULT_MODEL_DB).load_case_from_devices_db()
+    assert case is not None and meta["available"] is True
+    assert len(case.generators) == 4
+    assert meta["counts"]["wind_capacity_kw"] == 151.0
+    assert meta["counts"]["pv_capacity_kw"] == 170.0
+    assert len(case.batteries) == 8
+    assert meta["counts"]["battery_capacity_kwh"] == 660.0
+    assert len(case.hydrogen_systems) == 1
+    # 使用真实 devices.db 模型直接跑通严格 HiGHS MILP 求解
+    plan = HourlyPlanner(case, solver_name="highs").run_step()
+    assert plan.status == "solved"
+    assert len(plan.dispatch) == 16
+    assert plan.security_report.passed is True
 
 
 def test_schedule_db_is_native_rtdb_and_interoperates_with_rtdb_engine(tmp_path):
@@ -295,7 +316,7 @@ def test_forecast_reader_supports_native_and_rtdb_managed_dbs_and_api(monkeypatc
     assert ok_write.json()["written"] == 1
 
 
-def test_missing_forecast_dbs_gracefully_fallback(tmp_path):
+def test_missing_forecast_dbs_return_none_without_fabrication(tmp_path):
     reader = ForecastDataSourceReader(
         renewgen_db=tmp_path / "missing_renewgen.db",
         load_db=tmp_path / "missing_load.db",
@@ -304,6 +325,6 @@ def test_missing_forecast_dbs_gracefully_fallback(tmp_path):
     ren, ren_meta = reader.load_renewgen("weekly", 168, 60)
     assert ren is None and ren_meta["available"] is False
     wth, wth_meta = reader.load_weather("weekly", 168, 60)
-    assert wth["source"] == "fallback_default"
-    assert len(wth["wind_speed_ms"]) == 168
-    assert wth_meta["source"] == "fallback_default"
+    assert wth is None
+    assert wth_meta["available"] is False
+    assert wth_meta["source"] == "missing"
