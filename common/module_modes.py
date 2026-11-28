@@ -8,7 +8,13 @@ from daily_plan.planner import DailyPlanner
 from hourly_plan.planner import HourlyPlanner
 from weekly_plan.planner import WeeklyPlanner
 
-from .coordination import extract_daily_guidance, extract_intraday_guidance, initial_runtime_state, verify_plan_security
+from .coordination import (
+    compute_coordination_metrics,
+    extract_daily_guidance,
+    extract_intraday_coordination,
+    initial_runtime_state,
+    verify_plan_security,
+)
 from .sample_data import default_case
 from .schemas import (
     CaseData,
@@ -350,7 +356,7 @@ def _plan_from_run(run: ModuleRunRecord) -> PlanResult:
 
 
 def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) -> ModuleRunRecord:
-    """按指定模块的独立计算模式执行 MILP 求解，落库运行结果与详细运行日志。"""
+    """按指定模块的独立计算模式执行 MILP 求解，实时输出全过程日志并落库结果与跨层衔接指标。"""
     ensure_module_modes(store, module)
     mode = store.get_module_mode(module.value, mode_id)
     if mode is None:
@@ -364,29 +370,55 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
         mip_gap=float(params["mip_gap"]),
     )
 
-    store.add_module_log(
-        ModuleLogEntry(
-            module=module,
-            mode_id=mode_id,
-            level="INFO",
-            event="run_started",
-            message=f"启动模式 [{mode.name}] 求解 | 求解器={settings.name} | Gap={settings.mip_gap} | H2={params.get('enable_hydrogen')} | BESS={params.get('enable_battery')}",
-            created_at=_now(),
+    run_prefix = "wk" if module == ModuleName.weekly else ("dy" if module == ModuleName.daily else "id")
+    run_id = f"{run_prefix}-{mode_id}-{uuid.uuid4().hex[:8]}"
+
+    def _log(level: str, event: str, message: str) -> None:
+        store.add_module_log(
+            ModuleLogEntry(
+                module=module,
+                mode_id=mode_id,
+                run_id=run_id,
+                level=level,  # type: ignore[arg-type]
+                event=event,
+                message=message,
+                created_at=_now(),
+            )
         )
+
+    dem_max = max(mode.input_forecast.get("demand_kw", [0.0]) or [0.0])
+    wind_max = max(mode.input_forecast.get("wind_kw", [0.0]) or [0.0])
+    pv_max = max(mode.input_forecast.get("pv_kw", [0.0]) or [0.0])
+    bat_cap = sum(b.capacity_kwh for b in case.batteries)
+    h2_cap = sum(h.tank.capacity_kg for h in case.hydrogen_systems)
+    _log(
+        "INFO",
+        "run_started",
+        f"[1/6] 启动模式 [{mode.name}] | 柴发 {len(case.generators)}台 · 储能 {len(case.batteries)}组 ({bat_cap:.0f} kWh) · 氢储 {h2_cap:.0f} kg | 预测峰值 荷{dem_max:.1f}/风{wind_max:.1f}/光{pv_max:.1f} kW",
     )
+
+    parent_run_id: str | None = None
+    parent_module: str | None = None
+    coord_metrics: dict[str, Any] = {}
 
     try:
         if module == ModuleName.weekly:
             guidance = CoordinationGuidance(
                 hydrogen_level_weight=float(params.get("terminal_h2_weight", 72.0)),
             )
+            _log(
+                "INFO",
+                "coordination_ready",
+                f"[2/6] 周前顶层边界就绪 | 周末储氢目标 {float(params.get('terminal_h2_fraction', 0.42))*100:.0f}% · 周末 SOC 目标 {float(params.get('terminal_soc_fraction', 0.50))*100:.0f}%",
+            )
             plan = WeeklyPlanner(case, solver_name=settings.name, solver_settings=settings).run(
                 guidance=guidance,
                 runtime_state=mode.runtime_state,
                 forecast_override=mode.input_forecast,
+                progress_callback=_log,
             )
             record = ModuleRunRecord(
-                run_id=f"wk-{mode_id}-{uuid.uuid4().hex[:8]}",
+                run_id=run_id,
                 module=module,
                 mode_id=mode_id,
                 mode_name=mode.name,
@@ -409,28 +441,47 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
         elif module == ModuleName.daily:
             guidance = None
             derived_state = None
+            day_idx = int(params.get("day_index", 0))
             if params.get("use_weekly_guidance", True):
                 parent_mode = params.get("parent_mode_id") or mode_id
                 parent_run = store.latest_module_run("weekly", parent_mode) or store.latest_module_run("weekly", None)
                 if parent_run is not None:
+                    parent_run_id = parent_run.run_id
+                    parent_module = "weekly"
                     guidance, derived_state = extract_daily_guidance(
-                        _plan_from_run(parent_run), case, day_index=int(params.get("day_index", 0))
+                        _plan_from_run(parent_run), case, day_index=day_idx
                     )
                     guidance = guidance.model_copy(
                         update={
                             "hydrogen_level_weight": float(params.get("guidance_h2_weight", 72.0)),
                             "battery_soc_weight": float(params.get("guidance_soc_weight", 5.0)),
+                            "battery_trajectory_weight": float(params.get("guidance_soc_traj_weight", 1.2)),
                         }
                     )
+                    _log(
+                        "INFO",
+                        "coordination_ready",
+                        f"[2/6] 已衔接周前计划 {parent_run.run_id} (D{day_idx + 1}) | 承接96步储能SOC走廊、柴发基线与日末目标"
+                        + (" · 已继承前一日末态初值" if derived_state is not None else " · 使用D1初始状态"),
+                    )
+                else:
+                    _log("WARN", "coordination_ready", f"[2/6] 未检出已运行的周前计划，日前 D{day_idx + 1} 将独立求解")
+            else:
+                _log("INFO", "coordination_ready", f"[2/6] 已关闭周前引导，日前 D{day_idx + 1} 独立求解")
+
             plan = DailyPlanner(case, solver_name=settings.name, solver_settings=settings).run(
                 guidance=guidance,
                 runtime_state=mode.runtime_state or derived_state,
-                start_hour=float(int(params.get("day_index", 0)) * 24),
-                window_start_step=int(params.get("day_index", 0)) * 96,
+                start_hour=float(day_idx * 24),
+                window_start_step=day_idx * 96,
                 forecast_override=mode.input_forecast,
+                progress_callback=_log,
+            )
+            coord_metrics = compute_coordination_metrics(
+                plan.dispatch, guidance, case, parent_run_id=parent_run_id, parent_module=parent_module
             )
             record = ModuleRunRecord(
-                run_id=f"dy-{mode_id}-{uuid.uuid4().hex[:8]}",
+                run_id=run_id,
                 module=module,
                 mode_id=mode_id,
                 mode_name=mode.name,
@@ -447,6 +498,9 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
                 energy_metrics=plan.energy_metrics,
                 security_report=plan.security_report,
                 terminal_state=plan.terminal_state,
+                parent_run_id=parent_run_id,
+                parent_module=parent_module,
+                coordination_metrics=coord_metrics,
                 algo_params_snapshot=params,
                 created_at=_now(),
             )
@@ -456,25 +510,42 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
                 parent_mode = params.get("parent_mode_id") or mode_id
                 parent_run = store.latest_module_run("daily", parent_mode) or store.latest_module_run("daily", None)
                 if parent_run is not None:
+                    parent_run_id = parent_run.run_id
+                    parent_module = "daily"
                     parent_plan = _plan_from_run(parent_run)
 
             planner = HourlyPlanner(case, solver_name=settings.name, solver_settings=settings)
             start_step = int(params.get("start_step", 0))
             if params.get("execution_mode") == "rolling_sim":
+                roll_steps = int(params.get("rolling_steps", 8))
+                _log(
+                    "INFO",
+                    "coordination_ready",
+                    f"[2/6] 日内多步滚动闭环启动 (T{start_step} 起共 {roll_steps} 步)"
+                    + (f" | 衔接日前计划 {parent_run_id}" if parent_run_id else " | 独立滚动模式"),
+                )
                 t0 = datetime.now(timezone.utc)
                 sim = planner.run_rolling_simulation(
-                    rolling_steps=int(params.get("rolling_steps", 8)),
+                    rolling_steps=roll_steps,
                     daily_plan=parent_plan,
                     start_step=start_step,
-                    initial_state=mode.runtime_state,
+                    initial_state=mode.runtime_state if start_step == 0 else None,
                     wind_perturbation_pct=float(params.get("wind_perturbation_pct", 0.0)),
                     pv_perturbation_pct=float(params.get("pv_perturbation_pct", 0.0)),
                     demand_perturbation_pct=float(params.get("demand_perturbation_pct", 0.0)),
+                    progress_callback=_log,
                 )
                 elapsed = round((datetime.now(timezone.utc) - t0).total_seconds(), 4)
                 sec = verify_plan_security(case, sim.executed_trajectory)
+                if parent_plan is not None:
+                    g_ref, _ = extract_intraday_coordination(
+                        parent_plan, case, start_step=start_step, horizon_steps=len(sim.executed_trajectory) or 1
+                    )
+                    coord_metrics = compute_coordination_metrics(
+                        sim.executed_trajectory, g_ref, case, parent_run_id=parent_run_id, parent_module=parent_module
+                    )
                 record = ModuleRunRecord(
-                    run_id=f"id-{mode_id}-{uuid.uuid4().hex[:8]}",
+                    run_id=run_id,
                     module=module,
                     mode_id=mode_id,
                     mode_name=mode.name,
@@ -491,16 +562,34 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
                     energy_metrics=sim.energy_metrics,
                     security_report=sec,
                     terminal_state=sim.final_state,
+                    parent_run_id=parent_run_id,
+                    parent_module=parent_module,
+                    coordination_metrics=coord_metrics,
                     algo_params_snapshot=params,
                     created_at=_now(),
                 )
             else:
                 guidance = None
+                derived_state = None
                 if parent_plan is not None:
-                    guidance = extract_intraday_guidance(parent_plan, case, start_step=start_step, horizon_steps=16).model_copy(
-                        update={"generator_deviation_weight": float(params.get("baseline_deviation_weight", 0.30))}
+                    guidance, derived_state = extract_intraday_coordination(
+                        parent_plan, case, start_step=start_step, horizon_steps=16
                     )
-                # 将模式独享超短期预测结合扰动百分比构造实际求解输入
+                    guidance = guidance.model_copy(
+                        update={
+                            "generator_deviation_weight": float(params.get("baseline_deviation_weight", 0.30)),
+                            "battery_trajectory_weight": float(params.get("guidance_soc_traj_weight", 1.5)),
+                        }
+                    )
+                    rem_min = min(guidance.battery_remaining_cycles.values()) if guidance.battery_remaining_cycles else 0.0
+                    _log(
+                        "INFO",
+                        "coordination_ready",
+                        f"[2/6] 已衔接日前计划 {parent_run_id} (起始步 T{start_step}) | 承接16步柴发与SOC轨迹 · 当日剩余动作配额 {rem_min:.2f} 次",
+                    )
+                else:
+                    _log("WARN", "coordination_ready", f"[2/6] 未检出已运行的日前计划，日内 T{start_step} 窗口独立求解")
+
                 w_p = float(params.get("wind_perturbation_pct", 0.0))
                 pv_p = float(params.get("pv_perturbation_pct", 0.0))
                 d_p = float(params.get("demand_perturbation_pct", 0.0))
@@ -509,15 +598,20 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
                     "wind_kw": [round(max(0.0, v * (1.0 + w_p)), 3) for v in mode.input_forecast["wind_kw"]],
                     "pv_kw": [round(max(0.0, v * (1.0 + pv_p)), 3) for v in mode.input_forecast["pv_kw"]],
                 }
+                effective_state = derived_state if (start_step > 0 and derived_state is not None) else mode.runtime_state
                 plan = planner.run(
                     guidance=guidance,
-                    runtime_state=mode.runtime_state,
+                    runtime_state=effective_state,
                     start_hour=start_step * 0.25,
                     window_start_step=start_step,
                     forecast_override=fc_override,
+                    progress_callback=_log,
+                )
+                coord_metrics = compute_coordination_metrics(
+                    plan.dispatch, guidance, case, parent_run_id=parent_run_id, parent_module=parent_module
                 )
                 record = ModuleRunRecord(
-                    run_id=f"id-{mode_id}-{uuid.uuid4().hex[:8]}",
+                    run_id=run_id,
                     module=module,
                     mode_id=mode_id,
                     mode_name=mode.name,
@@ -534,37 +628,31 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
                     energy_metrics=plan.energy_metrics,
                     security_report=plan.security_report,
                     terminal_state=plan.terminal_state,
+                    parent_run_id=parent_run_id,
+                    parent_module=parent_module,
+                    coordination_metrics=coord_metrics,
                     algo_params_snapshot=params,
                     created_at=_now(),
                 )
     except Exception as exc:
-        store.add_module_log(
-            ModuleLogEntry(
-                module=module,
-                mode_id=mode_id,
-                level="ERROR",
-                event="run_failed",
-                message=f"模式 [{mode.name}] 求解失败: {exc}",
-                created_at=_now(),
-            )
-        )
+        _log("ERROR", "run_failed", f"模式 [{mode.name}] 求解失败: {exc}")
         raise
 
     store.save_module_run(record)
-    store.add_module_log(
-        ModuleLogEntry(
-            module=module,
-            mode_id=mode_id,
-            run_id=record.run_id,
-            level="INFO" if record.security_report.passed else "WARN",
-            event="run_completed",
-            message=(
-                f"模式 [{mode.name}] 完成 ({record.elapsed_seconds:.2f}s) | "
-                f"柴油 {record.fuel_summary.total_liters:.2f} L | 渗透 {record.energy_metrics.renewable_penetration_pct:.1f}% | "
-                f"消纳 {record.energy_metrics.renewable_utilization_pct:.1f}% | 安全={'PASS' if record.security_report.passed else 'ALERT'}"
-            ),
-            created_at=_now(),
-        )
+    em = record.energy_metrics
+    coord_tail = (
+        f" | 衔接偏差 柴发MAE={coord_metrics.get('diesel_mae_kw', 0):.1f}kW · SOC末差={coord_metrics.get('terminal_soc_err_pct', 0):+.2f}%"
+        if coord_metrics.get("linked")
+        else ""
+    )
+    _log(
+        "INFO" if record.security_report.passed else "WARN",
+        "run_completed",
+        (
+            f"[6/6] 模式 [{mode.name}] 落库完成 ({record.elapsed_seconds:.2f}s) | "
+            f"负荷 {em.total_load_kwh:.1f} kWh · 新能源 {em.total_renewable_used_kwh:.1f} kWh · 柴发 {em.diesel_generation_kwh:.1f} kWh | "
+            f"柴油 {record.fuel_summary.total_liters:.2f} L · 弃电 {em.total_renewable_curtailed_kwh:.1f} kWh · 运行成本 ¥{em.operating_cost_cny:.1f}{coord_tail}"
+        ),
     )
     return record
 
@@ -575,7 +663,7 @@ def compare_module_modes(
     mode_ids: list[str] | None = None,
     baseline_mode_id: str | None = None,
 ) -> dict[str, Any]:
-    """横向对比指定模块下多个计算模式的最新运行结果，输出指标差值与对齐曲线序列。"""
+    """横向对比指定模块下多个计算模式的最新运行结果，输出全量电量/成本差值与电氢功率/SOC 对齐曲线。"""
     modes = ensure_module_modes(store, module)
     target_ids = mode_ids if mode_ids else [m.mode_id for m in modes]
 
@@ -602,22 +690,30 @@ def compare_module_modes(
             if base_rec.fuel_summary.total_liters > 1e-6
             else 0.0
         )
+        total_load_kwh = m.total_load_kwh if m.total_load_kwh > 0 else round(m.total_demand_kwh + m.total_flexible_load_kwh, 2)
         items.append(
             {
                 "mode_id": rec.mode_id,
                 "mode_name": rec.mode_name,
                 "run_id": rec.run_id,
+                "parent_run_id": rec.parent_run_id,
                 "status": rec.status,
                 "solver": rec.solver,
                 "elapsed_seconds": rec.elapsed_seconds,
                 "objective": rec.objective,
+                "total_load_kwh": total_load_kwh,
+                "renewable_used_kwh": m.total_renewable_used_kwh,
+                "diesel_generation_kwh": m.diesel_generation_kwh,
                 "diesel_liters": round(rec.fuel_summary.total_liters, 2),
                 "delta_diesel_liters": delta_diesel,
                 "diesel_saving_vs_baseline_pct": saving_pct,
                 "renewable_penetration_pct": m.renewable_penetration_pct,
                 "renewable_utilization_pct": m.renewable_utilization_pct,
                 "curtailment_kwh": m.total_renewable_curtailed_kwh,
+                "operating_cost_cny": m.operating_cost_cny,
+                "fuel_cost_cny": m.fuel_cost_cny,
                 "hydrogen_produced_kg": m.hydrogen_produced_kg,
+                "hydrogen_consumed_kg": m.hydrogen_consumed_kg,
                 "fuel_cell_kwh": m.fuel_cell_generation_kwh,
                 "zero_diesel_ratio_pct": m.zero_diesel_ratio_pct,
                 "lost_load_kwh": m.lost_load_kwh,
@@ -625,15 +721,44 @@ def compare_module_modes(
                 "created_at": rec.created_at,
             }
         )
-        # 提取供前端叠加对比的核心曲线序列
-        dg_kw = [round(sum(float(g.get("power_kw", 0.0)) for g in r.get("generators", {}).values()), 2) for r in rec.dispatch]
-        soc_pct = [round(next(iter(r.get("batteries", {}).values()), {}).get("soc_pct", 0.0), 2) for r in rec.dispatch]
-        h2_kg = [round(next(iter(r.get("hydrogen", {}).values()), {}).get("level_kg", 0.0), 2) for r in rec.dispatch]
+        dt_h = rec.interval_minutes / 60.0 if rec.interval_minutes > 0 else 1.0
+        wind_kw, pv_kw, ren_kw, dg_kw, bat_kw, load_kw, soc_pct = [], [], [], [], [], [], []
+        ely_kw, h2_prod_r, fc_kw, h2_cons_r, h2_kg = [], [], [], [], []
+        for r in rec.dispatch:
+            w = float((r.get("renewables") or {}).get("wind", 0.0))
+            p = float((r.get("renewables") or {}).get("pv", 0.0))
+            wind_kw.append(round(w, 2))
+            pv_kw.append(round(p, 2))
+            ren_kw.append(round(w + p, 2))
+            dg_kw.append(round(sum(float(g.get("power_kw", 0.0)) for g in (r.get("generators") or {}).values()), 2))
+            bats = list((r.get("batteries") or {}).values())
+            bat_kw.append(round(sum(float(b.get("discharge_kw", 0.0)) - float(b.get("charge_kw", 0.0)) for b in bats), 2))
+            load_kw.append(round(float(r.get("demand_kw", 0.0)) + sum(float(v) for v in (r.get("flexible_loads") or {}).values()), 2))
+            if "battery_soc_weighted_pct" in r:
+                soc_pct.append(round(float(r["battery_soc_weighted_pct"]), 2))
+            else:
+                soc_pct.append(round(sum(float(b.get("soc_pct", 0.0)) for b in bats) / len(bats), 2) if bats else 0.0)
+            h2s = list((r.get("hydrogen") or {}).values())
+            ely_kw.append(round(sum(float(h.get("electrolyzer_kw", 0.0)) for h in h2s), 2))
+            fc_kw.append(round(sum(float(h.get("fuel_cell_kw", 0.0)) for h in h2s), 2))
+            h2_prod_r.append(round(sum(float(h.get("h2_prod_rate_kg_h", float(h.get("h2_produced_kg", 0.0)) / dt_h)) for h in h2s), 3))
+            h2_cons_r.append(round(sum(float(h.get("h2_cons_rate_kg_h", float(h.get("h2_consumed_kg", 0.0)) / dt_h)) for h in h2s), 3))
+            h2_kg.append(round(float(h2s[0].get("level_kg", 0.0)), 2) if h2s else 0.0)
+
         series[rec.mode_id] = {
+            "wind_kw": wind_kw,
+            "pv_kw": pv_kw,
+            "renewable_kw": ren_kw,
             "diesel_kw": dg_kw,
-            "cumulative_liters": rec.fuel_summary.cumulative_liters,
+            "battery_net_kw": bat_kw,
+            "load_kw": load_kw,
             "soc_pct": soc_pct,
+            "electrolyzer_kw": ely_kw,
+            "h2_prod_kg_h": h2_prod_r,
+            "fuel_cell_kw": fc_kw,
+            "h2_cons_kg_h": h2_cons_r,
             "h2_kg": h2_kg,
+            "cumulative_liters": rec.fuel_summary.cumulative_liters,
         }
 
     return {

@@ -1,9 +1,15 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import asyncio
+import json
+import queue
+import threading
+import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from common.coordination import initial_runtime_state
@@ -49,6 +55,8 @@ router = APIRouter(prefix="/api")
 store = ScheduleStore()
 forecast_reader = ForecastDataSourceReader()
 model_reader = GridModelReader()
+_async_jobs_lock = threading.RLock()
+_async_jobs: dict[str, dict[str, Any]] = {}
 
 
 class ForecastSyncRequest(BaseModel):
@@ -470,7 +478,14 @@ def list_module_modes(module: str) -> dict:
         d["latest_run_summary"] = (
             {
                 "run_id": latest.run_id,
+                "parent_run_id": latest.parent_run_id,
                 "status": latest.status,
+                "total_load_kwh": latest.energy_metrics.total_load_kwh
+                or round(latest.energy_metrics.total_demand_kwh + latest.energy_metrics.total_flexible_load_kwh, 2),
+                "renewable_used_kwh": latest.energy_metrics.total_renewable_used_kwh,
+                "diesel_generation_kwh": latest.energy_metrics.diesel_generation_kwh,
+                "curtailment_kwh": latest.energy_metrics.total_renewable_curtailed_kwh,
+                "operating_cost_cny": latest.energy_metrics.operating_cost_cny,
                 "diesel_liters": latest.fuel_summary.total_liters,
                 "renewable_penetration_pct": latest.energy_metrics.renewable_penetration_pct,
                 "renewable_utilization_pct": latest.energy_metrics.renewable_utilization_pct,
@@ -667,12 +682,121 @@ def get_module_runs(module: str, mode_id: str | None = None, limit: int = 30) ->
     return {"module": mod.value, "runs": [r.model_dump(mode="json") for r in runs]}
 
 
-@router.get("/modules/{module}/logs")
-def get_module_logs(module: str, mode_id: str | None = None, limit: int = 120) -> dict:
+@router.post("/modules/{module}/modes/{mode_id}/run-async")
+def run_module_mode_async(module: str, mode_id: str) -> dict:
+    """后台异步启动指定模式 MILP 求解，立即返回 job_id，配合 SSE 日志流实时追踪计算过程。"""
     mod = _parse_module(module)
     ensure_module_modes(store, mod)
-    logs = store.list_module_logs(mod.value, mode_id=mode_id, limit=max(1, min(limit, 500)))
+    if store.get_module_mode(mod.value, mode_id) is None:
+        raise HTTPException(status_code=404, detail=f"未找到计算模式: {mode_id}")
+
+    job_id = f"job-{mod.value}-{uuid.uuid4().hex[:8]}"
+    with _async_jobs_lock:
+        _async_jobs[job_id] = {
+            "job_id": job_id,
+            "module": mod.value,
+            "mode_id": mode_id,
+            "status": "running",
+            "run_id": None,
+            "error": None,
+            "started_at": _now(),
+            "finished_at": None,
+        }
+
+    def _worker() -> None:
+        try:
+            rec = execute_module_mode(store, mod, mode_id)
+            with _async_jobs_lock:
+                _async_jobs[job_id].update(
+                    {
+                        "status": "completed",
+                        "run_id": rec.run_id,
+                        "finished_at": _now(),
+                    }
+                )
+        except Exception as exc:
+            with _async_jobs_lock:
+                _async_jobs[job_id].update(
+                    {
+                        "status": "failed",
+                        "error": str(exc),
+                        "finished_at": _now(),
+                    }
+                )
+
+    threading.Thread(target=_worker, name=job_id, daemon=True).start()
+    return _async_jobs[job_id]
+
+
+@router.get("/modules/{module}/jobs/{job_id}")
+def get_module_job_status(module: str, job_id: str) -> dict:
+    _parse_module(module)
+    with _async_jobs_lock:
+        info = _async_jobs.get(job_id)
+    if info is None:
+        raise HTTPException(status_code=404, detail=f"未找到计算任务: {job_id}")
+    return dict(info)
+
+
+@router.get("/modules/{module}/logs")
+def get_module_logs(
+    module: str,
+    mode_id: str | None = None,
+    limit: int = 120,
+    after_id: int | None = None,
+) -> dict:
+    mod = _parse_module(module)
+    ensure_module_modes(store, mod)
+    logs = store.list_module_logs(mod.value, mode_id=mode_id, limit=max(1, min(limit, 500)), after_id=after_id)
     return {"module": mod.value, "logs": [entry.model_dump(mode="json") for entry in logs]}
+
+
+@router.get("/modules/{module}/logs/stream")
+async def stream_module_logs(module: str, request: Request, mode_id: str | None = None, after_id: int = 0):
+    """SSE 实时计算日志流：毫秒级推送 MILP 建模、跨层衔接、求解器迭代与落库全过程日志。"""
+    mod = _parse_module(module)
+    ensure_module_modes(store, mod)
+
+    async def event_generator():
+        sub_q = store.subscribe_module_logs(mod.value)
+        last_id = int(after_id or 0)
+        try:
+            # 首次建立连接时若指定 after_id > 0，补发断点之后的增量日志
+            if last_id > 0:
+                backlog = store.list_module_logs(mod.value, mode_id=mode_id, limit=200, after_id=last_id)
+                for entry in backlog:
+                    last_id = max(last_id, entry.id)
+                    yield f"id: {entry.id}\ndata: {json.dumps(entry.model_dump(mode='json'), ensure_ascii=False)}\n\n"
+            yield f"event: connected\ndata: {json.dumps({'module': mod.value, 'mode_id': mode_id}, ensure_ascii=False)}\n\n"
+
+            idle_ticks = 0
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    item = sub_q.get_nowait()
+                    if mode_id and item.get("mode_id") != mode_id:
+                        continue
+                    item_id = int(item.get("id", 0))
+                    if item_id <= last_id:
+                        continue
+                    last_id = item_id
+                    idle_ticks = 0
+                    yield f"id: {item_id}\ndata: {json.dumps(item, ensure_ascii=False)}\n\n"
+                except queue.Empty:
+                    idle_ticks += 1
+                    if idle_ticks >= 60:
+                        idle_ticks = 0
+                        yield ": keepalive\n\n"
+                    await asyncio.sleep(0.2)
+        finally:
+            store.unsubscribe_module_logs(sub_q)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+    )
 
 
 # ==================== 外部预测数据库同步与 RTDB 读写 API ====================

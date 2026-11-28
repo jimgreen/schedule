@@ -300,6 +300,130 @@ button, input, select { font-family: inherit; font-size: var(--fs-ctl); color: v
 .delta-good { color: var(--ok); font-weight: 700; }
 .delta-bad { color: var(--danger); font-weight: 700; }
 
+/* 柴发参数与分段油耗曲线左右分栏 */
+.dg-split {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  padding-top: 4px;
+}
+.dg-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: var(--border);
+  border-radius: var(--radius-btn);
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+.dg-curve-box {
+  height: 46%;
+  min-height: 110px;
+  border-bottom: var(--border);
+  position: relative;
+}
+.dg-curve-box canvas { width: 100%; height: 100%; display: block; }
+.sub-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  background: var(--bg-subtle);
+  border-bottom: var(--border);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.h2-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 2px 2px;
+  overflow: auto;
+  height: 100%;
+}
+.h2-card {
+  border: var(--border);
+  border-radius: var(--radius-btn);
+  overflow: hidden;
+  background: var(--bg-canvas);
+  flex-shrink: 0;
+}
+
+/* 实时计算过程日志流终端 */
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.live-pill.is-paused { background: var(--warn-soft); color: var(--warn); }
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: livePulse 1.4s ease-in-out infinite;
+}
+.live-pill.is-paused .live-dot { animation: none; }
+@keyframes livePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+.log-console {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-canvas);
+  border-top: var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--fs-ctl);
+  line-height: 1.45;
+  padding: 4px 0;
+}
+.log-line {
+  display: grid;
+  grid-template-columns: 74px 48px 112px 1fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 10px;
+  border-bottom: var(--border);
+  border-left: 3px solid transparent;
+}
+.log-line:hover { background: var(--table-hover); }
+.log-line.lvl-INFO { border-left-color: var(--accent); }
+.log-line.lvl-WARN { border-left-color: var(--warn); background: var(--warn-soft); }
+.log-line.lvl-ERROR { border-left-color: var(--danger); background: var(--danger-soft); }
+.log-ts { color: var(--text-secondary); font-size: var(--fs-meta); }
+.log-mod { color: var(--accent); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-msg { color: var(--text-primary); word-break: break-word; }
+
+.inline-live-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  background: var(--bg-canvas);
+  border: var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-btn);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  flex-shrink: 0;
+}
+.inline-live-bar .live-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
+
 /* 模态对话框（新建/克隆模式 & 高危删除/重置确认） */
 .modal-backdrop { position: fixed; inset: 0; z-index: 80; background: rgba(6, 10, 18, 0.62); display: grid; place-items: center; }
 .modal-backdrop[hidden] { display: none; }

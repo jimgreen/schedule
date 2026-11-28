@@ -29,34 +29,52 @@
     return color;
   }
 
-  function rowsMetrics(rows) {
-    const labels = [], wind = [], pv = [], fc = [], ely = [], diesel = [], batNet = [];
-    const load = [], baseLoad = [], flexHeat = [], flexLab = [], soc = [], h2 = [], resAvail = [], resReq = [], fuelLph = [];
+  function rowsMetrics(rows, intervalMinutes = 60) {
+    const dtH = intervalMinutes > 0 ? intervalMinutes / 60 : 1;
+    const labels = [], wind = [], pv = [], renewable = [], curtail = [], fc = [], ely = [], diesel = [], batNet = [];
+    const load = [], baseLoad = [], flexHeat = [], flexLab = [], soc = [], h2 = [], h2Pct = [];
+    const h2ProdRate = [], h2ConsRate = [], resAvail = [], resReq = [], fuelLph = [];
     (rows || []).forEach((r) => {
       labels.push(`T${r.step}`);
       const w = Number(r.renewables?.wind || 0);
       const p = Number(r.renewables?.pv || 0);
+      const renTot = r.renewable_total_kw !== undefined ? Number(r.renewable_total_kw) : (w + p);
+      const curt = Object.values(r.renewable_curtailment || {}).reduce((a, v) => a + Number(v || 0), 0);
       const dg = Object.values(r.generators || {}).reduce((a, g) => a + Number(g.power_kw || 0), 0);
       const lph = Object.values(r.generators || {}).reduce((a, g) => a + Number(g.fuel_lph || 0), 0);
-      const f = Object.values(r.hydrogen || {}).reduce((a, h) => a + Number(h.fuel_cell_kw || 0), 0);
-      const e = Object.values(r.hydrogen || {}).reduce((a, h) => a + Number(h.electrolyzer_kw || 0), 0);
-      const bn = Object.values(r.batteries || {}).reduce((a, b) => a + Number(b.discharge_kw || 0) - Number(b.charge_kw || 0), 0);
+      const h2Vals = Object.values(r.hydrogen || {});
+      const f = h2Vals.reduce((a, h) => a + Number(h.fuel_cell_kw || 0), 0);
+      const e = h2Vals.reduce((a, h) => a + Number(h.electrolyzer_kw || 0), 0);
+      const prodR = h2Vals.reduce((a, h) => a + Number(h.h2_prod_rate_kg_h ?? (Number(h.h2_produced_kg || 0) / dtH)), 0);
+      const consR = h2Vals.reduce((a, h) => a + Number(h.h2_cons_rate_kg_h ?? (Number(h.h2_consumed_kg || 0) / dtH)), 0);
+      const batVals = Object.values(r.batteries || {});
+      const bn = batVals.reduce((a, b) => a + Number(b.discharge_kw || 0) - Number(b.charge_kw || 0), 0);
       const fh = Number(r.flexible_loads?.flex_heat || 0);
       const fl = Number(r.flexible_loads?.flex_lab || 0);
       const flAll = Object.values(r.flexible_loads || {}).reduce((a, v) => a + Number(v || 0), 0);
       const dem = Number(r.demand_kw || 0);
-      const firstBat = Object.values(r.batteries || {})[0];
-      const firstH2 = Object.values(r.hydrogen || {})[0];
+      const avgSoc = r.battery_soc_weighted_pct !== undefined
+        ? Number(r.battery_soc_weighted_pct)
+        : (batVals.length ? batVals.reduce((a, b) => a + Number(b.soc_pct || 0), 0) / batVals.length : 0);
+      const firstH2 = h2Vals[0];
 
-      wind.push(w); pv.push(p); fc.push(f); ely.push(e); diesel.push(dg); batNet.push(bn);
+      wind.push(w); pv.push(p); renewable.push(renTot); curtail.push(curt);
+      fc.push(f); ely.push(e); diesel.push(dg); batNet.push(bn);
       baseLoad.push(dem); flexHeat.push(fh); flexLab.push(fl); load.push(dem + flAll);
-      soc.push(firstBat ? Number(firstBat.soc_pct || 0) : 0);
+      soc.push(avgSoc);
       h2.push(firstH2 ? Number(firstH2.level_kg || 0) : 0);
+      h2Pct.push(firstH2 ? Number(firstH2.level_pct || 0) : 0);
+      h2ProdRate.push(prodR);
+      h2ConsRate.push(consR);
       resAvail.push(Number(r.reserve_kw || 0));
       resReq.push(Number(r.reserve_required_kw || 0));
       fuelLph.push(lph);
     });
-    return { labels, wind, pv, fc, ely, diesel, batNet, load, baseLoad, flexHeat, flexLab, soc, h2, resAvail, resReq, fuelLph };
+    return {
+      labels, wind, pv, renewable, curtail, fc, ely, diesel, batNet,
+      load, baseLoad, flexHeat, flexLab, soc, h2, h2Pct, h2ProdRate, h2ConsRate,
+      resAvail, resReq, fuelLph,
+    };
   }
 
   function drawLine(canvas, cfg) {

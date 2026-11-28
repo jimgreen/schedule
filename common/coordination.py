@@ -27,9 +27,21 @@ def initial_runtime_state(case: CaseData) -> RuntimeState:
         hydrogen_level_kg={h.id: round(h.tank.initial_level_fraction * h.tank.capacity_kg, 4) for h in case.hydrogen_systems},
         electrolyzer_on={h.id: bool(h.electrolyzer.initial_on) for h in case.hydrogen_systems},
         electrolyzer_power_kw={h.id: float(h.electrolyzer.initial_power_kw if h.electrolyzer.initial_on else 0.0) for h in case.hydrogen_systems},
+        electrolyzer_up_steps={h.id: (1 if h.electrolyzer.initial_on else 0) for h in case.hydrogen_systems},
         fuel_cell_on={h.id: bool(h.fuel_cell.initial_on) for h in case.hydrogen_systems},
         fuel_cell_power_kw={h.id: float(h.fuel_cell.initial_power_kw if h.fuel_cell.initial_on else 0.0) for h in case.hydrogen_systems},
+        fuel_cell_up_steps={h.id: (1 if h.fuel_cell.initial_on else 0) for h in case.hydrogen_systems},
     )
+
+
+def _interp_series(values: list[float], target_len: int) -> list[float]:
+    if not values:
+        return [0.0] * target_len
+    if len(values) == 1:
+        return [round(float(values[0]), 4)] * target_len
+    src_x = np.arange(len(values), dtype=float)
+    dst_x = np.linspace(0.0, len(values) - 1, target_len)
+    return [round(float(v), 4) for v in np.interp(dst_x, src_x, values)]
 
 
 def extract_daily_guidance(
@@ -37,7 +49,7 @@ def extract_daily_guidance(
     case: CaseData,
     day_index: int = 0,
 ) -> tuple[CoordinationGuidance, RuntimeState | None]:
-    """从周前计划（168×1h）提取指定天（day_index）的日前引导目标与起始状态。"""
+    """从周前计划（168×1h）提取指定天（day_index）的日前引导目标、SOC/储氢参考走廊与起始状态。"""
     if not weekly_plan.dispatch:
         return CoordinationGuidance(source_plan_id=weekly_plan.plan_id, source_kind=HorizonName.weekly), None
 
@@ -45,63 +57,92 @@ def extract_daily_guidance(
     end_h = min(start_h + 24, len(weekly_plan.dispatch))
     window_rows = weekly_plan.dispatch[start_h:end_h]
 
-    # 将 24 小时柴油机基线插值/展开到 96 个 15 分钟步长
     daily_steps = Horizon.daily().steps
     gen_baseline: dict[str, list[float]] = {}
     for gen in case.generators:
         hourly_vals = [float(row.get("generators", {}).get(gen.id, {}).get("power_kw", 0.0)) for row in window_rows]
-        if len(hourly_vals) >= 2:
-            src_x = np.arange(len(hourly_vals), dtype=float)
-            dst_x = np.linspace(0.0, len(hourly_vals) - 1, daily_steps)
-            gen_baseline[gen.id] = [round(float(v), 4) for v in np.interp(dst_x, src_x, hourly_vals)]
-        else:
-            fill = hourly_vals[0] if hourly_vals else 0.0
-            gen_baseline[gen.id] = [round(fill, 4)] * daily_steps
+        gen_baseline[gen.id] = _interp_series(hourly_vals, daily_steps)
 
-    # 提取当天末态储能 SOC 与储氢量作为日前调度软引导目标
-    last_row = window_rows[-1]
+    # 提取周前对应日内 96 步储能 SOC 参考走廊、储能净功率基线及日末目标 SOC
+    bat_soc_traj: dict[str, list[float]] = {}
+    bat_pow_base: dict[str, list[float]] = {}
     bat_terminal_soc: dict[str, float] = {}
+    last_row = window_rows[-1]
     for bat in case.batteries:
+        hourly_soc = [
+            min(
+                bat.max_soc,
+                max(
+                    bat.min_soc,
+                    float(row.get("batteries", {}).get(bat.id, {}).get("soc_kwh", bat.initial_soc * bat.capacity_kwh))
+                    / bat.capacity_kwh,
+                ),
+            )
+            for row in window_rows
+        ]
+        hourly_pow = [
+            float(row.get("batteries", {}).get(bat.id, {}).get("discharge_kw", 0.0))
+            - float(row.get("batteries", {}).get(bat.id, {}).get("charge_kw", 0.0))
+            for row in window_rows
+        ]
+        bat_soc_traj[bat.id] = _interp_series(hourly_soc, daily_steps)
+        bat_pow_base[bat.id] = _interp_series(hourly_pow, daily_steps)
         soc_kwh = float(last_row.get("batteries", {}).get(bat.id, {}).get("soc_kwh", bat.initial_soc * bat.capacity_kwh))
         bat_terminal_soc[bat.id] = round(min(bat.max_soc, max(bat.min_soc, soc_kwh / bat.capacity_kwh)), 4)
 
+    h2_traj: dict[str, list[float]] = {}
     h2_terminal_kg: dict[str, float] = {}
     for hs in case.hydrogen_systems:
-        h2_kg = float(
-            last_row.get("hydrogen", {}).get(hs.id, {}).get("level_kg", hs.tank.initial_level_fraction * hs.tank.capacity_kg)
-        )
-        h2_terminal_kg[hs.id] = round(h2_kg, 4)
+        hourly_h2 = [
+            float(row.get("hydrogen", {}).get(hs.id, {}).get("level_kg", hs.tank.initial_level_fraction * hs.tank.capacity_kg))
+            for row in window_rows
+        ]
+        h2_traj[hs.id] = _interp_series(hourly_h2, daily_steps)
+        h2_terminal_kg[hs.id] = round(hourly_h2[-1], 4)
 
     guidance = CoordinationGuidance(
         source_plan_id=weekly_plan.plan_id,
         source_kind=HorizonName.weekly,
         window_start_step=start_h * 4,
         generator_baseline_kw=gen_baseline,
+        battery_soc_trajectory=bat_soc_traj,
+        battery_power_baseline_kw=bat_pow_base,
+        hydrogen_level_trajectory=h2_traj,
         battery_terminal_soc=bat_terminal_soc,
         hydrogen_terminal_kg=h2_terminal_kg,
         battery_soc_weight=5.0,
+        battery_trajectory_weight=1.2,
+        battery_power_deviation_weight=0.10,
         hydrogen_level_weight=72.0,
         generator_deviation_weight=0.25,
     )
 
-    # 若 day_index > 0，提取前一天末态作为次日初始实时状态
+    # 若 day_index > 0，连续前推前一天末态作为次日初始实时状态
     init_state: RuntimeState | None = None
     if start_h > 0:
-        prev_row = weekly_plan.dispatch[start_h - 1]
-        init_state = state_from_dispatch_row(prev_row, case, step_index=start_h * 4)
+        running_state = initial_runtime_state(case)
+        for idx in range(start_h):
+            running_state = state_from_dispatch_row(
+                weekly_plan.dispatch[idx], case, previous_state=running_state, step_index=(idx + 1) * 4
+            )
+        init_state = running_state
 
     return guidance, init_state
 
 
-def extract_intraday_guidance(
+def extract_intraday_coordination(
     daily_plan: PlanResult,
     case: CaseData,
     start_step: int = 0,
     horizon_steps: int = 16,
-) -> CoordinationGuidance:
-    """从日前计划（96×15min）提取日内滚动窗口（16×15min）的参考基线与窗末能量目标。"""
+    executed_before: list[dict[str, Any]] | None = None,
+) -> tuple[CoordinationGuidance, RuntimeState | None]:
+    """从日前计划（96×15min）提取日内滚动窗口（16×15min）的基线轨迹、日动作剩余配额与起始初态。"""
     if not daily_plan.dispatch:
-        return CoordinationGuidance(source_plan_id=daily_plan.plan_id, source_kind=HorizonName.daily, window_start_step=start_step)
+        return (
+            CoordinationGuidance(source_plan_id=daily_plan.plan_id, source_kind=HorizonName.daily, window_start_step=start_step),
+            None,
+        )
 
     n = len(daily_plan.dispatch)
     indices = [min(start_step + k, n - 1) for k in range(horizon_steps)]
@@ -113,30 +154,102 @@ def extract_intraday_guidance(
             round(float(row.get("generators", {}).get(gen.id, {}).get("power_kw", 0.0)), 4) for row in window_rows
         ]
 
-    last_row = window_rows[-1]
+    # 核算当日 start_step 之前已消耗的储能等效循环次数，确保日内全天不突破 max_daily_cycles
+    prior_rows = executed_before if executed_before is not None else daily_plan.dispatch[: min(start_step, n)]
+    dt_prior = daily_plan.interval_minutes / 60.0 if daily_plan.interval_minutes > 0 else 0.25
+    bat_remaining_cycles: dict[str, float] = {}
+    bat_soc_traj: dict[str, list[float]] = {}
+    bat_pow_base: dict[str, list[float]] = {}
     bat_terminal_soc: dict[str, float] = {}
+    last_row = window_rows[-1]
     for bat in case.batteries:
+        usable_kwh = max(1.0, (bat.max_soc - bat.min_soc) * bat.capacity_kwh)
+        used_throughput = 0.0
+        for row in prior_rows:
+            b_row = row.get("batteries", {}).get(bat.id, {})
+            used_throughput += 0.5 * (
+                bat.charge_efficiency * float(b_row.get("charge_kw", 0.0)) * dt_prior
+                + float(b_row.get("discharge_kw", 0.0)) * dt_prior / bat.discharge_efficiency
+            )
+        used_cycles = used_throughput / usable_kwh
+        bat_remaining_cycles[bat.id] = round(max(0.15, bat.max_daily_cycles - used_cycles), 4)
+        bat_soc_traj[bat.id] = [
+            round(
+                min(
+                    bat.max_soc,
+                    max(
+                        bat.min_soc,
+                        float(row.get("batteries", {}).get(bat.id, {}).get("soc_kwh", bat.initial_soc * bat.capacity_kwh))
+                        / bat.capacity_kwh,
+                    ),
+                ),
+                4,
+            )
+            for row in window_rows
+        ]
+        bat_pow_base[bat.id] = [
+            round(
+                float(row.get("batteries", {}).get(bat.id, {}).get("discharge_kw", 0.0))
+                - float(row.get("batteries", {}).get(bat.id, {}).get("charge_kw", 0.0)),
+                4,
+            )
+            for row in window_rows
+        ]
         soc_kwh = float(last_row.get("batteries", {}).get(bat.id, {}).get("soc_kwh", bat.initial_soc * bat.capacity_kwh))
         bat_terminal_soc[bat.id] = round(min(bat.max_soc, max(bat.min_soc, soc_kwh / bat.capacity_kwh)), 4)
 
+    h2_traj: dict[str, list[float]] = {}
     h2_terminal_kg: dict[str, float] = {}
     for hs in case.hydrogen_systems:
-        h2_kg = float(
-            last_row.get("hydrogen", {}).get(hs.id, {}).get("level_kg", hs.tank.initial_level_fraction * hs.tank.capacity_kg)
-        )
-        h2_terminal_kg[hs.id] = round(h2_kg, 4)
+        vals = [
+            round(
+                float(row.get("hydrogen", {}).get(hs.id, {}).get("level_kg", hs.tank.initial_level_fraction * hs.tank.capacity_kg)),
+                4,
+            )
+            for row in window_rows
+        ]
+        h2_traj[hs.id] = vals
+        h2_terminal_kg[hs.id] = vals[-1]
 
-    return CoordinationGuidance(
+    guidance = CoordinationGuidance(
         source_plan_id=daily_plan.plan_id,
         source_kind=HorizonName.daily,
         window_start_step=start_step,
         generator_baseline_kw=gen_baseline,
+        battery_soc_trajectory=bat_soc_traj,
+        battery_power_baseline_kw=bat_pow_base,
+        hydrogen_level_trajectory=h2_traj,
         battery_terminal_soc=bat_terminal_soc,
         hydrogen_terminal_kg=h2_terminal_kg,
+        battery_remaining_cycles=bat_remaining_cycles,
         battery_soc_weight=5.5,
+        battery_trajectory_weight=1.5,
+        battery_power_deviation_weight=0.15,
         hydrogen_level_weight=75.0,
         generator_deviation_weight=0.30,
     )
+
+    derived_state: RuntimeState | None = None
+    if start_step > 0:
+        running_state = initial_runtime_state(case)
+        for idx in range(min(start_step, n)):
+            running_state = state_from_dispatch_row(
+                daily_plan.dispatch[idx], case, previous_state=running_state, step_index=idx + 1
+            )
+        derived_state = running_state
+
+    return guidance, derived_state
+
+
+def extract_intraday_guidance(
+    daily_plan: PlanResult,
+    case: CaseData,
+    start_step: int = 0,
+    horizon_steps: int = 16,
+) -> CoordinationGuidance:
+    """从日前计划（96×15min）提取日内滚动窗口（16×15min）的参考基线与窗末能量目标。"""
+    guidance, _ = extract_intraday_coordination(daily_plan, case, start_step=start_step, horizon_steps=horizon_steps)
+    return guidance
 
 
 def state_from_dispatch_row(
@@ -177,18 +290,24 @@ def state_from_dispatch_row(
     h2_kg: dict[str, float] = {}
     ely_on: dict[str, bool] = {}
     ely_p: dict[str, float] = {}
+    ely_up: dict[str, int] = {}
     fc_on: dict[str, bool] = {}
     fc_p: dict[str, float] = {}
+    fc_up: dict[str, int] = {}
     for hs in case.hydrogen_systems:
         h_row = row.get("hydrogen", {}).get(hs.id, {})
         min_kg = hs.tank.min_level_fraction * hs.tank.capacity_kg
         max_kg = hs.tank.max_level_fraction * hs.tank.capacity_kg
         lvl = float(h_row.get("level_kg", prev.hydrogen_level_kg.get(hs.id, hs.tank.initial_level_fraction * hs.tank.capacity_kg)))
         h2_kg[hs.id] = round(min(max_kg, max(min_kg, lvl)), 5)
-        ely_on[hs.id] = bool(round(float(h_row.get("electrolyzer_on", 0))))
+        e_is_on = bool(round(float(h_row.get("electrolyzer_on", 0))))
+        f_is_on = bool(round(float(h_row.get("fuel_cell_on", 0))))
+        ely_on[hs.id] = e_is_on
         ely_p[hs.id] = round(float(h_row.get("electrolyzer_kw", 0.0)), 4)
-        fc_on[hs.id] = bool(round(float(h_row.get("fuel_cell_on", 0))))
+        ely_up[hs.id] = (int(prev.electrolyzer_up_steps.get(hs.id, 0)) + 1) if (e_is_on and prev.electrolyzer_on.get(hs.id)) else (1 if e_is_on else 0)
+        fc_on[hs.id] = f_is_on
         fc_p[hs.id] = round(float(h_row.get("fuel_cell_kw", 0.0)), 4)
+        fc_up[hs.id] = (int(prev.fuel_cell_up_steps.get(hs.id, 0)) + 1) if (f_is_on and prev.fuel_cell_on.get(hs.id)) else (1 if f_is_on else 0)
 
     return RuntimeState(
         step_index=step_index,
@@ -200,9 +319,89 @@ def state_from_dispatch_row(
         hydrogen_level_kg=h2_kg,
         electrolyzer_on=ely_on,
         electrolyzer_power_kw=ely_p,
+        electrolyzer_up_steps=ely_up,
         fuel_cell_on=fc_on,
         fuel_cell_power_kw=fc_p,
+        fuel_cell_up_steps=fc_up,
     )
+
+
+def compute_coordination_metrics(
+    dispatch: list[dict[str, Any]],
+    guidance: CoordinationGuidance | None,
+    case: CaseData,
+    *,
+    parent_run_id: str | None = None,
+    parent_module: str | None = None,
+) -> dict[str, Any]:
+    """量化评估周前→日前或日前→日内的跨层衔接精度，并输出上级参考曲线供前端叠加对比。"""
+    if not dispatch or guidance is None or not guidance.source_plan_id:
+        return {}
+
+    n = len(dispatch)
+    ref_diesel_kw: list[float] = []
+    diesel_errs: list[float] = []
+    for idx, row in enumerate(dispatch):
+        actual_dg = sum(float(g.get("power_kw", 0.0)) for g in (row.get("generators") or {}).values())
+        ref_dg = sum(
+            float(series[min(idx, len(series) - 1)])
+            for series in guidance.generator_baseline_kw.values()
+            if series
+        )
+        ref_diesel_kw.append(round(ref_dg, 2))
+        diesel_errs.append(abs(actual_dg - ref_dg))
+
+    total_cap = sum(b.capacity_kwh for b in case.batteries)
+    ref_soc_pct: list[float] = []
+    soc_errs: list[float] = []
+    if total_cap > 1e-6 and guidance.battery_soc_trajectory:
+        for idx, row in enumerate(dispatch):
+            act_kwh = sum(float((row.get("batteries") or {}).get(b.id, {}).get("soc_kwh", 0.0)) for b in case.batteries)
+            ref_kwh = sum(
+                float(guidance.battery_soc_trajectory[b.id][min(idx, len(guidance.battery_soc_trajectory[b.id]) - 1)]) * b.capacity_kwh
+                for b in case.batteries
+                if b.id in guidance.battery_soc_trajectory and guidance.battery_soc_trajectory[b.id]
+            )
+            act_pct = 100.0 * act_kwh / total_cap
+            r_pct = 100.0 * ref_kwh / total_cap
+            ref_soc_pct.append(round(r_pct, 2))
+            soc_errs.append(abs(act_pct - r_pct))
+
+    term_soc_err_pct = 0.0
+    if total_cap > 1e-6 and guidance.battery_terminal_soc:
+        last_row = dispatch[-1]
+        act_kwh = sum(float((last_row.get("batteries") or {}).get(b.id, {}).get("soc_kwh", 0.0)) for b in case.batteries)
+        tgt_kwh = sum(
+            float(guidance.battery_terminal_soc.get(b.id, b.initial_soc)) * b.capacity_kwh
+            for b in case.batteries
+        )
+        term_soc_err_pct = round(100.0 * (act_kwh - tgt_kwh) / total_cap, 2)
+
+    ref_h2_kg: list[float] = []
+    term_h2_err_kg = 0.0
+    if case.hydrogen_systems and guidance.hydrogen_level_trajectory:
+        hs0 = case.hydrogen_systems[0]
+        series = guidance.hydrogen_level_trajectory.get(hs0.id, [])
+        if series:
+            ref_h2_kg = [round(float(series[min(i, len(series) - 1)]), 2) for i in range(n)]
+            act_last = float((dispatch[-1].get("hydrogen") or {}).get(hs0.id, {}).get("level_kg", 0.0))
+            tgt_last = float(guidance.hydrogen_terminal_kg.get(hs0.id, series[-1]))
+            term_h2_err_kg = round(act_last - tgt_last, 3)
+
+    return {
+        "linked": True,
+        "parent_run_id": parent_run_id or guidance.source_plan_id,
+        "parent_module": parent_module or (guidance.source_kind.value if guidance.source_kind else None),
+        "window_start_step": guidance.window_start_step,
+        "diesel_mae_kw": round(sum(diesel_errs) / max(1, len(diesel_errs)), 2),
+        "soc_traj_mae_pct": round(sum(soc_errs) / max(1, len(soc_errs)), 2) if soc_errs else 0.0,
+        "terminal_soc_err_pct": term_soc_err_pct,
+        "terminal_h2_err_kg": term_h2_err_kg,
+        "remaining_cycles": guidance.battery_remaining_cycles,
+        "ref_diesel_kw": ref_diesel_kw,
+        "ref_soc_pct": ref_soc_pct,
+        "ref_h2_kg": ref_h2_kg,
+    }
 
 
 def verify_plan_security(case: CaseData, dispatch: list[dict[str, Any]]) -> SecurityCheckReport:

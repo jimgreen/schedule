@@ -976,10 +976,10 @@
     renderPolarBanner('wk-polar-banner', wkReg, [
       ['7日峰值下降风', fmtNum(maxWs, 1), 'm/s', 'is-accent'],
       ['寒潮最低气温', fmtNum(minTemp, 1), '°C', minTemp !== null && minTemp <= -15.5 ? 'is-danger' : ''],
-      ['强风蓄氢窗', katHours !== null ? katHours : '—', 'h', 'is-ok'],
-      ['暴雪低风光窗', blizHours !== null ? blizHours : '—', 'h', 'is-warn'],
-      [t('kpi.saved'), plan ? plan.energy_metrics.estimated_diesel_saved_liters.toFixed(0) : '—', 'L', 'is-ok'],
-      [t('kpi.carbon'), plan ? plan.energy_metrics.carbon_reduced_kg.toFixed(0) : '—', 'kg', 'is-accent'],
+      ['新能源电量', plan ? plan.energy_metrics.total_renewable_used_kwh.toFixed(0) : '—', 'kWh', 'is-ok'],
+      ['新能源弃电', plan ? plan.energy_metrics.total_renewable_curtailed_kwh.toFixed(1) : '—', 'kWh', 'is-warn'],
+      ['柴油消耗', plan ? plan.fuel_summary.total_liters.toFixed(1) : '—', 'L', ''],
+      ['运行成本', plan ? `¥${Number(plan.energy_metrics.operating_cost_cny || 0).toFixed(0)}` : '—', '', 'is-accent'],
     ]);
 
     if (rows.length) {
@@ -1031,11 +1031,11 @@
     const dyReg = hasBliz ? 'blizzard' : (hasKat ? 'katabatic_wind' : (weather ? 'polar_day' : null));
     renderPolarBanner('dy-polar-banner', dyReg, [
       ['日前均风', fmtNum(avgWs, 1), 'm/s', 'is-accent'],
-      ['峰值辐照', fmtNum(peakIrr, 0), 'W/m²', 'is-warn'],
       ['最低气温', fmtNum(minT, 1), '°C', minT !== null && minT <= -15.5 ? 'is-danger' : ''],
-      [t('kpi.pen'), plan ? plan.energy_metrics.renewable_penetration_pct.toFixed(1) : '—', '%', 'is-ok'],
-      [t('kpi.util'), plan ? plan.energy_metrics.renewable_utilization_pct.toFixed(1) : '—', '%', 'is-ok'],
-      [t('kpi.zero'), plan ? plan.energy_metrics.zero_diesel_ratio_pct.toFixed(1) : '—', '%', 'is-accent'],
+      ['新能源电量', plan ? plan.energy_metrics.total_renewable_used_kwh.toFixed(0) : '—', 'kWh', 'is-ok'],
+      ['柴发电量', plan ? plan.energy_metrics.diesel_generation_kwh.toFixed(0) : '—', 'kWh', ''],
+      ['新能源弃电', plan ? plan.energy_metrics.total_renewable_curtailed_kwh.toFixed(1) : '—', 'kWh', 'is-warn'],
+      ['运行成本', plan ? `¥${Number(plan.energy_metrics.operating_cost_cny || 0).toFixed(0)}` : '—', '', 'is-accent'],
     ]);
 
     if (rows.length) {
@@ -1150,13 +1150,17 @@
   function renderAssetsView() {
     const c = st.snapshot?.case;
     if (!c) return;
+    const H2_LHV = 33.33;
     const rows = [];
-    c.generators.forEach((g, i) => rows.push(`<tr><td>${g.name}</td><td>Diesel</td><td class="cell-edit"><input type="number" step="5" value="${g.min_power_kw}" data-bind="gen.${i}.min_power_kw"></td><td class="cell-edit"><input type="number" step="5" value="${g.max_power_kw}" data-bind="gen.${i}.max_power_kw"></td><td class="cell-edit"><input type="number" step="0.5" value="${g.fuel_price_per_liter}" data-bind="gen.${i}.fuel_price_per_liter"></td><td class="num">${g.grid_forming ? 'VSG' : '—'}</td></tr>`));
+    c.generators.forEach((g, i) => rows.push(`<tr><td>${g.name}</td><td>Diesel</td><td class="cell-edit"><input type="number" step="5" value="${g.min_power_kw}" data-bind="gen.${i}.min_power_kw"></td><td class="cell-edit"><input type="number" step="5" value="${g.max_power_kw}" data-bind="gen.${i}.max_power_kw"></td><td class="cell-edit"><input type="number" step="0.5" value="${g.fuel_price_per_liter}" data-bind="gen.${i}.fuel_price_per_liter"></td><td class="cell-edit"><input type="number" step="5" value="${g.startup_cost}" data-bind="gen.${i}.startup_cost"></td></tr>`));
     c.renewables.forEach((r, i) => rows.push(`<tr><td>${r.name}</td><td>${r.kind.toUpperCase()}</td><td class="num">0.0</td><td class="cell-edit"><input type="number" step="10" value="${r.capacity_kw}" data-bind="ren.${i}.capacity_kw"></td><td class="num">—</td><td class="cell-edit"><input type="number" step="0.05" value="${r.curtailment_cost_per_kwh}" data-bind="ren.${i}.curtailment_cost_per_kwh"></td></tr>`));
-    c.batteries.forEach((b, i) => rows.push(`<tr><td>${b.name}</td><td>BESS</td><td class="num">${(b.min_soc * 100).toFixed(0)}%</td><td class="cell-edit"><input type="number" step="10" value="${b.max_discharge_kw}" data-bind="bat.${i}.max_discharge_kw"></td><td class="cell-edit"><input type="number" step="20" value="${b.capacity_kwh}" data-bind="bat.${i}.capacity_kwh"></td><td class="num">${(b.charge_efficiency * 100).toFixed(0)}%</td></tr>`));
+    c.batteries.forEach((b, i) => rows.push(`<tr><td>${b.name}</td><td>BESS (${(b.min_soc * 100).toFixed(0)}-${(b.max_soc * 100).toFixed(0)}%)</td><td class="cell-edit"><input type="number" step="5" value="${b.max_charge_kw}" data-bind="bat.${i}.max_charge_kw"></td><td class="cell-edit"><input type="number" step="5" value="${b.max_discharge_kw}" data-bind="bat.${i}.max_discharge_kw"></td><td class="cell-edit"><input type="number" step="20" value="${b.capacity_kwh}" data-bind="bat.${i}.capacity_kwh"></td><td class="cell-edit"><input type="number" step="0.5" min="0.5" value="${b.max_daily_cycles ?? 2.0}" data-bind="bat.${i}.max_daily_cycles" title="日动作次数 (次/日)"></td></tr>`));
     (c.hydrogen_systems || []).forEach((h, i) => {
-      rows.push(`<tr><td>${h.electrolyzer.name}</td><td>PEM-ELY</td><td class="cell-edit"><input type="number" step="5" value="${h.electrolyzer.min_power_kw}" data-bind="h2.${i}.ely_min"></td><td class="cell-edit"><input type="number" step="10" value="${h.electrolyzer.max_power_kw}" data-bind="h2.${i}.ely_max"></td><td class="cell-edit"><input type="number" step="5" value="${h.tank.capacity_kg}" data-bind="h2.${i}.tank_cap"></td><td class="cell-edit"><input type="number" step="1" value="${h.electrolyzer.kwh_per_kg_h2}" data-bind="h2.${i}.kwh_kg"></td></tr>`);
-      rows.push(`<tr><td>${h.fuel_cell.name}</td><td>H2-FC</td><td class="cell-edit"><input type="number" step="5" value="${h.fuel_cell.min_power_kw}" data-bind="h2.${i}.fc_min"></td><td class="cell-edit"><input type="number" step="10" value="${h.fuel_cell.max_power_kw}" data-bind="h2.${i}.fc_max"></td><td class="num">${(h.tank.initial_level_fraction * h.tank.capacity_kg).toFixed(1)} kg</td><td class="cell-edit"><input type="number" step="0.005" value="${h.fuel_cell.kg_h2_per_kwh}" data-bind="h2.${i}.kg_kwh"></td></tr>`);
+      const elyEff = ((h.electrolyzer.efficiency ?? (H2_LHV / h.electrolyzer.kwh_per_kg_h2)) * 100).toFixed(1);
+      const fcEff = ((h.fuel_cell.efficiency ?? (1 / (h.fuel_cell.kg_h2_per_kwh * H2_LHV))) * 100).toFixed(1);
+      rows.push(`<tr><td>${h.electrolyzer.name}</td><td>PEM-ELY (${elyEff}%)</td><td class="cell-edit"><input type="number" step="5" value="${h.electrolyzer.min_power_kw}" data-bind="h2.${i}.ely_min"></td><td class="cell-edit"><input type="number" step="10" value="${h.electrolyzer.max_power_kw}" data-bind="h2.${i}.ely_max"></td><td class="cell-edit"><input type="number" step="1" value="${h.electrolyzer.startup_cost}" data-bind="h2.${i}.ely_su" title="开机成本 (¥)"></td><td class="cell-edit"><input type="number" step="0.5" min="0" value="${h.electrolyzer.min_up_hours ?? 1.0}" data-bind="h2.${i}.ely_up_h" title="最小开机时间 (h)"></td></tr>`);
+      rows.push(`<tr><td>${h.tank.name}</td><td>H2-TANK (${(h.tank.min_level_fraction * 100).toFixed(0)}-${(h.tank.max_level_fraction * 100).toFixed(0)}%)</td><td class="cell-edit"><input type="number" step="1" value="${(h.tank.min_level_fraction * 100).toFixed(1)}" data-bind="h2.${i}.tank_min_pct"></td><td class="cell-edit"><input type="number" step="1" value="${(h.tank.max_level_fraction * 100).toFixed(1)}" data-bind="h2.${i}.tank_max_pct"></td><td class="cell-edit"><input type="number" step="5" value="${h.tank.capacity_kg}" data-bind="h2.${i}.tank_cap"></td><td class="cell-edit"><input type="number" step="1" value="${(h.tank.initial_level_fraction * 100).toFixed(1)}" data-bind="h2.${i}.tank_init_pct" title="初始 SOC (%)"></td></tr>`);
+      rows.push(`<tr><td>${h.fuel_cell.name}</td><td>H2-FC (${fcEff}%)</td><td class="cell-edit"><input type="number" step="5" value="${h.fuel_cell.min_power_kw}" data-bind="h2.${i}.fc_min"></td><td class="cell-edit"><input type="number" step="10" value="${h.fuel_cell.max_power_kw}" data-bind="h2.${i}.fc_max"></td><td class="cell-edit"><input type="number" step="1" value="${h.fuel_cell.startup_cost}" data-bind="h2.${i}.fc_su" title="开机成本 (¥)"></td><td class="cell-edit"><input type="number" step="0.5" min="0" value="${h.fuel_cell.min_up_hours ?? 1.0}" data-bind="h2.${i}.fc_up_h" title="最小开机时间 (h)"></td></tr>`);
     });
     (c.flexible_loads || []).forEach((f, i) => rows.push(`<tr><td>${f.name}</td><td>${f.category}</td><td class="cell-edit"><input type="number" step="5" value="${f.min_kw}" data-bind="fl.${i}.min_kw"></td><td class="cell-edit"><input type="number" step="5" value="${f.max_kw}" data-bind="fl.${i}.max_kw"></td><td class="cell-edit"><input type="number" step="20" value="${f.shiftable_energy_kwh}" data-bind="fl.${i}.shiftable_energy_kwh"></td><td class="num">${(f.energy_tolerance_fraction * 100).toFixed(0)}%</td></tr>`));
     $('#tb-assets').innerHTML = rows.join('');
@@ -1341,16 +1345,21 @@
         const idx = Number(idxS);
         if (grp === 'gen') c.generators[idx][fld] = val;
         else if (grp === 'ren') c.renewables[idx][fld] = val;
-        else if (grp === 'bat') { c.batteries[idx][fld] = val; if (fld === 'max_discharge_kw') c.batteries[idx].max_charge_kw = val; }
+        else if (grp === 'bat') { c.batteries[idx][fld] = val; }
         else if (grp === 'h2') {
           const hs = c.hydrogen_systems[idx];
           if (fld === 'ely_min') hs.electrolyzer.min_power_kw = val;
           if (fld === 'ely_max') hs.electrolyzer.max_power_kw = val;
+          if (fld === 'ely_su') hs.electrolyzer.startup_cost = val;
+          if (fld === 'ely_up_h') hs.electrolyzer.min_up_hours = val;
           if (fld === 'tank_cap') hs.tank.capacity_kg = val;
-          if (fld === 'kwh_kg') hs.electrolyzer.kwh_per_kg_h2 = val;
+          if (fld === 'tank_min_pct') hs.tank.min_level_fraction = Math.min(0.95, Math.max(0, val / 100));
+          if (fld === 'tank_max_pct') hs.tank.max_level_fraction = Math.min(1.0, Math.max(0.05, val / 100));
+          if (fld === 'tank_init_pct') hs.tank.initial_level_fraction = Math.min(1.0, Math.max(0, val / 100));
           if (fld === 'fc_min') hs.fuel_cell.min_power_kw = val;
           if (fld === 'fc_max') hs.fuel_cell.max_power_kw = val;
-          if (fld === 'kg_kwh') hs.fuel_cell.kg_h2_per_kwh = val;
+          if (fld === 'fc_su') hs.fuel_cell.startup_cost = val;
+          if (fld === 'fc_up_h') hs.fuel_cell.min_up_hours = val;
         } else if (grp === 'fl') c.flexible_loads[idx][fld] = val;
       });
       const dgIdx = Math.min(st.selectedDgIdx, c.generators.length - 1);

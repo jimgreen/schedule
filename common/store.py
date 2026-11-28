@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -113,6 +114,7 @@ CREATE TABLE IF NOT EXISTS schedule_dispatch_intervals (
     demand_kw REAL NOT NULL DEFAULT 0,
     wind_kw REAL NOT NULL DEFAULT 0,
     pv_kw REAL NOT NULL DEFAULT 0,
+    renewable_kw REAL NOT NULL DEFAULT 0,
     diesel_kw REAL NOT NULL DEFAULT 0,
     fuel_lph REAL NOT NULL DEFAULT 0,
     battery_net_kw REAL NOT NULL DEFAULT 0,
@@ -120,6 +122,9 @@ CREATE TABLE IF NOT EXISTS schedule_dispatch_intervals (
     electrolyzer_kw REAL NOT NULL DEFAULT 0,
     fuel_cell_kw REAL NOT NULL DEFAULT 0,
     h2_level_kg REAL NOT NULL DEFAULT 0,
+    h2_level_pct REAL NOT NULL DEFAULT 0,
+    h2_produced_kg REAL NOT NULL DEFAULT 0,
+    h2_consumed_kg REAL NOT NULL DEFAULT 0,
     flex_load_kw REAL NOT NULL DEFAULT 0,
     reserve_kw REAL NOT NULL DEFAULT 0,
     reserve_required_kw REAL NOT NULL DEFAULT 0,
@@ -186,6 +191,8 @@ class ScheduleStore:
         self.db_path = Path(db_path) if db_path is not None else (Path(env_path) if env_path else DEFAULT_SCHEDULE_DB)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._sub_lock = threading.RLock()
+        self._log_subscribers: list[tuple[str, queue.Queue[dict]]] = []
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -204,6 +211,11 @@ class ScheduleStore:
                 connection.execute("ALTER TABLE control_state ADD COLUMN active_weekly_plan_id TEXT")
             if "active_daily_plan_id" not in cols:
                 connection.execute("ALTER TABLE control_state ADD COLUMN active_daily_plan_id TEXT")
+            # 兼容既有数据库升级补齐 schedule_dispatch_intervals 新列
+            iv_cols = {row["name"] for row in connection.execute("PRAGMA table_info(schedule_dispatch_intervals)").fetchall()}
+            for col_name in ("renewable_kw", "h2_level_pct", "h2_produced_kg", "h2_consumed_kg"):
+                if col_name not in iv_cols:
+                    connection.execute(f"ALTER TABLE schedule_dispatch_intervals ADD COLUMN {col_name} REAL NOT NULL DEFAULT 0")
             connection.execute("INSERT OR IGNORE INTO control_state(id) VALUES (1)")
             sync_rtdb_native_catalog(
                 connection,
@@ -230,25 +242,33 @@ class ScheduleStore:
             demand_kw = float(row.get("demand_kw", 0.0))
             wind_kw = float(row.get("renewables", {}).get("wind", 0.0))
             pv_kw = float(row.get("renewables", {}).get("pv", 0.0))
+            renewable_kw = float(row.get("renewable_total_kw", wind_kw + pv_kw))
             diesel_kw = sum(float(g.get("power_kw", 0.0)) for g in (row.get("generators") or {}).values())
             fuel_lph = sum(float(g.get("fuel_lph", 0.0)) for g in (row.get("generators") or {}).values())
             bats = list((row.get("batteries") or {}).values())
             bat_net_kw = sum(float(b.get("discharge_kw", 0.0)) - float(b.get("charge_kw", 0.0)) for b in bats)
-            soc_pct = float(bats[0].get("soc_pct", 0.0)) if bats else 0.0
+            if "battery_soc_weighted_pct" in row:
+                soc_pct = float(row["battery_soc_weighted_pct"])
+            else:
+                soc_pct = (sum(float(b.get("soc_pct", 0.0)) for b in bats) / len(bats)) if bats else 0.0
             h2s = list((row.get("hydrogen") or {}).values())
             ely_kw = sum(float(h.get("electrolyzer_kw", 0.0)) for h in h2s)
             fc_kw = sum(float(h.get("fuel_cell_kw", 0.0)) for h in h2s)
             h2_kg = float(h2s[0].get("level_kg", 0.0)) if h2s else 0.0
+            h2_pct = float(h2s[0].get("level_pct", 0.0)) if h2s else 0.0
+            h2_prod = sum(float(h.get("h2_produced_kg", 0.0)) for h in h2s)
+            h2_cons = sum(float(h.get("h2_consumed_kg", 0.0)) for h in h2s)
             flex_kw = sum(float(v) for v in (row.get("flexible_loads") or {}).values())
             res_kw = float(row.get("reserve_kw", 0.0))
             res_req_kw = float(row.get("reserve_required_kw", 0.0))
             records.append(
                 (
                     plan_id, step, kind, mode_id, int(interval_minutes),
-                    round(demand_kw, 3), round(wind_kw, 3), round(pv_kw, 3),
+                    round(demand_kw, 3), round(wind_kw, 3), round(pv_kw, 3), round(renewable_kw, 3),
                     round(diesel_kw, 3), round(fuel_lph, 3),
                     round(bat_net_kw, 3), round(soc_pct, 2),
-                    round(ely_kw, 3), round(fc_kw, 3), round(h2_kg, 3),
+                    round(ely_kw, 3), round(fc_kw, 3), round(h2_kg, 3), round(h2_pct, 2),
+                    round(h2_prod, 4), round(h2_cons, 4),
                     round(flex_kw, 3), round(res_kw, 3), round(res_req_kw, 3),
                     created_at,
                 )
@@ -257,10 +277,11 @@ class ScheduleStore:
             connection.executemany(
                 """INSERT OR REPLACE INTO schedule_dispatch_intervals(
                     plan_id, step, kind, mode_id, interval_minutes,
-                    demand_kw, wind_kw, pv_kw, diesel_kw, fuel_lph,
-                    battery_net_kw, soc_pct, electrolyzer_kw, fuel_cell_kw, h2_level_kg,
+                    demand_kw, wind_kw, pv_kw, renewable_kw, diesel_kw, fuel_lph,
+                    battery_net_kw, soc_pct, electrolyzer_kw, fuel_cell_kw,
+                    h2_level_kg, h2_level_pct, h2_produced_kg, h2_consumed_kg,
                     flex_load_kw, reserve_kw, reserve_required_kw, created_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 records,
             )
 
@@ -542,17 +563,55 @@ class ScheduleStore:
                 ).fetchall()
             return [ModuleRunRecord.model_validate_json(row["payload"]) for row in rows]
 
-    def add_module_log(self, entry: ModuleLogEntry) -> None:
+    def subscribe_module_logs(self, module: str) -> queue.Queue[dict]:
+        q: queue.Queue[dict] = queue.Queue(maxsize=256)
+        with self._sub_lock:
+            self._log_subscribers.append((module, q))
+        return q
+
+    def unsubscribe_module_logs(self, q: queue.Queue[dict]) -> None:
+        with self._sub_lock:
+            self._log_subscribers = [(m, item) for (m, item) in self._log_subscribers if item is not q]
+
+    def add_module_log(self, entry: ModuleLogEntry) -> ModuleLogEntry:
         with self._lock, self._connect() as connection:
-            connection.execute(
+            cur = connection.execute(
                 "INSERT INTO module_logs(module,mode_id,run_id,level,event,message,created_at) VALUES(?,?,?,?,?,?,?)",
                 (entry.module.value, entry.mode_id, entry.run_id, entry.level, entry.event, entry.message, entry.created_at),
             )
+            new_id = int(cur.lastrowid or 0)
             connection.commit()
+        stored = entry.model_copy(update={"id": new_id})
+        payload = stored.model_dump(mode="json")
+        with self._sub_lock:
+            for mod_key, q in list(self._log_subscribers):
+                if mod_key in (stored.module.value, "*"):
+                    try:
+                        q.put_nowait(payload)
+                    except queue.Full:
+                        pass
+        return stored
 
-    def list_module_logs(self, module: str, mode_id: str | None = None, limit: int = 120) -> list[ModuleLogEntry]:
+    def list_module_logs(
+        self,
+        module: str,
+        mode_id: str | None = None,
+        limit: int = 120,
+        after_id: int | None = None,
+    ) -> list[ModuleLogEntry]:
         with self._lock, self._connect() as connection:
-            if mode_id:
+            if after_id is not None:
+                if mode_id:
+                    rows = connection.execute(
+                        "SELECT id,module,mode_id,run_id,level,event,message,created_at FROM module_logs WHERE module=? AND mode_id=? AND id>? ORDER BY id ASC LIMIT ?",
+                        (module, mode_id, int(after_id), limit),
+                    ).fetchall()
+                else:
+                    rows = connection.execute(
+                        "SELECT id,module,mode_id,run_id,level,event,message,created_at FROM module_logs WHERE module=? AND id>? ORDER BY id ASC LIMIT ?",
+                        (module, int(after_id), limit),
+                    ).fetchall()
+            elif mode_id:
                 rows = connection.execute(
                     "SELECT id,module,mode_id,run_id,level,event,message,created_at FROM module_logs WHERE module=? AND mode_id=? ORDER BY id DESC LIMIT ?",
                     (module, mode_id, limit),

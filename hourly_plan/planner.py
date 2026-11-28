@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
-from common.coordination import extract_intraday_guidance, initial_runtime_state, state_from_dispatch_row
+from common.coordination import (
+    extract_intraday_coordination,
+    initial_runtime_state,
+    state_from_dispatch_row,
+)
 from common.plan_runner import PlanRunner, compute_energy_metrics
 from common.schemas import (
     CaseData,
@@ -39,17 +43,27 @@ class HourlyPlanner(PlanRunner):
         start_step: int = 0,
         runtime_state: RuntimeState | None = None,
         forecast_override: dict[str, list[float]] | None = None,
+        executed_before: list[dict[str, Any]] | None = None,
+        progress_callback: Callable[[str, str, str], None] | None = None,
     ) -> PlanResult:
         """执行单次日内滚动优化（16×15min），仅将首步写入 executed_dispatch 并输出更新后状态。"""
         guidance: CoordinationGuidance | None = None
+        derived_state: RuntimeState | None = None
         if daily_plan is not None:
-            guidance = extract_intraday_guidance(daily_plan, self.case, start_step=start_step, horizon_steps=self.horizon.steps)
+            guidance, derived_state = extract_intraday_coordination(
+                daily_plan,
+                self.case,
+                start_step=start_step,
+                horizon_steps=self.horizon.steps,
+                executed_before=executed_before,
+            )
         return self.run(
             guidance=guidance,
-            runtime_state=runtime_state,
+            runtime_state=runtime_state or derived_state,
             start_hour=start_step * self.horizon.step_hours,
             window_start_step=start_step,
             forecast_override=forecast_override,
+            progress_callback=progress_callback,
         )
 
     def run_rolling_simulation(
@@ -61,21 +75,28 @@ class HourlyPlanner(PlanRunner):
         wind_perturbation_pct: float = 0.0,
         pv_perturbation_pct: float = 0.0,
         demand_perturbation_pct: float = 0.0,
+        progress_callback: Callable[[str, str, str], None] | None = None,
     ) -> RollingSimulationResult:
-        """连续执行多步日内滚动闭环仿真，逐步前推柴发、储能与储氢实时物理状态。"""
-        state = initial_state or initial_runtime_state(self.case)
+        """连续执行多步日内滚动闭环仿真，逐步前推柴发、储能与储氢实时物理状态并扣减日动作配额。"""
+        derived_init: RuntimeState | None = None
+        if initial_state is None and daily_plan is not None and start_step > 0:
+            _, derived_init = extract_intraday_coordination(
+                daily_plan, self.case, start_step=start_step, horizon_steps=self.horizon.steps
+            )
+        state = initial_state or derived_init or initial_runtime_state(self.case)
         executed_rows: list[dict[str, Any]] = []
         step_plan_ids: list[str] = []
         interval_liters: list[float] = []
         by_gen_liters = {g.id: 0.0 for g in self.case.generators}
         dt = self.horizon.step_hours
 
+        prior_daily_rows = list(daily_plan.dispatch[:start_step]) if (daily_plan and daily_plan.dispatch and start_step > 0) else []
+
         for offset in range(rolling_steps):
             current_step = start_step + offset
             base_fc = self.case.forecast_for(self.horizon, start_hour=current_step * dt)
             override: dict[str, list[float]] | None = None
             if abs(wind_perturbation_pct) > 1e-9 or abs(pv_perturbation_pct) > 1e-9 or abs(demand_perturbation_pct) > 1e-9:
-                # 近端步长施加超短期实测扰动，远端逐步回归日前预测
                 override = {"demand_kw": [], "wind_kw": [], "pv_kw": []}
                 for k in range(self.horizon.steps):
                     decay = max(0.0, 1.0 - k / float(self.horizon.steps))
@@ -88,6 +109,7 @@ class HourlyPlanner(PlanRunner):
                 start_step=current_step,
                 runtime_state=state,
                 forecast_override=override,
+                executed_before=prior_daily_rows + executed_rows,
             )
             step_plan_ids.append(step_res.plan_id)
             if not step_res.executed_dispatch:
@@ -105,6 +127,15 @@ class HourlyPlanner(PlanRunner):
             interval_liters.append(round(step_liters, 4))
 
             state = state_from_dispatch_row(exec_row, self.case, previous_state=state, step_index=current_step + 1)
+            if progress_callback is not None:
+                dg_p = sum(float(g.get("power_kw", 0.0)) for g in (exec_row.get("generators") or {}).values())
+                soc_p = float(exec_row.get("battery_soc_weighted_pct", 0.0))
+                h2_lvl = next(iter((exec_row.get("hydrogen") or {}).values()), {}).get("level_kg", 0.0)
+                progress_callback(
+                    "INFO",
+                    "rolling_step",
+                    f"[4/6] 滚动步 {offset + 1}/{rolling_steps} (T{current_step}) 完成 ({step_res.solver_report.elapsed_seconds:.2f}s) | 柴发 {dg_p:.1f} kW · SOC {soc_p:.1f}% · 储氢 {float(h2_lvl):.2f} kg",
+                )
 
         cumulative: list[float] = []
         running = 0.0

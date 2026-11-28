@@ -100,6 +100,7 @@ def build_dispatch_model(
     model.battery_reserve = Var(model.B, model.T, domain=NonNegativeReals)
     model.bat_term_pos = Var(model.B, domain=NonNegativeReals)
     model.bat_term_neg = Var(model.B, domain=NonNegativeReals)
+    model.bat_switch = Var(model.B, model.T, domain=NonNegativeReals)
 
     # 1.4 氢能系统变量（电解槽、储氢罐、氢燃料电池）
     model.ely_on = Var(model.H, model.T, domain=Binary)
@@ -305,6 +306,65 @@ def build_dispatch_model(
 
     model.terminal_soc = Constraint(model.B, rule=terminal_soc_rule)
 
+    # 储能日动作次数上限约束（线性化充放模式切换次数 + 日等效完整充放循环吞吐）
+    model.bat_switch_pos = Constraint(
+        model.B,
+        model.T,
+        rule=lambda m, b, t: Constraint.Skip
+        if t == 0
+        else m.bat_switch[b, t] >= m.storage_charge_mode[b, t] - m.storage_charge_mode[b, t - 1],
+    )
+    model.bat_switch_neg = Constraint(
+        model.B,
+        model.T,
+        rule=lambda m, b, t: Constraint.Skip
+        if t == 0
+        else m.bat_switch[b, t] >= m.storage_charge_mode[b, t - 1] - m.storage_charge_mode[b, t],
+    )
+
+    steps_per_day = max(1, int(round(24.0 / dt)))
+    day_windows = [
+        list(range(start, min(start + steps_per_day, horizon.steps)))
+        for start in range(0, horizon.steps, steps_per_day)
+    ]
+    model.DAY = Set(initialize=range(len(day_windows)), ordered=True)
+
+    def _effective_window_cycles(bid: str, d_idx: int) -> float:
+        bat = batteries[bid]
+        w_steps = day_windows[d_idx]
+        w_frac = len(w_steps) / float(steps_per_day)
+        base_cycles = bat.max_daily_cycles * w_frac
+        if (
+            guidance
+            and bid in guidance.battery_remaining_cycles
+            and len(day_windows) == 1
+            and w_frac < 0.99
+        ):
+            rem = float(guidance.battery_remaining_cycles[bid])
+            return max(0.15, min(base_cycles * 1.35, rem))
+        return max(0.15, base_cycles)
+
+    def bat_daily_cycle_energy_rule(m: ConcreteModel, b: str, d: int) -> Any:
+        bat = batteries[b]
+        w_steps = day_windows[d]
+        usable_kwh = max(1.0, (bat.max_soc - bat.min_soc) * bat.capacity_kwh)
+        eff_cycles = _effective_window_cycles(b, d)
+        throughput = 0.5 * sum(
+            bat.charge_efficiency * m.charge[b, t] * dt + (m.discharge[b, t] * dt) / bat.discharge_efficiency
+            for t in w_steps
+        )
+        return throughput <= eff_cycles * usable_kwh
+
+    def bat_daily_switch_rule(m: ConcreteModel, b: str, d: int) -> Any:
+        w_steps = [t for t in day_windows[d] if t > 0]
+        if not w_steps:
+            return Constraint.Skip
+        eff_cycles = _effective_window_cycles(b, d)
+        return sum(m.bat_switch[b, t] for t in w_steps) <= max(1.0, 2.0 * eff_cycles)
+
+    model.bat_daily_cycle_energy = Constraint(model.B, model.DAY, rule=bat_daily_cycle_energy_rule)
+    model.bat_daily_switch_limit = Constraint(model.B, model.DAY, rule=bat_daily_switch_rule)
+
     # ==========================
     # 5. 氢能系统约束（电解槽制氢 + 储氢罐 + 燃料电池发电）
     # ==========================
@@ -329,6 +389,16 @@ def build_dispatch_model(
             return float(runtime_state.fuel_cell_power_kw[hid])
         fc = hydrogens[hid].fuel_cell
         return float(fc.initial_power_kw) if fc.initial_on else 0.0
+
+    def _ely_init_up(hid: str) -> int:
+        if runtime_state and hid in runtime_state.electrolyzer_up_steps:
+            return int(runtime_state.electrolyzer_up_steps[hid])
+        return 0
+
+    def _fc_init_up(hid: str) -> int:
+        if runtime_state and hid in runtime_state.fuel_cell_up_steps:
+            return int(runtime_state.fuel_cell_up_steps[hid])
+        return 0
 
     def _h2_init_kg(hid: str) -> float:
         tank = hydrogens[hid].tank
@@ -368,6 +438,20 @@ def build_dispatch_model(
     model.ely_ramp_up = Constraint(model.H, model.T, rule=ely_ramp_up_rule)
     model.ely_ramp_down = Constraint(model.H, model.T, rule=ely_ramp_down_rule)
 
+    def ely_min_up_rule(m: ConcreteModel, h: str, t: int) -> Any:
+        min_up = min(horizon.steps, hydrogens[h].electrolyzer.effective_min_up_steps(interval_min))
+        if min_up <= 1:
+            return Constraint.Skip
+        if _ely_init_on(h) == 1:
+            init_up = _ely_init_up(h)
+            rem_up = max(0, min_up - init_up) if init_up > 0 else 0
+            if t < rem_up:
+                return m.ely_on[h, t] == 1
+        start = max(0, t - min_up + 1)
+        return sum(m.ely_startup[h, k] for k in range(start, t + 1)) <= m.ely_on[h, t]
+
+    model.ely_min_up_time = Constraint(model.H, model.T, rule=ely_min_up_rule)
+
     model.fc_min_power = Constraint(
         model.H, model.T, rule=lambda m, h, t: m.fc_power[h, t] >= hydrogens[h].fuel_cell.min_power_kw * m.fc_on[h, t]
     )
@@ -397,6 +481,20 @@ def build_dispatch_model(
 
     model.fc_ramp_up = Constraint(model.H, model.T, rule=fc_ramp_up_rule)
     model.fc_ramp_down = Constraint(model.H, model.T, rule=fc_ramp_down_rule)
+
+    def fc_min_up_rule(m: ConcreteModel, h: str, t: int) -> Any:
+        min_up = min(horizon.steps, hydrogens[h].fuel_cell.effective_min_up_steps(interval_min))
+        if min_up <= 1:
+            return Constraint.Skip
+        if _fc_init_on(h) == 1:
+            init_up = _fc_init_up(h)
+            rem_up = max(0, min_up - init_up) if init_up > 0 else 0
+            if t < rem_up:
+                return m.fc_on[h, t] == 1
+        start = max(0, t - min_up + 1)
+        return sum(m.fc_startup[h, k] for k in range(start, t + 1)) <= m.fc_on[h, t]
+
+    model.fc_min_up_time = Constraint(model.H, model.T, rule=fc_min_up_rule)
 
     # 防止电-氢-电同时运行环流
     def h2_exclusive_rule(m: ConcreteModel, h: str, t: int) -> Any:
@@ -564,7 +662,7 @@ def build_dispatch_model(
     model.power_balance = Constraint(model.T, rule=power_balance_rule)
 
     # ==========================
-    # 8. 上级调度基线偏差跟踪
+    # 8. 上级调度基线与储能 SOC 轨迹偏差跟踪（周前→日前 / 日前→日内衔接）
     # ==========================
     baseline_deviation = None
     if effective_baseline:
@@ -580,10 +678,57 @@ def build_dispatch_model(
         model.baseline_upper = Constraint(model.G, model.T, rule=lambda m, g, t: m.baseline_deviation[g, t] >= m.power[g, t] - _base_val(g, t))
         model.baseline_lower = Constraint(model.G, model.T, rule=lambda m, g, t: m.baseline_deviation[g, t] >= _base_val(g, t) - m.power[g, t])
 
+    bat_soc_traj_pos = None
+    bat_soc_traj_neg = None
+    if guidance and guidance.battery_soc_trajectory and batteries:
+        bat_soc_traj_pos = Var(model.B, model.T, domain=NonNegativeReals)
+        bat_soc_traj_neg = Var(model.B, model.T, domain=NonNegativeReals)
+        model.bat_soc_traj_pos = bat_soc_traj_pos
+        model.bat_soc_traj_neg = bat_soc_traj_neg
+
+        def _bat_soc_traj_rule(m: ConcreteModel, b: str, t: int) -> Any:
+            series = guidance.battery_soc_trajectory.get(b)
+            if not series:
+                return Constraint.Skip
+            bat = batteries[b]
+            ref_frac = min(bat.max_soc, max(bat.min_soc, float(series[min(t, len(series) - 1)])))
+            ref_kwh = ref_frac * bat.capacity_kwh
+            return m.soc[b, t] - ref_kwh == m.bat_soc_traj_pos[b, t] - m.bat_soc_traj_neg[b, t]
+
+        model.bat_soc_trajectory_link = Constraint(model.B, model.T, rule=_bat_soc_traj_rule)
+
+    bat_pow_dev = None
+    if guidance and guidance.battery_power_baseline_kw and batteries:
+        bat_pow_dev = Var(model.B, model.T, domain=NonNegativeReals)
+        model.bat_pow_dev = bat_pow_dev
+
+        def _bat_pow_ref(b: str, t: int) -> float:
+            series = guidance.battery_power_baseline_kw.get(b)
+            if not series:
+                return 0.0
+            return float(series[min(t, len(series) - 1)])
+
+        model.bat_pow_dev_upper = Constraint(
+            model.B,
+            model.T,
+            rule=lambda m, b, t: Constraint.Skip
+            if b not in guidance.battery_power_baseline_kw
+            else m.bat_pow_dev[b, t] >= (m.discharge[b, t] - m.charge[b, t]) - _bat_pow_ref(b, t),
+        )
+        model.bat_pow_dev_lower = Constraint(
+            model.B,
+            model.T,
+            rule=lambda m, b, t: Constraint.Skip
+            if b not in guidance.battery_power_baseline_kw
+            else m.bat_pow_dev[b, t] >= _bat_pow_ref(b, t) - (m.discharge[b, t] - m.charge[b, t]),
+        )
+
     # ==========================
     # 9. 新能源优先与最小化柴油消耗综合目标函数
     # ==========================
     soc_w = guidance.battery_soc_weight if guidance else 5.0
+    soc_traj_w = guidance.battery_trajectory_weight if guidance else 0.0
+    bat_pow_w = guidance.battery_power_deviation_weight if guidance else 0.0
     h2_w = guidance.hydrogen_level_weight if guidance else 72.0
     dev_w = guidance.generator_deviation_weight if guidance else 0.25
 
@@ -637,8 +782,16 @@ def build_dispatch_model(
         terminal_cost = sum(soc_w * m.bat_term_neg[b] + 0.15 * soc_w * m.bat_term_pos[b] for b in m.B) + sum(
             h2_w * m.h2_term_neg[h] + 0.10 * h2_w * m.h2_term_pos[h] for h in m.H
         )
-        # 7) 上级计划基线偏离惩罚
+        # 7) 上级计划基线与储能 SOC 轨迹偏离惩罚
         deviation_cost = 0.0 if baseline_deviation is None else sum(dev_w * m.baseline_deviation[g, t] * dt for g in m.G for t in m.T)
+        if bat_soc_traj_pos is not None and soc_traj_w > 0:
+            deviation_cost += sum(
+                soc_traj_w * (m.bat_soc_traj_pos[b, t] + m.bat_soc_traj_neg[b, t]) * dt
+                for b in m.B
+                for t in m.T
+            )
+        if bat_pow_dev is not None and bat_pow_w > 0:
+            deviation_cost += sum(bat_pow_w * m.bat_pow_dev[b, t] * dt for b in m.B for t in m.T)
         # 8) 电网安全硬指标超高罚项（失负荷、旋转备用缺口、构网支撑缺口）
         safety_cost = sum(
             case.security.lost_load_penalty * m.lost_load[t] * dt

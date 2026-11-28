@@ -1142,6 +1142,7 @@ class GridModelReader:
                     degradation_cost_per_kwh=0.04,
                     grid_forming=ctrl_type in {"PH", "VF", "V", "VSG"},
                     reserve_duration_hours=0.5,
+                    max_daily_cycles=max(0.5, min(20.0, _finite(ext.get("max_daily_cycles")) or 2.0)),
                 )
             )
 
@@ -1174,6 +1175,7 @@ class GridModelReader:
                     degradation_cost_per_kwh=0.04,
                     grid_forming=ctrl_type in {"PH", "VF", "V", "VSG"},
                     reserve_duration_hours=0.5,
+                    max_daily_cycles=max(0.5, min(20.0, _finite(ext.get("max_daily_cycles")) or 2.0)),
                 )
             )
 
@@ -1199,6 +1201,8 @@ class GridModelReader:
                         min_power_kw=round(min(15.0, ely_max_kw * 0.15), 2),
                         max_power_kw=ely_max_kw,
                         kwh_per_kg_h2=52.0,
+                        efficiency=0.641,
+                        min_up_hours=1.0,
                         ramp_up_kw_per_hour=round(ely_max_kw * 2.0, 1),
                         ramp_down_kw_per_hour=round(ely_max_kw * 2.0, 1),
                         startup_cost=3.0,
@@ -1222,6 +1226,8 @@ class GridModelReader:
                         min_power_kw=round(min(10.0, fc_max_kw * 0.15), 2),
                         max_power_kw=fc_max_kw,
                         kg_h2_per_kwh=0.060,
+                        efficiency=0.50,
+                        min_up_hours=1.0,
                         ramp_up_kw_per_hour=round(fc_max_kw * 2.0, 1),
                         ramp_down_kw_per_hour=round(fc_max_kw * 2.0, 1),
                         startup_cost=4.0,

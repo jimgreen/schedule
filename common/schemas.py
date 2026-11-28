@@ -7,6 +7,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+H2_LHV_KWH_PER_KG = 33.33
+
+
 class FuelCurvePoint(BaseModel):
     """柴油发电机组分段线性油耗曲线采样点。"""
 
@@ -107,6 +110,7 @@ class Battery(BaseModel):
     degradation_cost_per_kwh: float = Field(default=0.04, ge=0)
     grid_forming: bool = True
     reserve_duration_hours: float = Field(default=0.5, gt=0)
+    max_daily_cycles: float = Field(default=2.0, gt=0, le=50)
 
     @model_validator(mode="after")
     def validate_soc(self) -> "Battery":
@@ -124,6 +128,8 @@ class Electrolyzer(BaseModel):
     min_power_kw: float = Field(default=15.0, ge=0)
     max_power_kw: float = Field(gt=0)
     kwh_per_kg_h2: float = Field(default=52.0, gt=0)
+    efficiency: float | None = Field(default=None, gt=0.05, le=1.0)
+    min_up_hours: float = Field(default=1.0, ge=0.0, le=24.0)
     ramp_up_kw_per_hour: float = Field(default=360.0, gt=0)
     ramp_down_kw_per_hour: float = Field(default=360.0, gt=0)
     startup_cost: float = Field(default=3.0, ge=0)
@@ -135,7 +141,19 @@ class Electrolyzer(BaseModel):
     def validate_bounds(self) -> "Electrolyzer":
         if self.min_power_kw > self.max_power_kw:
             raise ValueError("电解槽 min_power_kw 必须小于等于 max_power_kw")
+        if self.efficiency is None:
+            self.efficiency = round(min(1.0, max(0.05, H2_LHV_KWH_PER_KG / self.kwh_per_kg_h2)), 4)
+        else:
+            expected_kwh = H2_LHV_KWH_PER_KG / self.efficiency
+            if abs(expected_kwh - self.kwh_per_kg_h2) > 0.2:
+                self.kwh_per_kg_h2 = round(expected_kwh, 3)
         return self
+
+    def effective_min_up_steps(self, interval_minutes: int) -> int:
+        """按时间步长换算最小连续开机步数。"""
+        if self.min_up_hours <= 1e-6:
+            return 1
+        return max(1, math.ceil(self.min_up_hours * 60.0 / interval_minutes))
 
 
 class HydrogenTank(BaseModel):
@@ -169,6 +187,8 @@ class FuelCell(BaseModel):
     min_power_kw: float = Field(default=10.0, ge=0)
     max_power_kw: float = Field(gt=0)
     kg_h2_per_kwh: float = Field(default=0.060, gt=0)
+    efficiency: float | None = Field(default=None, gt=0.05, le=1.0)
+    min_up_hours: float = Field(default=1.0, ge=0.0, le=24.0)
     ramp_up_kw_per_hour: float = Field(default=240.0, gt=0)
     ramp_down_kw_per_hour: float = Field(default=240.0, gt=0)
     startup_cost: float = Field(default=4.0, ge=0)
@@ -181,7 +201,19 @@ class FuelCell(BaseModel):
     def validate_bounds(self) -> "FuelCell":
         if self.min_power_kw > self.max_power_kw:
             raise ValueError("燃料电池 min_power_kw 必须小于等于 max_power_kw")
+        if self.efficiency is None:
+            self.efficiency = round(min(1.0, max(0.05, 1.0 / (self.kg_h2_per_kwh * H2_LHV_KWH_PER_KG))), 4)
+        else:
+            expected_kg = 1.0 / (self.efficiency * H2_LHV_KWH_PER_KG)
+            if abs(expected_kg - self.kg_h2_per_kwh) > 0.0005:
+                self.kg_h2_per_kwh = round(expected_kg, 5)
         return self
+
+    def effective_min_up_steps(self, interval_minutes: int) -> int:
+        """按时间步长换算最小连续开机步数。"""
+        if self.min_up_hours <= 1e-6:
+            return 1
+        return max(1, math.ceil(self.min_up_hours * 60.0 / interval_minutes))
 
 
 class HydrogenSystem(BaseModel):
@@ -309,8 +341,10 @@ class RuntimeState(BaseModel):
     hydrogen_level_kg: dict[str, float] = Field(default_factory=dict)
     electrolyzer_on: dict[str, bool] = Field(default_factory=dict)
     electrolyzer_power_kw: dict[str, float] = Field(default_factory=dict)
+    electrolyzer_up_steps: dict[str, int] = Field(default_factory=dict)
     fuel_cell_on: dict[str, bool] = Field(default_factory=dict)
     fuel_cell_power_kw: dict[str, float] = Field(default_factory=dict)
+    fuel_cell_up_steps: dict[str, int] = Field(default_factory=dict)
 
 
 class CoordinationGuidance(BaseModel):
@@ -321,9 +355,15 @@ class CoordinationGuidance(BaseModel):
     source_kind: HorizonName | None = None
     window_start_step: int = Field(default=0, ge=0)
     generator_baseline_kw: dict[str, list[float]] = Field(default_factory=dict)
+    battery_soc_trajectory: dict[str, list[float]] = Field(default_factory=dict)
+    battery_power_baseline_kw: dict[str, list[float]] = Field(default_factory=dict)
+    hydrogen_level_trajectory: dict[str, list[float]] = Field(default_factory=dict)
     battery_terminal_soc: dict[str, float] = Field(default_factory=dict)
     hydrogen_terminal_kg: dict[str, float] = Field(default_factory=dict)
+    battery_remaining_cycles: dict[str, float] = Field(default_factory=dict)
     battery_soc_weight: float = Field(default=5.0, ge=0)
+    battery_trajectory_weight: float = Field(default=1.2, ge=0)
+    battery_power_deviation_weight: float = Field(default=0.12, ge=0)
     hydrogen_level_weight: float = Field(default=72.0, ge=0)
     generator_deviation_weight: float = Field(default=0.25, ge=0)
 
@@ -433,12 +473,15 @@ class FuelSummary(BaseModel):
 
 
 class EnergyMetrics(BaseModel):
-    """高比例新能源微电网消纳、氢储协同与减柴核心绩效指标。"""
+    """高比例新能源微电网消纳、氢储协同、减柴与运行成本核心绩效指标。"""
 
     total_demand_kwh: float = 0.0
     total_flexible_load_kwh: float = 0.0
+    total_load_kwh: float = 0.0
     total_renewable_available_kwh: float = 0.0
     total_renewable_used_kwh: float = 0.0
+    wind_generation_kwh: float = 0.0
+    pv_generation_kwh: float = 0.0
     total_renewable_curtailed_kwh: float = 0.0
     renewable_penetration_pct: float = 0.0
     renewable_utilization_pct: float = 0.0
@@ -458,6 +501,11 @@ class EnergyMetrics(BaseModel):
     min_reserve_margin_kw: float = 0.0
     zero_diesel_steps: int = 0
     zero_diesel_ratio_pct: float = 0.0
+    fuel_cost_cny: float = 0.0
+    startup_shutdown_cost_cny: float = 0.0
+    storage_om_cost_cny: float = 0.0
+    curtailment_cost_cny: float = 0.0
+    operating_cost_cny: float = 0.0
 
 
 class SecurityCheckReport(BaseModel):
@@ -557,6 +605,7 @@ class DailyAlgoParams(BaseModel):
     enable_flexible_loads: bool = True
     guidance_h2_weight: float = Field(default=72.0, ge=0)
     guidance_soc_weight: float = Field(default=5.0, ge=0)
+    guidance_soc_traj_weight: float = Field(default=1.2, ge=0)
     load_reserve_fraction: float = Field(default=0.10, ge=0, le=0.5)
     wind_reserve_fraction: float = Field(default=0.14, ge=0, le=0.5)
     pv_reserve_fraction: float = Field(default=0.10, ge=0, le=0.5)
@@ -580,6 +629,7 @@ class IntradayAlgoParams(BaseModel):
     enable_battery: bool = True
     enable_flexible_loads: bool = True
     baseline_deviation_weight: float = Field(default=0.30, ge=0)
+    guidance_soc_traj_weight: float = Field(default=1.5, ge=0)
     wind_perturbation_pct: float = Field(default=0.0, ge=-0.5, le=0.5)
     pv_perturbation_pct: float = Field(default=0.0, ge=-0.5, le=0.5)
     demand_perturbation_pct: float = Field(default=0.0, ge=-0.3, le=0.3)
@@ -637,6 +687,9 @@ class ModuleRunRecord(BaseModel):
     energy_metrics: EnergyMetrics
     security_report: SecurityCheckReport
     terminal_state: RuntimeState | None = None
+    parent_run_id: str | None = None
+    parent_module: str | None = None
+    coordination_metrics: dict[str, Any] = Field(default_factory=dict)
     algo_params_snapshot: dict[str, Any] = Field(default_factory=dict)
     created_at: str
 
