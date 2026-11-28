@@ -277,10 +277,16 @@ def default_modes_for_module(module: ModuleName, base_case: CaseData | None = No
 
 
 def ensure_module_modes(store: ScheduleStore, module: ModuleName) -> list[ModuleModeConfig]:
-    """确保指定模块在 schedule.db 中已初始化多计算模式（优先基于 schedule.db 真实电网模型）。"""
+    """确保指定模块在 schedule.db 中已初始化多计算模式。
+
+    严格遵守零假数据原则：仅当 schedule.db 已存有真实电网模型时才基于该模型初始化模式，
+    绝不回退内存 sample_data 伪造设备或预测曲线。
+    """
     modes = store.list_module_modes(module.value)
     if not modes:
         stored_case = store.load_case()
+        if stored_case is None:
+            return []
         defaults = default_modes_for_module(module, base_case=stored_case)
         for m in defaults:
             store.save_module_mode(m)
@@ -289,7 +295,7 @@ def ensure_module_modes(store: ScheduleStore, module: ModuleName) -> list[Module
                 module=module,
                 level="INFO",
                 event="modes_initialized",
-                message=f"已为 {module.value} 模块初始化 {len(defaults)} 套独立计算模式（来源={'schedule.db' if stored_case else 'default'}）",
+                message=f"已基于 schedule.db 真实电网模型为 {module.value} 模块初始化 {len(defaults)} 套独立计算模式",
                 created_at=_now(),
             )
         )

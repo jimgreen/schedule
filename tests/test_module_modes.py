@@ -4,12 +4,14 @@ from fastapi.testclient import TestClient
 
 import api.routes as routes_mod
 from api.main import app
+from common.sample_data import default_case
 from common.store import ScheduleStore
 
 
 def _make_isolated_client(monkeypatch, tmp_path):
-    """为测试挂载独立临时 SQLite，避免污染生产调度库。"""
+    """为测试挂载独立临时 SQLite 并写入测试电网模型，避免污染生产调度库。"""
     temp_store = ScheduleStore(tmp_path / "test_module_modes.db")
+    temp_store.save_case(default_case())
     monkeypatch.setattr(routes_mod, "store", temp_store)
     return TestClient(app)
 

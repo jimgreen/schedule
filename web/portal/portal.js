@@ -410,7 +410,7 @@
 
       <!-- 中央交流母线 + 实时绿电渗透率徽标 -->
       <rect x="132" y="131" width="296" height="34" rx="6" fill="${P.subtle}" stroke="${P.wind}" stroke-width="1.6"/>
-      <text x="280" y="146" text-anchor="middle" fill="${P.text}" font-size="12" font-weight="700">${t('s.bus')} · 400V / 50Hz</text>
+      <text x="280" y="146" text-anchor="middle" fill="${P.text}" font-size="12" font-weight="700">${t('s.bus')} · ${st.snapshot?.case ? (st.snapshot.case.grid?.islanded !== false ? t('mode.islanded') : t('mode.grid')) : '—'}</text>
       <text x="280" y="160" text-anchor="middle" fill="${P.ok}" font-size="11" font-weight="700" font-family="JetBrains Mono,Consolas,monospace">${t('kpi.pen')} ${fmtNum(greenPct, 1)}% · GREEN ${fmtNum(greenKw, 0)} kW</text>
 
       <!-- 底层：跨日氢储 + 构网储能 + 温控柔性负荷 -->
@@ -680,18 +680,18 @@
       const capWind = Math.max(1, Number(c?.renewables?.find((r) => r.kind === 'wind')?.capacity_kw || 0));
       const capPv = Math.max(1, Number(c?.renewables?.find((r) => r.kind === 'pv')?.capacity_kw || 0));
       const h2Sys = c?.hydrogen_systems?.[0];
-      const h2MinKg = h2Sys ? Number(h2Sys.tank.capacity_kg) * Number(h2Sys.tank.min_level_fraction) : 0;
-      const fcRate = h2Sys ? Math.max(0.01, Number(h2Sys.fuel_cell.kg_h2_per_kwh)) : 0.06;
+      const h2MinKg = h2Sys ? Number(h2Sys.tank.capacity_kg) * Number(h2Sys.tank.min_level_fraction) : null;
+      const fcRate = h2Sys ? Math.max(0.001, Number(h2Sys.fuel_cell.kg_h2_per_kwh)) : null;
       const wKw = Number(row.renewables?.wind || 0);
       const pvKw = Number(row.renewables?.pv || 0);
       const heatKw = hasNum(row.flexible_loads?.flex_heat) ? Number(row.flexible_loads.flex_heat) : null;
       const h2Obj = Object.values(row.hydrogen || {})[0];
       const h2Kg = h2Obj && hasNum(h2Obj.level_kg) ? Number(h2Obj.level_kg) : null;
       const demKw = Number(row.demand_kw || 0);
-      const windConvPct = Math.min(100, (wKw / capWind) * 100);
-      const pvConvPct = Math.min(100, (pvKw / capPv) * 100);
+      const windConvPct = capWind > 0 ? Math.min(100, (wKw / capWind) * 100) : 0;
+      const pvConvPct = capPv > 0 ? Math.min(100, (pvKw / capPv) * 100) : 0;
       const heatStressPct = temp !== null ? Math.min(100, Math.max(0, ((-temp - 4) / 22) * 100)) : 0;
-      const h2HoldHours = (h2Kg !== null && demKw > 0) ? Math.max(0, ((h2Kg - h2MinKg) / fcRate) / demKw) : null;
+      const h2HoldHours = (h2Kg !== null && h2MinKg !== null && fcRate !== null && demKw > 0) ? Math.max(0, ((h2Kg - h2MinKg) / fcRate) / demKw) : null;
       const h2HoldPct = h2HoldHours !== null ? Math.min(100, (h2HoldHours / 12) * 100) : 0;
 
       $('#home-couple-bars').innerHTML = `
@@ -792,15 +792,15 @@
       ${ortho([[610, 196], [690, 196], [690, 250]], totLoad, P.load)}
 
       <rect x="190" y="152" width="440" height="46" rx="8" fill="${P.subtle}" stroke="${P.wind}" stroke-width="2" ${P.dark ? 'filter="url(#topo-glow)"' : ''}/>
-      <text x="410" y="172" text-anchor="middle" fill="${P.text}" font-size="13" font-weight="700">${t('s.bus')} · 400V AC · 50.00 Hz</text>
+      <text x="410" y="172" text-anchor="middle" fill="${P.text}" font-size="13" font-weight="700">${t('s.bus')} · ${c ? (c.grid?.islanded !== false ? t('mode.islanded') : t('mode.grid')) : '—'}</text>
       <text x="410" y="189" text-anchor="middle" fill="${P.ok}" font-size="11" font-weight="600" font-family="JetBrains Mono,Consolas,monospace">LOAD ${fmtNum(totLoad, 1)} kW · GREEN ${hasRow ? (w + pv + fc).toFixed(1) : '—'} kW · ${temp !== null ? `${temp.toFixed(1)}°C` : '—'}</text>
 
       ${node(32, 18, 196, 78, t('s.wind'), w !== null ? `${w.toFixed(1)} kW` : '—', windAvail > 0 ? `Cap/Avl ${windAvail.toFixed(0)} kW` : '—', P.wind, windAvail > 0 && w !== null ? (w / windAvail) * 100 : 0, ws !== null ? `${ws.toFixed(1)}m/s` : '—')}
       ${node(312, 18, 196, 78, t('s.pv'), pv !== null ? `${pv.toFixed(1)} kW` : '—', pvAvail > 0 ? `Cap/Avl ${pvAvail.toFixed(0)} kW` : '—', P.pv, pvAvail > 0 && pv !== null ? (pv / pvAvail) * 100 : 0, irr !== null ? `${irr.toFixed(0)}W/m²` : '—')}
       ${node(592, 18, 196, 78, t('s.diesel'), dg !== null ? `${dg.toFixed(1)} kW` : '—', dg === null ? (dgCap > 0 ? `Cap ${dgCap.toFixed(0)} kW` : '—') : (dg > 0.5 ? 'ONLINE' : 'STANDBY (0 L/h)'), P.diesel, dgCap > 0 && dg !== null ? (dg / dgCap) * 100 : 0, dg === null ? '—' : (dg > 0.5 ? 'RUN' : 'IDLE'))}
-      ${node(32, 250, 196, 80, `${t('s.bess')} (VSG)`, batNet !== null ? `${batNet >= 0 ? '+' : ''}${batNet.toFixed(1)} kW` : '—', batSoc !== null ? `SOC ${batSoc.toFixed(1)}%` : '—', P.bess, batSoc || 0, 'VSG')}
+      ${node(32, 250, 196, 80, t('s.bess'), batNet !== null ? `${batNet >= 0 ? '+' : ''}${batNet.toFixed(1)} kW` : '—', batSoc !== null ? `SOC ${batSoc.toFixed(1)}%` : '—', P.bess, batSoc || 0, (c?.batteries?.some((b) => b.grid_forming) ? 'VSG' : '—'))}
       ${node(312, 250, 196, 80, `${t('s.ely')} / ${t('s.fc')}`, hasRow ? (ely > 0.5 ? `-${ely.toFixed(1)} kW` : `+${fc.toFixed(1)} kW`) : '—', h2Kg !== null ? `H2 ${h2Kg.toFixed(1)} kg` : '—', ely !== null && ely > 0.5 ? P.ely : P.fc, h2Cap > 0 && h2Kg !== null ? (h2Kg / h2Cap) * 100 : 0, hasRow ? (ely > 0.5 ? 'P2H' : 'H2P') : '—')}
-      ${node(592, 250, 196, 80, t('s.load'), totLoad !== null ? `${totLoad.toFixed(1)} kW` : '—', hasRow ? `Base ${baseLoad.toFixed(0)} + Flex ${flexLoad.toFixed(0)}` : '—', P.load, totLoad !== null ? Math.min(100, (totLoad / Math.max(1, dgCap || 360)) * 100) : 0, temp !== null ? `${temp.toFixed(1)}°C` : '—')}
+      ${node(592, 250, 196, 80, t('s.load'), totLoad !== null ? `${totLoad.toFixed(1)} kW` : '—', hasRow ? `Base ${baseLoad.toFixed(0)} + Flex ${flexLoad.toFixed(0)}` : '—', P.load, (totLoad !== null && dgCap > 0) ? Math.min(100, (totLoad / dgCap) * 100) : 0, temp !== null ? `${temp.toFixed(1)}°C` : '—')}
     `;
   }
 

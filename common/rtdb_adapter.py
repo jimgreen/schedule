@@ -577,6 +577,278 @@ def rtdb_upsert_rows(
         conn.close()
 
 
+# ==================== 外部四库（renewgen / load / weather / devices）标准建表 DDL ====================
+
+RENEWGEN_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS renewgen_forecasts (
+    run_id TEXT NOT NULL,
+    point_id TEXT NOT NULL,
+    issued_at_utc TEXT NOT NULL,
+    target_time_utc TEXT NOT NULL,
+    horizon TEXT NOT NULL,
+    pv_power_kw REAL,
+    wind_power_kw REAL,
+    renewable_power_kw REAL,
+    pv_available_power_kw REAL,
+    wind_available_power_kw REAL,
+    prediction_basis TEXT NOT NULL DEFAULT 'available_power',
+    model_name TEXT NOT NULL DEFAULT '',
+    quality_score REAL,
+    PRIMARY KEY(run_id, target_time_utc)
+);
+"""
+
+LOAD_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS load_forecasts (
+    run_id TEXT NOT NULL,
+    point_id TEXT NOT NULL,
+    issued_at_utc TEXT NOT NULL,
+    target_time_utc TEXT NOT NULL,
+    horizon TEXT NOT NULL,
+    load_kw REAL,
+    model_name TEXT NOT NULL DEFAULT '',
+    quality_score REAL,
+    PRIMARY KEY(run_id, target_time_utc)
+);
+"""
+
+WEATHER_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS weather_forecasts (
+    run_id TEXT NOT NULL,
+    point_id TEXT NOT NULL,
+    issued_at_utc TEXT NOT NULL,
+    target_time_utc TEXT NOT NULL,
+    horizon TEXT NOT NULL,
+    wind_speed_mps REAL,
+    temperature_c REAL,
+    solar_radiation_wm2 REAL,
+    source TEXT NOT NULL DEFAULT '',
+    model_name TEXT NOT NULL DEFAULT '',
+    quality_score REAL,
+    PRIMARY KEY(run_id, target_time_utc)
+);
+"""
+
+DEVICES_MODEL_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS Model (
+    path TEXT PRIMARY KEY,
+    name TEXT,
+    p_base INTEGER,
+    u_unit TEXT,
+    p_unit TEXT,
+    i_unit TEXT
+);
+CREATE TABLE IF NOT EXISTS ACGenerator (
+    idx INTEGER PRIMARY KEY,
+    name TEXT,
+    dev_type TEXT,
+    node INTEGER,
+    control_type TEXT,
+    p_set REAL,
+    p_max REAL,
+    p_min REAL,
+    q_set REAL,
+    q_max REAL,
+    q_min REAL,
+    v_set REAL,
+    alpha REAL,
+    run_stat INTEGER,
+    rated_capacity REAL,
+    rated_voltage REAL,
+    v_max REAL,
+    v_min REAL
+);
+CREATE TABLE IF NOT EXISTS DCGenerator (
+    idx INTEGER PRIMARY KEY,
+    name TEXT,
+    dev_type TEXT,
+    node INTEGER,
+    control_type TEXT,
+    v_set REAL,
+    p_set REAL,
+    p_max REAL,
+    p_min REAL,
+    i_set REAL,
+    run_stat INTEGER,
+    rated_capacity REAL,
+    rated_voltage REAL,
+    v_max REAL,
+    v_min REAL
+);
+CREATE TABLE IF NOT EXISTS ACDieselGen (
+    idx INTEGER PRIMARY KEY,
+    idx_acgenerator INTEGER,
+    diesel_unit_model TEXT,
+    fuel_grade TEXT,
+    specific_fuel_consumption REAL,
+    fuel_tank_capacity REAL,
+    rated_speed REAL,
+    start_time REAL
+);
+CREATE TABLE IF NOT EXISTS ACWindGen (
+    idx INTEGER PRIMARY KEY,
+    idx_acgenerator INTEGER,
+    wind_turbine_model TEXT,
+    cut_in_wind_speed REAL,
+    rated_wind_speed REAL,
+    cut_out_wind_speed REAL,
+    rotor_diameter REAL,
+    hub_height REAL
+);
+CREATE TABLE IF NOT EXISTS ACPVGen (
+    idx INTEGER PRIMARY KEY,
+    idx_acgenerator INTEGER,
+    pv_module_model TEXT,
+    module_efficiency REAL,
+    array_area REAL,
+    mppt_count INTEGER,
+    reference_irradiance REAL,
+    reference_temperature REAL,
+    temperature_coefficient REAL
+);
+CREATE TABLE IF NOT EXISTS DCPVGen (
+    idx INTEGER PRIMARY KEY,
+    idx_dcgenerator INTEGER,
+    pv_module_model TEXT,
+    module_efficiency REAL,
+    array_area REAL,
+    mppt_count INTEGER,
+    reference_irradiance REAL,
+    reference_temperature REAL,
+    temperature_coefficient REAL
+);
+CREATE TABLE IF NOT EXISTS ACStorageGen (
+    idx INTEGER PRIMARY KEY,
+    idx_acgenerator INTEGER,
+    storage_technology TEXT,
+    battery_rack_count INTEGER,
+    energy_capacity REAL,
+    charge_discharge_efficiency REAL,
+    max_charge_power REAL,
+    max_discharge_power REAL,
+    state_of_charge REAL,
+    soc_upper_limit REAL,
+    soc_lower_limit REAL,
+    max_daily_cycles REAL
+);
+CREATE TABLE IF NOT EXISTS DCStorageGen (
+    idx INTEGER PRIMARY KEY,
+    idx_dcgenerator INTEGER,
+    storage_technology TEXT,
+    battery_rack_count INTEGER,
+    energy_capacity REAL,
+    charge_discharge_efficiency REAL,
+    max_charge_power REAL,
+    max_discharge_power REAL,
+    state_of_charge REAL,
+    soc_upper_limit REAL,
+    soc_lower_limit REAL,
+    max_daily_cycles REAL
+);
+CREATE TABLE IF NOT EXISTS AcE2Hydro (
+    idx INTEGER PRIMARY KEY,
+    name TEXT,
+    run_stat INTEGER,
+    control_type TEXT,
+    e2h_coeff REAL,
+    idx_ac_load_t1 INTEGER,
+    idx_h2_unit_t2 INTEGER
+);
+CREATE TABLE IF NOT EXISTS Hydro2DcE (
+    idx INTEGER PRIMARY KEY,
+    name TEXT,
+    run_stat INTEGER,
+    control_type TEXT,
+    h2e_coeff REAL,
+    idx_dc_unit_t1 INTEGER,
+    idx_h2_load_t2 INTEGER
+);
+CREATE TABLE IF NOT EXISTS HydroStorage (
+    idx INTEGER PRIMARY KEY,
+    name TEXT,
+    dev_type TEXT,
+    node INTEGER,
+    control_type TEXT,
+    pressure_set REAL,
+    flow_set REAL,
+    alpha REAL,
+    flow_min REAL,
+    flow_max REAL,
+    run_stat INTEGER
+);
+CREATE TABLE IF NOT EXISTS ACLoad (
+    idx INTEGER PRIMARY KEY,
+    name TEXT,
+    dev_type TEXT,
+    node INTEGER,
+    p_set REAL,
+    p_max REAL,
+    p_min REAL,
+    q_max REAL,
+    q_min REAL,
+    run_stat INTEGER,
+    rated_capacity REAL,
+    pbase REAL
+);
+CREATE TABLE IF NOT EXISTS DCLoad (
+    idx INTEGER PRIMARY KEY,
+    name TEXT,
+    dev_type TEXT,
+    node INTEGER,
+    p_max REAL,
+    p_min REAL,
+    run_stat INTEGER,
+    rated_capacity REAL,
+    pbase REAL
+);
+"""
+
+
+def _ensure_sqlite_schema(db_path: str | Path, ddl: str, db_name: str, db_label: str) -> None:
+    """若目标数据库文件或核心表不存在，则幂等创建标准表结构与 RTDB 元数据目录（绝不写入假数据行）。"""
+    path = Path(db_path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=15, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+    except (OSError, sqlite3.Error):
+        return
+    try:
+        # 若该库已是 rtdb_managed（rtdb_data_* 托管分表），严禁破坏其原有存储格式
+        has_managed = False
+        if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rtdb_schema_database'"
+        ).fetchone():
+            fmt_row = conn.execute("SELECT storage_format FROM rtdb_schema_database WHERE version=1").fetchone()
+            if fmt_row and str(fmt_row["storage_format"]) == "rtdb_managed":
+                has_managed = True
+        if has_managed:
+            return
+        conn.executescript(ddl)
+        sync_rtdb_native_catalog(conn, database_name=db_name, database_label=db_label)
+        conn.commit()
+    except sqlite3.Error:
+        pass
+    finally:
+        conn.close()
+
+
+def ensure_renewgen_schema(db_path: str | Path) -> None:
+    _ensure_sqlite_schema(db_path, RENEWGEN_SCHEMA_SQL, "renewgen", "新能源功率预测")
+
+
+def ensure_load_schema(db_path: str | Path) -> None:
+    _ensure_sqlite_schema(db_path, LOAD_SCHEMA_SQL, "load", "负荷功率预测")
+
+
+def ensure_weather_schema(db_path: str | Path) -> None:
+    _ensure_sqlite_schema(db_path, WEATHER_SCHEMA_SQL, "weather", "气象预测")
+
+
+def ensure_model_schema(db_path: str | Path) -> None:
+    _ensure_sqlite_schema(db_path, DEVICES_MODEL_SCHEMA_SQL, "devices", "秦岭站电网物理模型")
+
+
 # ==================== 三预测库（renewgen / load / weather）统一读取器 ====================
 
 def _resample_series(values: list[float], target_steps: int, source_interval_min: int, target_interval_min: int) -> list[float]:
@@ -668,6 +940,13 @@ class ForecastDataSourceReader:
         self.renewgen_db = Path(renewgen_db) if renewgen_db is not None else DEFAULT_RENEWGEN_DB
         self.load_db = Path(load_db) if load_db is not None else DEFAULT_LOAD_DB
         self.weather_db = Path(weather_db) if weather_db is not None else DEFAULT_WEATHER_DB
+        self.ensure_schemas()
+
+    def ensure_schemas(self) -> None:
+        """若三大预测数据库或核心预测表不存在，自动构造标准空表结构（不插入任何假数据）。"""
+        ensure_renewgen_schema(self.renewgen_db)
+        ensure_load_schema(self.load_db)
+        ensure_weather_schema(self.weather_db)
 
     def _query_latest_series(
         self,
@@ -958,6 +1237,11 @@ class GridModelReader:
 
     def __init__(self, model_db: str | Path | None = None) -> None:
         self.model_db = Path(model_db) if model_db is not None else DEFAULT_MODEL_DB
+        self.ensure_schema()
+
+    def ensure_schema(self) -> None:
+        """若电网模型库或核心设备表不存在，自动构造标准空表结构（不插入任何假设备）。"""
+        ensure_model_schema(self.model_db)
 
     def _safe_rows(self, table: str) -> list[dict[str, Any]]:
         try:

@@ -251,6 +251,7 @@ def test_forecast_reader_supports_native_and_rtdb_managed_dbs_and_api(monkeypatc
 
     reader = ForecastDataSourceReader(renewgen_db=ren_db, load_db=load_db, weather_db=wth_db)
     temp_store = ScheduleStore(sched_db)
+    temp_store.save_case(default_case())
 
     # 1. 验证 week_ahead 672×15m 自动聚合为 168×1h
     w_ren, ren_meta = reader.load_renewgen("weekly", 168, 60)
@@ -316,15 +317,49 @@ def test_forecast_reader_supports_native_and_rtdb_managed_dbs_and_api(monkeypatc
     assert ok_write.json()["written"] == 1
 
 
-def test_missing_forecast_dbs_return_none_without_fabrication(tmp_path):
-    reader = ForecastDataSourceReader(
-        renewgen_db=tmp_path / "missing_renewgen.db",
-        load_db=tmp_path / "missing_load.db",
-        weather_db=tmp_path / "missing_weather.db",
-    )
+def test_missing_dbs_auto_create_empty_schemas_without_fake_data(monkeypatch, tmp_path):
+    """验证数据库或表不存在时自动构造标准表结构，且表内零假数据、所有接口严格返回空态不造假。"""
+    ren_db = tmp_path / "missing_renewgen.db"
+    load_db = tmp_path / "missing_load.db"
+    wth_db = tmp_path / "missing_weather.db"
+    dev_db = tmp_path / "missing_devices.db"
+    sched_db = tmp_path / "missing_schedule.db"
+
+    reader = ForecastDataSourceReader(renewgen_db=ren_db, load_db=load_db, weather_db=wth_db)
+    m_reader = GridModelReader(model_db=dev_db)
+    empty_store = ScheduleStore(sched_db)
+
+    # 1. 全部 5 个原本不存在的数据库均已自动构造文件与标准表结构（且表行数为 0）
+    assert ren_db.is_file() and load_db.is_file() and wth_db.is_file() and dev_db.is_file() and sched_db.is_file()
+    assert "renewgen_forecasts" in {t["table_name"] for t in inspect_rtdb_database(ren_db)["tables"]}
+    assert "load_forecasts" in {t["table_name"] for t in inspect_rtdb_database(load_db)["tables"]}
+    assert "weather_forecasts" in {t["table_name"] for t in inspect_rtdb_database(wth_db)["tables"]}
+    dev_tables = {t["table_name"] for t in inspect_rtdb_database(dev_db)["tables"]}
+    assert {"Model", "ACGenerator", "ACDieselGen", "ACStorageGen", "AcE2Hydro", "HydroStorage", "Hydro2DcE"}.issubset(dev_tables)
+
+    # 2. 空表严禁返回任何虚假曲线或设备
     ren, ren_meta = reader.load_renewgen("weekly", 168, 60)
     assert ren is None and ren_meta["available"] is False
     wth, wth_meta = reader.load_weather("weekly", 168, 60)
-    assert wth is None
-    assert wth_meta["available"] is False
-    assert wth_meta["source"] == "missing"
+    assert wth is None and wth_meta["available"] is False
+    case, case_meta = m_reader.load_case_from_devices_db()
+    assert case is None and case_meta["available"] is False
+
+    # 3. API 在空库场景下严格零造假：快照与只读接口返回 None/[]，重置返回 503
+    monkeypatch.setattr(routes_mod, "store", empty_store)
+    monkeypatch.setattr(routes_mod, "forecast_reader", reader)
+    monkeypatch.setattr(routes_mod, "model_reader", m_reader)
+    client = TestClient(app)
+
+    snap = client.get("/api/dashboard/snapshot").json()
+    assert snap["case"] is None
+    assert snap["runtime_state"] is None
+    assert snap["plans"] == {"weekly": None, "daily": None, "hourly": None}
+    assert snap["weather"] == {"weekly": None, "daily": None, "hourly": None}
+    assert client.get("/api/modules/weekly/modes").json()["modes"] == []
+    assert client.post("/api/case/reset").status_code == 503
+
+    # 4. 前端代码严禁出现伪造实时电气遥测字面量
+    portal_js = (Path(__file__).resolve().parents[1] / "web" / "portal" / "portal.js").read_text(encoding="utf-8")
+    assert "50.00 Hz" not in portal_js
+    assert "400V / 50Hz" not in portal_js

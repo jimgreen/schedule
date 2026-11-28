@@ -764,29 +764,40 @@
   function renderKpis() {
     const plan = activeOverviewPlan();
     const rt = state.runtime;
+    const fmt = (v, d = 1) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v).toFixed(d) : '—');
     if (plan) {
       const m = plan.energy_metrics || {};
-      $('#kpi-pen').textContent = (m.renewable_penetration_pct ?? 0).toFixed(1);
-      $('#kpi-util').textContent = (m.renewable_utilization_pct ?? 0).toFixed(1);
-      $('#kpi-diesel').textContent = (plan.fuel_summary?.total_liters ?? 0).toFixed(1);
-      $('#kpi-saved').textContent = (m.estimated_diesel_saved_liters ?? 0).toFixed(1);
-      $('#kpi-zero').textContent = (m.zero_diesel_ratio_pct ?? 0).toFixed(1);
-      const sec = plan.security_report || { passed: true };
+      $('#kpi-pen').textContent = fmt(m.renewable_penetration_pct, 1);
+      $('#kpi-util').textContent = fmt(m.renewable_utilization_pct, 1);
+      $('#kpi-diesel').textContent = fmt(plan.fuel_summary?.total_liters, 1);
+      $('#kpi-saved').textContent = fmt(m.estimated_diesel_saved_liters, 1);
+      $('#kpi-zero').textContent = fmt(m.zero_diesel_ratio_pct, 1);
+      const sec = plan.security_report;
       const secEl = $('#kpi-sec');
-      secEl.textContent = sec.passed ? t('sec.pass') : t('sec.warn');
-      secEl.className = `pill ${sec.passed ? 'pill-ok' : 'pill-danger'}`;
+      secEl.textContent = sec ? (sec.passed ? t('sec.pass') : t('sec.warn')) : '—';
+      secEl.className = `pill ${sec ? (sec.passed ? 'pill-ok' : 'pill-danger') : 'pill-info'}`;
+    } else {
+      ['#kpi-pen', '#kpi-util', '#kpi-diesel', '#kpi-saved', '#kpi-zero'].forEach((id) => { $(id).textContent = '—'; });
+      $('#kpi-sec').textContent = '—';
+      $('#kpi-sec').className = 'pill pill-info';
     }
     if (rt) {
       const h2v = Object.values(rt.hydrogen_level_kg || {})[0];
       const socv = Object.values(rt.battery_soc || {})[0];
       $('#kpi-h2').textContent = h2v !== undefined ? Number(h2v).toFixed(1) : '—';
       $('#kpi-soc').textContent = socv !== undefined ? (Number(socv) * 100).toFixed(1) : '—';
+    } else {
+      $('#kpi-h2').textContent = '—';
+      $('#kpi-soc').textContent = '—';
     }
+    const mb = $('#mode-badge');
     if (state.caseData) {
       const isl = state.caseData.grid?.islanded !== false;
-      const mb = $('#mode-badge');
       mb.textContent = isl ? t('mode.islanded') : t('mode.grid');
       mb.className = `pill ${isl ? 'pill-ok' : 'pill-warn'}`;
+    } else {
+      mb.textContent = '—';
+      mb.className = 'pill pill-info';
     }
   }
 

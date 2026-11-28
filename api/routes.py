@@ -71,13 +71,15 @@ class RtdbUpsertRequest(BaseModel):
 
 
 def _sync_case_from_db_sources() -> tuple[CaseData | None, dict[str, Any]]:
-    """优先从真实 devices.db 电网模型 + renewgen.db/load.db 预测库装配 CaseData。"""
+    """仅从真实 devices.db 电网模型 + renewgen.db/load.db 预测库装配 CaseData，绝不捏造预测或设备数据。"""
+    model_reader.ensure_schema()
+    forecast_reader.ensure_schemas()
     w_ren, _ = forecast_reader.load_renewgen("weekly", 168, 60)
     w_load, _ = forecast_reader.load_load("weekly", 168, 60)
     existing_fc = None
     if w_load is not None or w_ren:
         existing_fc = {
-            "demand_kw": w_load if w_load is not None else [150.0] * 168,
+            "demand_kw": w_load if w_load is not None else [0.0] * 168,
             "wind_kw": (w_ren or {}).get("wind_kw", [0.0] * 168),
             "pv_kw": (w_ren or {}).get("pv_kw", [0.0] * 168),
         }
@@ -85,10 +87,16 @@ def _sync_case_from_db_sources() -> tuple[CaseData | None, dict[str, Any]]:
 
 
 def ensure_case() -> CaseData:
+    """获取当前真实电网模型：优先读 schedule.db，其次同步真实 devices.db；均为空时明确报错而不造假。"""
     case = store.load_case()
     if case is None:
-        synced, _ = _sync_case_from_db_sources()
-        case = synced if synced is not None else default_case()
+        synced, meta = _sync_case_from_db_sources()
+        if synced is None:
+            raise HTTPException(
+                status_code=503,
+                detail=f"数据库尚无电网模型数据（已自动建表）：请先向 {model_reader.model_db} 写入真实设备数据或通过 PUT /api/case 写入 schedule.db",
+            )
+        case = synced
         store.save_case(case)
         store.save_runtime_state(initial_runtime_state(case))
     return case
@@ -146,13 +154,17 @@ def put_case(case: CaseData) -> dict:
 @router.post("/case/reset")
 def reset_case() -> dict:
     synced, meta = _sync_case_from_db_sources()
-    case = synced if synced is not None else default_case()
-    store.save_case(case)
-    rt = initial_runtime_state(case)
+    if synced is None:
+        raise HTTPException(
+            status_code=503,
+            detail=f"电网模型库 {model_reader.model_db} 暂无设备记录（表结构已就绪），拒绝使用内存虚假数据重置",
+        )
+    store.save_case(synced)
+    rt = initial_runtime_state(synced)
     store.save_runtime_state(rt)
-    src = f"devices.db ({meta['counts']['diesel_units']}柴/{meta['counts']['batteries']}储)" if synced is not None else "default_case"
-    _event("case_reset", detail=f"已重新加载电网模型并落盘至 schedule.db | 来源={src}")
-    return case.model_dump(mode="json")
+    src = f"devices.db ({meta['counts']['diesel_units']}柴/{meta['counts']['batteries']}储)"
+    _event("case_reset", detail=f"已重新加载真实电网模型并落盘至 schedule.db | 来源={src}")
+    return synced.model_dump(mode="json")
 
 
 @router.get("/runtime-state")
@@ -470,6 +482,12 @@ def _parse_module(module: str) -> ModuleName:
 @router.get("/modules/{module}/modes")
 def list_module_modes(module: str) -> dict:
     mod = _parse_module(module)
+    if store.load_case() is None:
+        synced, _ = _sync_case_from_db_sources()
+        if synced is not None:
+            store.save_case(synced)
+            if store.load_runtime_state() is None:
+                store.save_runtime_state(initial_runtime_state(synced))
     modes = ensure_module_modes(store, mod)
     items = []
     for m in modes:
@@ -522,9 +540,12 @@ def create_module_mode(module: str, req: ModuleModeCreateRequest) -> dict:
     if store.get_module_mode(mod.value, clean_id) is not None:
         raise HTTPException(status_code=409, detail=f"计算模式 '{clean_id}' 已存在")
 
-    source = store.get_module_mode(mod.value, req.clone_from_mode_id) if req.clone_from_mode_id else modes[0]
+    source = store.get_module_mode(mod.value, req.clone_from_mode_id) if req.clone_from_mode_id else (modes[0] if modes else None)
     if source is None:
-        source = default_modes_for_module(mod)[0]
+        stored_case = store.load_case()
+        if stored_case is None:
+            raise HTTPException(status_code=503, detail=f"数据库尚无真实电网模型，无法创建计算模式 '{clean_id}'")
+        source = default_modes_for_module(mod, base_case=stored_case)[0]
 
     new_mode = source.model_copy(
         deep=True,
@@ -623,7 +644,14 @@ def delete_module_mode(module: str, mode_id: str) -> dict:
 @router.post("/modules/{module}/modes/{mode_id}/reset")
 def reset_module_mode(module: str, mode_id: str) -> dict:
     mod = _parse_module(module)
-    defaults = {m.mode_id: m for m in default_modes_for_module(mod)}
+    stored_case = store.load_case()
+    if stored_case is None:
+        synced, _ = _sync_case_from_db_sources()
+        if synced is None:
+            raise HTTPException(status_code=503, detail=f"数据库尚无真实电网模型，无法重置模式 {mode_id}")
+        store.save_case(synced)
+        stored_case = synced
+    defaults = {m.mode_id: m for m in default_modes_for_module(mod, base_case=stored_case)}
     base = defaults.get(mode_id) or next(iter(defaults.values())).model_copy(update={"mode_id": mode_id})
     store.save_module_mode(base)
     store.add_module_log(
@@ -632,7 +660,7 @@ def reset_module_mode(module: str, mode_id: str) -> dict:
             mode_id=mode_id,
             level="WARN",
             event="mode_reset",
-            message=f"已恢复计算模式 [{base.name}] 至秦岭站默认输入与参数",
+            message=f"已基于数据库真实模型恢复计算模式 [{base.name}]",
             created_at=_now(),
         )
     )

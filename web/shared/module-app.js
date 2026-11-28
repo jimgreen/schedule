@@ -317,6 +317,14 @@
     const [data, pData] = await Promise.all(reqs);
     st.modes = data.modes || [];
     st.parentModes = pData?.modes || [];
+    if (!st.modes.length) {
+      st.modeId = '';
+      st.currentMode = null;
+      st.latestRun = null;
+      $('#mode-select').innerHTML = '<option value="">数据库暂无模型</option>';
+      renderEmptyDbState();
+      return;
+    }
     const targetId = preferredId || st.modeId;
     const valid = st.modes.some((m) => m.mode_id === targetId);
     st.modeId = valid ? targetId : (st.modes[0]?.mode_id || '');
@@ -324,6 +332,23 @@
     $('#mode-select').value = st.modeId;
     st.compareSelected = st.modes.map((m) => m.mode_id);
     await selectMode(st.modeId);
+  }
+
+  function renderEmptyDbState() {
+    closeLogStream();
+    $('#mod-main').innerHTML = `
+      <div class="panel" style="flex:1;justify-content:center;align-items:center;gap:10px">
+        <h2>数据库尚无电网模型记录</h2>
+        <div class="mono-dim">已自动构造空表结构，页面不展示任何虚假数据；请向 devices.db / renewgen.db / load.db 写入真实数据后同步。</div>
+        <button id="btn-empty-sync" class="btn btn-primary btn-xs">从数据库同步模型</button>
+      </div>`;
+    $('#btn-empty-sync').onclick = async () => {
+      try {
+        await api('/api/datasources/sync-model', { method: 'POST' });
+        await loadModes();
+        toast('已同步真实电网模型', 'ok');
+      } catch (e) { toast(e.message, 'danger'); }
+    };
   }
 
   async function selectMode(modeId) {
@@ -406,8 +431,9 @@
 
     const drawCurve = () => {
       const P = pal();
-      const maxWind = Math.max(300, ...c.renewables.filter((r) => r.kind === 'wind').map((r) => r.capacity_kw * 1.2));
-      const maxPv = Math.max(300, ...c.renewables.filter((r) => r.kind === 'pv').map((r) => r.capacity_kw * 1.2));
+      const maxDem = Math.max(10, ...fc.demand_kw.map((v) => Number(v || 0) * 1.25));
+      const maxWind = Math.max(10, ...c.renewables.filter((r) => r.kind === 'wind').map((r) => r.capacity_kw * 1.2), ...fc.wind_kw.map((v) => Number(v || 0) * 1.2));
+      const maxPv = Math.max(10, ...c.renewables.filter((r) => r.kind === 'pv').map((r) => r.capacity_kw * 1.2), ...fc.pv_kw.map((v) => Number(v || 0) * 1.2));
       const labels = fc.demand_kw.map((_, i) => (modName === 'weekly' ? `D${Math.floor(i / 24) + 1}H${i % 24}` : `T${i}`));
 
       window.ScheduleCharts.drawEditableCurve($('#cv-edit-input'), {
@@ -418,7 +444,7 @@
         series: [
           { key: 'wind_kw', label: '风电预测', values: fc.wind_kw, color: P.wind, maxCap: maxWind },
           { key: 'pv_kw', label: '光伏预测', values: fc.pv_kw, color: P.pv, maxCap: maxPv },
-          { key: 'demand_kw', label: '负荷预测', values: fc.demand_kw, color: P.load, maxCap: 600 },
+          { key: 'demand_kw', label: '负荷预测', values: fc.demand_kw, color: P.load, maxCap: maxDem },
         ],
         onDragStart: () => pushUndo(),
         onChange: (key, indices) => {
