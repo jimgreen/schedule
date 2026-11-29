@@ -128,6 +128,9 @@ def test_12_module_subpages_editable_curve_and_css_vars():
 
     assert Path("web/shared/module-page.css").exists()
     assert Path("web/shared/module-app.js").exists()
+    mod_js = Path("web/shared/module-app.js").read_text(encoding="utf-8")
+    for marker in ("mode-rail", "renderModeRail", "openRenameModeDialog", 'data-mact="copy"', 'data-mact="delete"'):
+        assert marker in mod_js, f"module-app.js 缺少左侧计算模式栏功能: {marker}"
 
     charts_js = Path("web/shared/charts.js").read_text(encoding="utf-8")
     assert "drawEditableCurve" in charts_js

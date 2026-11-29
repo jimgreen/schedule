@@ -199,19 +199,28 @@
 
       <div class="mod-subbar">
         <div class="inline-tools" style="height:100%">
+          <button id="btn-toggle-mode-rail" class="btn btn-xs" type="button" title="展开/收起计算模式栏">☰ 模式</button>
           ${embedHead}
           <nav class="sub-nav">${subLinks}</nav>
         </div>
-        <div class="mode-bar">
-          <span class="mode-pill-lbl">计算模式</span>
-          <select id="mode-select" class="ctl-select"></select>
-          <button id="btn-new-mode" class="btn btn-xs">+ 新建</button>
-          <button id="btn-reset-mode" class="btn btn-xs">重置</button>
-          <button id="btn-del-mode" class="btn btn-danger btn-xs">删除</button>
+        <div class="inline-tools">
+          <span id="active-mode-badge" class="pill pill-info" title="当前计算模式">—</span>
         </div>
       </div>
 
-      <main class="mod-main" id="mod-main"></main>
+      <div class="mod-workspace" id="mod-workspace">
+        <aside class="mode-rail" id="mode-rail" aria-label="计算模式列表">
+          <div class="mode-rail-head">
+            <div class="inline-tools">
+              <h2>计算模式</h2>
+              <span id="mode-rail-count" class="mono-dim">0</span>
+            </div>
+            <button id="btn-new-mode" class="btn btn-primary btn-xs" type="button" title="新增计算模式">+ 新增</button>
+          </div>
+          <div class="mode-list" id="mode-list"></div>
+        </aside>
+        <main class="mod-main" id="mod-main"></main>
+      </div>
 
       <div id="modal-root" class="modal-backdrop" hidden>
         <div class="modal-box" id="modal-box" role="dialog" aria-modal="true">
@@ -263,12 +272,17 @@
       if (st.currentMode) renderPage();
     });
 
-    $('#mode-select').onchange = async (e) => {
-      await selectMode(e.target.value);
+    const railCollapsed = localStorage.getItem('qinling_mode_rail_collapsed') === '1';
+    $('#mod-workspace')?.classList.toggle('rail-collapsed', railCollapsed);
+    $('#btn-toggle-mode-rail').onclick = () => {
+      const ws = $('#mod-workspace');
+      if (!ws) return;
+      const next = !ws.classList.contains('rail-collapsed');
+      ws.classList.toggle('rail-collapsed', next);
+      localStorage.setItem('qinling_mode_rail_collapsed', next ? '1' : '0');
+      requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     };
-    $('#btn-new-mode').onclick = openNewModeDialog;
-    $('#btn-reset-mode').onclick = confirmResetMode;
-    $('#btn-del-mode').onclick = confirmDeleteMode;
+    $('#btn-new-mode').onclick = () => openNewModeDialog();
   }
 
   function showModal({ title, bodyHtml, danger = false, onOk }) {
@@ -291,15 +305,20 @@
     };
   }
 
-  function openNewModeDialog() {
-    const opts = st.modes.map((m) => `<option value="${m.mode_id}" ${m.mode_id === st.modeId ? 'selected' : ''}>${escHtml(m.name)} (${m.mode_id})</option>`).join('');
+  function openNewModeDialog(cloneSourceId = null) {
+    const baseId = cloneSourceId || st.modeId;
+    const baseMode = st.modes.find((m) => m.mode_id === baseId);
+    const isCopy = Boolean(cloneSourceId);
+    const opts = st.modes.map((m) => `<option value="${m.mode_id}" ${m.mode_id === baseId ? 'selected' : ''}>${escHtml(m.name)} (${m.mode_id})</option>`).join('');
+    const defId = isCopy ? `${baseId.slice(0, 18)}_copy_${Date.now().toString().slice(-3)}` : `custom_${Date.now().toString().slice(-4)}`;
+    const defName = isCopy && baseMode ? `${baseMode.name} - 副本` : '自定义模式';
     showModal({
-      title: `新建 ${meta.title} 独立计算模式`,
+      title: isCopy ? `复制计算模式 · ${baseMode ? baseMode.name : baseId}` : `新增 ${meta.title} 独立计算模式`,
       bodyHtml: `
-        <label>模式 ID<input id="nm-id" type="text" placeholder="custom_mode_1" value="custom_${Date.now().toString().slice(-4)}"></label>
-        <label>模式名称<input id="nm-name" type="text" placeholder="自定义策略" value="自定义模式"></label>
-        <label>说明<input id="nm-desc" type="text" placeholder="独享模型、输入曲线与算法参数"></label>
-        <label>克隆自已有模式<select id="nm-clone">${opts}</select></label>
+        <label>模式名称<input id="nm-name" type="text" placeholder="自定义策略" value="${escHtml(defName)}"></label>
+        <label>模式 ID<input id="nm-id" type="text" placeholder="custom_mode_1" value="${escHtml(defId)}"></label>
+        <label>说明<input id="nm-desc" type="text" placeholder="独享模型、输入曲线与算法参数" value="${escHtml(isCopy && baseMode ? (baseMode.description || '') : '')}"></label>
+        <label>复制来源模式<select id="nm-clone">${opts}</select></label>
       `,
       onOk: async () => {
         const mode_id = $('#nm-id').value.trim();
@@ -312,37 +331,136 @@
           body: JSON.stringify({ mode_id, name, description, clone_from_mode_id }),
         });
         await loadModes(created.mode_id);
-        toast(`已创建独立模式 [${created.name}]`, 'ok');
+        toast(isCopy ? `已复制生成 [${created.name}]` : `已新增独立模式 [${created.name}]`, 'ok');
       },
     });
+    setTimeout(() => $('#nm-name')?.select(), 20);
   }
 
-  function confirmResetMode() {
-    if (!st.currentMode) return;
+  function openRenameModeDialog(targetMode) {
+    if (!targetMode) return;
     showModal({
-      title: '重置当前计算模式',
-      danger: true,
-      bodyHtml: `<div>确认将模式 <strong>${escHtml(st.currentMode.name)}</strong> 的独享模型、输入曲线和算法参数恢复至默认初值？其他模式不受影响。</div>`,
+      title: `重命名计算模式`,
+      bodyHtml: `
+        <label>新名称<input id="rn-name" type="text" value="${escHtml(targetMode.name)}" placeholder="请输入新名称"></label>
+        <label>说明<input id="rn-desc" type="text" value="${escHtml(targetMode.description || '')}" placeholder="可选说明"></label>
+      `,
       onOk: async () => {
-        await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}/reset`, { method: 'POST' });
+        const name = $('#rn-name').value.trim();
+        const description = $('#rn-desc').value.trim();
+        if (!name) throw new Error('模式名称不能为空');
+        await api(`/api/modules/${modName}/modes/${encodeURIComponent(targetMode.mode_id)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ name, description }),
+        });
         await loadModes(st.modeId);
-        toast('已恢复当前模式默认配置', 'ok');
+        toast(`已重命名为 [${name}]`, 'ok');
+      },
+    });
+    setTimeout(() => $('#rn-name')?.select(), 20);
+  }
+
+  function confirmResetMode(targetMode = st.currentMode) {
+    if (!targetMode) return;
+    showModal({
+      title: '重置计算模式',
+      danger: true,
+      bodyHtml: `<div>确认将模式 <strong>${escHtml(targetMode.name)}</strong> 的独享模型、输入曲线和算法参数恢复至默认初值？其他模式不受影响。</div>`,
+      onOk: async () => {
+        await api(`/api/modules/${modName}/modes/${encodeURIComponent(targetMode.mode_id)}/reset`, { method: 'POST' });
+        await loadModes(targetMode.mode_id);
+        toast(`已重置 [${targetMode.name}] 默认配置`, 'ok');
       },
     });
   }
 
-  function confirmDeleteMode() {
-    if (!st.currentMode) return;
+  function confirmDeleteMode(targetMode = st.currentMode) {
+    if (!targetMode) return;
+    if (st.modes.length <= 1) {
+      toast('每个模块至少保留 1 个计算模式', 'warn');
+      return;
+    }
     showModal({
       title: '删除计算模式',
       danger: true,
-      bodyHtml: `<div>确认永久删除计算模式 <strong>${escHtml(st.currentMode.name)} (${st.modeId})</strong>？</div>`,
+      bodyHtml: `<div>确认永久删除计算模式 <strong>${escHtml(targetMode.name)} (${escHtml(targetMode.mode_id)})</strong>？该操作不可撤销。</div>`,
       onOk: async () => {
-        await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}`, { method: 'DELETE' });
-        st.modeId = '';
-        await loadModes();
-        toast('已删除计算模式', 'ok');
+        await api(`/api/modules/${modName}/modes/${encodeURIComponent(targetMode.mode_id)}`, { method: 'DELETE' });
+        const nextId = targetMode.mode_id === st.modeId ? '' : st.modeId;
+        st.modeId = nextId;
+        await loadModes(nextId || null);
+        toast(`已删除模式 [${targetMode.name}]`, 'ok');
       },
+    });
+  }
+
+  function renderModeRail() {
+    const listEl = $('#mode-list');
+    const countEl = $('#mode-rail-count');
+    const badgeEl = $('#active-mode-badge');
+    if (!listEl) return;
+    if (countEl) countEl.textContent = String(st.modes.length);
+    const active = st.modes.find((m) => m.mode_id === st.modeId);
+    if (badgeEl) badgeEl.textContent = active ? active.name : '—';
+
+    if (!st.modes.length) {
+      listEl.innerHTML = '<div class="mode-empty">暂无模式</div>';
+      return;
+    }
+    const canDel = st.modes.length > 1;
+    listEl.innerHTML = st.modes.map((m) => {
+      const isAct = m.mode_id === st.modeId;
+      const lr = m.latest_run_summary;
+      const dotCls = lr ? (lr.security_passed ? 'is-ok' : 'is-alert') : 'is-idle';
+      const dotTip = lr ? (lr.security_passed ? '已求解 · PASS' : '已求解 · ALERT') : '尚未运行';
+      return `<div class="mode-item ${isAct ? 'active' : ''}" data-mode-item="${escHtml(m.mode_id)}" role="button" tabindex="0">
+        <div class="mode-item-main">
+          <div class="mode-item-top">
+            <i class="mode-dot ${dotCls}" title="${dotTip}"></i>
+            <span class="mode-item-name" title="${escHtml(m.name)}（双击重命名）">${escHtml(m.name)}</span>
+          </div>
+          <div class="mode-item-id mono-dim" title="${escHtml(m.mode_id)}">${escHtml(m.mode_id)}</div>
+        </div>
+        <div class="mode-item-acts">
+          <button type="button" class="mode-act-btn" data-mact="rename" data-mid="${escHtml(m.mode_id)}" title="重命名">✎</button>
+          <button type="button" class="mode-act-btn" data-mact="copy" data-mid="${escHtml(m.mode_id)}" title="复制模式">⧉</button>
+          <button type="button" class="mode-act-btn" data-mact="reset" data-mid="${escHtml(m.mode_id)}" title="重置初值">↺</button>
+          <button type="button" class="mode-act-btn is-danger" data-mact="delete" data-mid="${escHtml(m.mode_id)}" title="删除模式" ${canDel ? '' : 'disabled'}>×</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    listEl.querySelectorAll('.mode-item').forEach((el) => {
+      const mid = el.dataset.modeItem;
+      el.onclick = (e) => {
+        if (e.target.closest('.mode-item-acts')) return;
+        if (mid && mid !== st.modeId) selectMode(mid);
+      };
+      el.ondblclick = (e) => {
+        if (e.target.closest('.mode-item-acts')) return;
+        const m = st.modes.find((x) => x.mode_id === mid);
+        if (m) openRenameModeDialog(m);
+      };
+      el.onkeydown = (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && mid && mid !== st.modeId) {
+          e.preventDefault();
+          selectMode(mid);
+        }
+      };
+    });
+
+    listEl.querySelectorAll('[data-mact]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const mid = btn.dataset.mid;
+        const act = btn.dataset.mact;
+        const m = st.modes.find((x) => x.mode_id === mid);
+        if (!m) return;
+        if (act === 'rename') openRenameModeDialog(m);
+        else if (act === 'copy') openNewModeDialog(m.mode_id);
+        else if (act === 'reset') confirmResetMode(m);
+        else if (act === 'delete') confirmDeleteMode(m);
+      };
     });
   }
 
@@ -367,16 +485,15 @@
       st.modeId = '';
       st.currentMode = null;
       st.latestRun = null;
-      $('#mode-select').innerHTML = '<option value="">数据库暂无模型</option>';
+      renderModeRail();
       renderEmptyDbState();
       return;
     }
     const targetId = preferredId || st.modeId;
     const valid = st.modes.some((m) => m.mode_id === targetId);
     st.modeId = valid ? targetId : (st.modes[0]?.mode_id || '');
-    $('#mode-select').innerHTML = st.modes.map((m) => `<option value="${m.mode_id}">${escHtml(m.name)} (${m.mode_id})</option>`).join('');
-    $('#mode-select').value = st.modeId;
     st.compareSelected = st.modes.map((m) => m.mode_id);
+    renderModeRail();
     await selectMode(st.modeId);
   }
 
@@ -516,6 +633,7 @@
   async function selectMode(modeId) {
     st.modeId = modeId;
     syncModeLinks();
+    renderModeRail();
     const detail = await api(`/api/modules/${modName}/modes/${encodeURIComponent(modeId)}`);
     st.currentMode = detail.mode;
     st.latestRun = detail.latest_run;
