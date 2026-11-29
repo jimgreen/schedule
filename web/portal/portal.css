@@ -471,14 +471,63 @@ html[data-color-scheme="light"] .home-glass {
   background: var(--bg-surface);
 }
 
-.home-top-grid {
+.home-stage-panel {
   flex: 1.32;
   min-height: 0;
-  display: grid;
-  grid-template-columns: 1.42fr 1fr;
-  gap: 8px;
 }
-.home-couple-panel { justify-content: space-between; }
+.home-stage-head {
+  padding-bottom: 4px;
+  border-bottom: var(--border);
+}
+.home-tab-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.home-tab {
+  height: 26px;
+  padding: 0 11px;
+  border: var(--border);
+  border-radius: var(--radius-btn);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: var(--fs-h2);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--ease), background var(--ease), color var(--ease);
+}
+.home-tab:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.home-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.home-tab-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.home-tab-pane[hidden] {
+  display: none;
+}
+[hidden] {
+  display: none !important;
+}
+.home-topo-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  gap: 8px;
+  overflow: hidden;
+}
 .home-svg-wrap {
   flex: 1;
   min-height: 0;
@@ -488,7 +537,50 @@ html[data-color-scheme="light"] .home-glass {
   overflow: hidden;
 }
 #home-couple-svg { width: 100%; height: 100%; display: block; }
-.home-couple-bars { flex-shrink: 0; gap: 4px; }
+.home-couple-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 8px;
+  background: color-mix(in srgb, var(--bg-canvas) 78%, transparent);
+  border: var(--border);
+  border-radius: 6px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.home-couple-viz {
+  flex: 0 0 92px;
+}
+.home-couple-tanks {
+  flex: 0 0 auto;
+}
+.home-couple-bars-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  border: var(--border);
+  border-radius: var(--radius-btn);
+  background: var(--bg-canvas);
+  flex-shrink: 0;
+}
+.home-couple-side-head {
+  padding-bottom: 4px;
+  border-bottom: var(--border);
+}
+.home-couple-bars {
+  flex-shrink: 0;
+  gap: 6px;
+}
+.home-couple-bars .bar-row {
+  grid-template-columns: 126px 1fr 58px;
+  gap: 7px;
+}
+.home-couple-bars .bar-track {
+  height: 7px;
+}
 
 .home-cascade-row {
   flex: 1;
@@ -630,6 +722,302 @@ html[data-color-scheme="light"] .polar-banner { background: var(--bg-surface); }
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.35; transform: scale(0.75); }
 }
+
+/* ==================== 三大屏：全宽视觉焦点指标栏 ==================== */
+.tier-focus-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-height: 50px;
+  flex-shrink: 0;
+  margin-bottom: 6px;
+}
+.tf-slots {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.tf-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 5px 10px;
+  background: color-mix(in srgb, var(--bg-surface-solid) 88%, transparent);
+  border: var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-card);
+  min-width: 0;
+  overflow: hidden;
+}
+.tf-card.is-ok { border-left-color: var(--ok); }
+.tf-card.is-warn { border-left-color: var(--warn); }
+.tf-card.is-danger { border-left-color: var(--danger); }
+.tf-card.is-accent { border-left-color: var(--accent); }
+.tf-lbl {
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tf-val-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+.tf-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.tf-card.is-ok .tf-val { color: var(--ok); }
+.tf-card.is-warn .tf-val { color: var(--warn); }
+.tf-card.is-danger .tf-val { color: var(--danger); }
+.tf-card.is-accent .tf-val { color: var(--accent); }
+.tf-unit {
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.tf-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  background: color-mix(in srgb, var(--bg-surface-solid) 88%, transparent);
+  border: var(--border);
+  border-radius: var(--radius-card);
+  flex-shrink: 0;
+}
+
+/* 面板内紧凑双分页标签 */
+.panel-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.panel-tab {
+  height: 24px;
+  padding: 0 9px;
+  border: var(--border);
+  border-radius: var(--radius-btn);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: var(--fs-ctl);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.panel-tab:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.panel-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* 可视化液柱能源舱（储氢罐 & 储能电池） */
+.tier-viz-strip {
+  flex: 0 0 96px;
+}
+.energy-tanks {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.e-tank {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 8px 10px;
+  border: var(--border);
+  border-radius: var(--radius-btn);
+  background: var(--bg-canvas);
+  min-height: 0;
+}
+.e-tank-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.e-tank-top span { font-size: var(--fs-meta); color: var(--text-secondary); font-weight: 600; }
+.e-tank-top strong { font-family: var(--font-mono); font-size: var(--fs-title); color: var(--text-primary); }
+.e-tank-bar {
+  position: relative;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  border: var(--border);
+  overflow: hidden;
+}
+.e-tank-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 320ms ease;
+}
+.e-tank-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+
+/* 周前 D1–D7 分日能源日历矩阵 */
+.day-cal-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  overflow: hidden;
+}
+.day-cal-grid[hidden] { display: none; }
+.day-cal-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 7px 6px;
+  border: var(--border);
+  border-top: 2.5px solid var(--accent);
+  border-radius: var(--radius-btn);
+  background: var(--bg-canvas);
+  min-width: 0;
+  overflow: hidden;
+}
+.day-cal-card.is-zero { border-top-color: var(--ok); }
+.day-cal-card.is-bliz { border-top-color: var(--danger); }
+.dc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+}
+.dc-head strong { font-family: var(--font-mono); font-size: var(--fs-h2); color: var(--text-primary); }
+.dc-tag {
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-weight: 700;
+  background: var(--info-soft);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.dc-tag.is-zero { background: var(--ok-soft); color: var(--ok); }
+.dc-tag.is-dg { background: var(--danger-soft); color: var(--danger); }
+.dc-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dc-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dc-m-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-meta);
+  font-family: var(--font-mono);
+}
+.dc-m-top span { color: var(--text-secondary); }
+.dc-m-top b { color: var(--text-primary); font-weight: 700; }
+.dc-track {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.dc-fill { height: 100%; border-radius: 3px; }
+.dc-meteo {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 4px;
+  border-top: var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+
+/* 日前 24h 多能时段运行热力矩阵 */
+.hm-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 2px;
+  overflow: hidden;
+}
+.hm-grid {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 6px;
+}
+.hm-row {
+  display: grid;
+  grid-template-columns: 74px repeat(24, minmax(0, 1fr));
+  align-items: center;
+  gap: 2px;
+}
+.hm-lbl {
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.hm-cell {
+  height: 24px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--border-color) 65%, transparent);
+  background: var(--bg-subtle);
+  transition: transform 120ms ease;
+}
+.hm-cell:hover { transform: scale(1.12); z-index: 2; border-color: var(--text-primary); }
+.hm-axis {
+  display: grid;
+  grid-template-columns: 74px repeat(24, minmax(0, 1fr));
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+/* 日内执行定值行内微进度条 */
+.cmd-val-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.cmd-bar-wrap {
+  width: 58px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.cmd-bar-fill { height: 100%; border-radius: 3px; }
 
 .sc-panel {
   position: relative;
