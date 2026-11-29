@@ -15,9 +15,10 @@
 
   const SUBPAGES = [
     { id: 'input', zh: '输入数据', en: 'Input Data', ru: 'Входные данные' },
+    { id: 'security', zh: '安全与求解器', en: 'Security & Solver', ru: 'Защита и решатель' },
     { id: 'run', zh: '启动算法', en: 'Run Solver', ru: 'Запуск MILP' },
-    { id: 'output', zh: '输出结果', en: 'Outputs & Compare', ru: 'Результаты и сравнение' },
-    { id: 'logs', zh: '运行日志', en: 'Run Logs', ru: 'Журнал работы' },
+    { id: 'output', zh: '输出结果', en: 'Outputs & Compare', ru: 'Результаты' },
+    { id: 'logs', zh: '控制与日志', en: 'Control & Logs', ru: 'Управл. и журнал' },
   ];
 
   const COMPARE_METRICS = [
@@ -42,7 +43,14 @@
   const modName = document.body.dataset.module || 'weekly';
   const pageName = document.body.dataset.page || 'input';
   const meta = MODULE_META[modName] || MODULE_META.weekly;
-  const isEmbed = new URLSearchParams(window.location.search).get('embed') === '1' || window.self !== window.top;
+  const rawParams = new URLSearchParams(window.location.search);
+  const isEmbed = rawParams.get('embed') === '1' || window.self !== window.top;
+  if (!isEmbed && rawParams.get('standalone') !== '1') {
+    rawParams.delete('embed');
+    const qs = rawParams.toString();
+    window.location.replace(`/#mod:${modName}/${pageName}${qs ? `?${qs}` : ''}`);
+    return;
+  }
   if (isEmbed) document.body.classList.add('is-embed');
 
   function subUrl(mod, sub, extra = '') {
@@ -173,15 +181,10 @@
             <span class="mono-dim">${meta.steps} × ${meta.interval}m</span>
           </div>
           <div class="mod-right">
-            <button id="btn-theme-swatch" class="btn btn-xs btn-swatch" type="button" aria-expanded="false" title="14 UI Themes Palette">
+            <button id="btn-theme-swatch" class="btn btn-xs btn-swatch" type="button" aria-expanded="false" title="主题风格与语言">
               <span class="swatch-dot-pair"><i></i><i></i></span>
+              <span class="swatch-lang-tag">中</span>
             </button>
-            <select id="theme-select" class="ctl-select" aria-label="Theme"></select>
-            <select id="lang-select" class="ctl-select" aria-label="Language">
-              <option value="zh-CN">中文</option>
-              <option value="en-US">English</option>
-              <option value="ru-RU">Русский</option>
-            </select>
             <button id="btn-cmd" class="btn btn-xs" title="Ctrl+K">⌘K</button>
           </div>
         </header>`;
@@ -222,14 +225,11 @@
     `;
 
     if (!isEmbed) {
-      $('#lang-select').value = st.lang;
-      window.ScheduleTheme?.populateThemeSelect($('#theme-select'), st.lang);
-      window.ScheduleTheme?.mountThemeSwatchButton($('#btn-theme-swatch'), () => st.lang);
-      $('#lang-select').onchange = (e) => {
-        st.lang = e.target.value;
+      window.ScheduleTheme?.mountThemeSwatchButton($('#btn-theme-swatch'), (nextLang) => {
+        st.lang = nextLang;
         localStorage.setItem('qinling_lang', st.lang);
         window.location.reload();
-      };
+      });
       const cmd = window.ScheduleTheme?.createCommandPalette(() => [
         { group: '门户', title: '返回秦岭站主门户', sub: '/', action: () => (window.location.href = '/') },
         ...['weekly', 'daily', 'intraday'].map((m) => ({
@@ -668,9 +668,9 @@
             const lbl = modName === 'weekly' ? `D${Math.floor(i / 24) + 1} H${String(i % 24).padStart(2, '0')}` : `T${i}`;
             return `<tr>
               <td class="mono-dim">${lbl}</td>
-              <td class="cell-edit"><input type="number" step="1" min="0" value="${w.toFixed(1)}" data-fc="wind_kw.${i}"></td>
-              <td class="cell-edit"><input type="number" step="1" min="0" value="${p.toFixed(1)}" data-fc="pv_kw.${i}"></td>
-              <td class="cell-edit"><input type="number" step="1" min="0" value="${d.toFixed(1)}" data-fc="demand_kw.${i}"></td>
+              <td class="cell-edit"><input type="number" step="any" min="0" value="${w.toFixed(1)}" data-fc="wind_kw.${i}"></td>
+              <td class="cell-edit"><input type="number" step="any" min="0" value="${p.toFixed(1)}" data-fc="pv_kw.${i}"></td>
+              <td class="cell-edit"><input type="number" step="any" min="0" value="${d.toFixed(1)}" data-fc="demand_kw.${i}"></td>
               <td class="num" id="net-${i}">${(d - w - p).toFixed(1)}</td>
             </tr>`;
           }).join('')}</tbody></table>`;
@@ -702,10 +702,10 @@
                 <tbody>${gens.map((g, i) => `
                   <tr class="${i === st.selectedDgIdx ? 'selected' : ''}" data-dg-row="${i}">
                     <td style="cursor:pointer"><strong>${escHtml(g.name)}</strong></td>
-                    <td class="cell-edit"><input type="number" step="5" min="0" value="${g.min_power_kw}" data-dg="${i}.min_power_kw"></td>
-                    <td class="cell-edit"><input type="number" step="5" min="1" value="${g.max_power_kw}" data-dg="${i}.max_power_kw"></td>
-                    <td class="cell-edit"><input type="number" step="0.1" min="0" value="${g.fuel_price_per_liter}" data-dg="${i}.fuel_price_per_liter"></td>
-                    <td class="cell-edit"><input type="number" step="5" min="0" value="${g.startup_cost}" data-dg="${i}.startup_cost"></td>
+                    <td class="cell-edit"><input type="number" step="any" min="0" value="${g.min_power_kw}" data-dg="${i}.min_power_kw"></td>
+                    <td class="cell-edit"><input type="number" step="any" min="1" value="${g.max_power_kw}" data-dg="${i}.max_power_kw"></td>
+                    <td class="cell-edit"><input type="number" step="any" min="0" value="${g.fuel_price_per_liter}" data-dg="${i}.fuel_price_per_liter"></td>
+                    <td class="cell-edit"><input type="number" step="any" min="0" value="${g.startup_cost}" data-dg="${i}.startup_cost"></td>
                     <td><button class="btn btn-xs" type="button" data-dg-del="${i}" ${gens.length <= 1 ? 'disabled' : ''}>删</button></td>
                   </tr>`).join('')}</tbody>
               </table>
@@ -725,8 +725,8 @@
                 <thead><tr><th>折点</th><th class="num">出力 (kW)</th><th class="num">油耗率 (L/h)</th><th class="num">比油耗 (L/kWh)</th><th>操作</th></tr></thead>
                 <tbody>${(curG?.fuel_curve || []).map((pt, pi) => `<tr>
                   <td class="mono-dim">P${pi + 1}</td>
-                  <td class="cell-edit"><input type="number" step="5" min="0.1" value="${pt.power_kw}" data-dg-pt="${pi}.power_kw"></td>
-                  <td class="cell-edit"><input type="number" step="0.5" min="0.1" value="${pt.liters_per_hour}" data-dg-pt="${pi}.liters_per_hour"></td>
+                  <td class="cell-edit"><input type="number" step="any" min="0.1" value="${pt.power_kw}" data-dg-pt="${pi}.power_kw"></td>
+                  <td class="cell-edit"><input type="number" step="any" min="0.1" value="${pt.liters_per_hour}" data-dg-pt="${pi}.liters_per_hour"></td>
                   <td class="num" id="dg-sfc-${pi}">${(pt.liters_per_hour / Math.max(0.1, pt.power_kw)).toFixed(3)}</td>
                   <td><button class="btn btn-xs" type="button" data-dg-delpt="${pi}" ${(curG.fuel_curve.length <= 2) ? 'disabled' : ''}>删</button></td>
                 </tr>`).join('')}</tbody>
@@ -850,15 +850,15 @@
           </tr></thead>
           <tbody>${bats.map((b, i) => `<tr>
             <td><strong>${escHtml(b.name)}</strong></td>
-            <td class="cell-edit"><input type="number" step="10" min="1" value="${b.capacity_kwh}" data-bat="${i}.capacity_kwh"></td>
-            <td class="cell-edit"><input type="number" step="5" min="1" value="${b.max_charge_kw}" data-bat="${i}.max_charge_kw"></td>
-            <td class="cell-edit"><input type="number" step="5" min="1" value="${b.max_discharge_kw}" data-bat="${i}.max_discharge_kw"></td>
-            <td class="cell-edit"><input type="number" step="1" min="0" max="95" value="${(b.min_soc * 100).toFixed(1)}" data-bat="${i}.min_soc" data-pct="1"></td>
-            <td class="cell-edit"><input type="number" step="1" min="5" max="100" value="${(b.max_soc * 100).toFixed(1)}" data-bat="${i}.max_soc" data-pct="1"></td>
-            <td class="cell-edit"><input type="number" step="1" min="0" max="100" value="${(b.initial_soc * 100).toFixed(1)}" data-bat="${i}.initial_soc" data-pct="1"></td>
-            <td class="cell-edit"><input type="number" step="0.5" min="50" max="100" value="${(b.charge_efficiency * 100).toFixed(1)}" data-bat="${i}.charge_efficiency" data-pct="1"></td>
-            <td class="cell-edit"><input type="number" step="0.5" min="50" max="100" value="${(b.discharge_efficiency * 100).toFixed(1)}" data-bat="${i}.discharge_efficiency" data-pct="1"></td>
-            <td class="cell-edit"><input type="number" step="0.5" min="0.5" max="50" value="${b.max_daily_cycles ?? 2.0}" data-bat="${i}.max_daily_cycles"></td>
+            <td class="cell-edit"><input type="number" step="any" min="1" value="${b.capacity_kwh}" data-bat="${i}.capacity_kwh"></td>
+            <td class="cell-edit"><input type="number" step="any" min="1" value="${b.max_charge_kw}" data-bat="${i}.max_charge_kw"></td>
+            <td class="cell-edit"><input type="number" step="any" min="1" value="${b.max_discharge_kw}" data-bat="${i}.max_discharge_kw"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0" max="95" value="${(b.min_soc * 100).toFixed(1)}" data-bat="${i}.min_soc" data-pct="1"></td>
+            <td class="cell-edit"><input type="number" step="any" min="5" max="100" value="${(b.max_soc * 100).toFixed(1)}" data-bat="${i}.max_soc" data-pct="1"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0" max="100" value="${(b.initial_soc * 100).toFixed(1)}" data-bat="${i}.initial_soc" data-pct="1"></td>
+            <td class="cell-edit"><input type="number" step="any" min="50" max="100" value="${(b.charge_efficiency * 100).toFixed(1)}" data-bat="${i}.charge_efficiency" data-pct="1"></td>
+            <td class="cell-edit"><input type="number" step="any" min="50" max="100" value="${(b.discharge_efficiency * 100).toFixed(1)}" data-bat="${i}.discharge_efficiency" data-pct="1"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0.5" max="50" value="${b.max_daily_cycles ?? 2.0}" data-bat="${i}.max_daily_cycles"></td>
             <td><button class="btn btn-xs" type="button" data-bat-del="${i}">删</button></td>
           </tr>`).join('') || '<tr><td colspan="11">—</td></tr>'}</tbody></table>`;
 
@@ -934,11 +934,11 @@
           const eff = e.efficiency ?? Math.min(1, H2_LHV / (e.kwh_per_kg_h2 || 52));
           return `<tr>
             <td><strong>${escHtml(e.name)}</strong></td>
-            <td class="cell-edit"><input type="number" step="1" min="0" value="${e.startup_cost}" data-h2="ely.${i}.startup_cost"></td>
-            <td class="cell-edit"><input type="number" step="5" min="0" value="${e.min_power_kw}" data-h2="ely.${i}.min_power_kw"></td>
-            <td class="cell-edit"><input type="number" step="5" min="1" value="${e.max_power_kw}" data-h2="ely.${i}.max_power_kw"></td>
-            <td class="cell-edit"><input type="number" step="0.5" min="10" max="100" value="${(eff * 100).toFixed(1)}" data-h2="ely.${i}.efficiency" data-pct="1"></td>
-            <td class="cell-edit"><input type="number" step="0.5" min="0" max="24" value="${e.min_up_hours ?? 1.0}" data-h2="ely.${i}.min_up_hours"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0" value="${e.startup_cost}" data-h2="ely.${i}.startup_cost"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0" value="${e.min_power_kw}" data-h2="ely.${i}.min_power_kw"></td>
+            <td class="cell-edit"><input type="number" step="any" min="1" value="${e.max_power_kw}" data-h2="ely.${i}.max_power_kw"></td>
+            <td class="cell-edit"><input type="number" step="any" min="10" max="100" value="${(eff * 100).toFixed(1)}" data-h2="ely.${i}.efficiency" data-pct="1"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0" max="24" value="${e.min_up_hours ?? 1.0}" data-h2="ely.${i}.min_up_hours"></td>
             <td class="num mono-dim" id="ely-kwh-${i}">${Number(e.kwh_per_kg_h2).toFixed(2)}</td>
           </tr>`;
         }).join('');
@@ -947,10 +947,10 @@
           const tk = h.tank;
           return `<tr>
             <td><strong>${escHtml(tk.name)}</strong></td>
-            <td class="cell-edit"><input type="number" step="5" min="1" value="${tk.capacity_kg}" data-h2="tank.${i}.capacity_kg"></td>
-            <td class="cell-edit"><input type="number" step="1" min="0" max="95" value="${(tk.min_level_fraction * 100).toFixed(1)}" data-h2="tank.${i}.min_level_fraction" data-pct="1"></td>
-            <td class="cell-edit"><input type="number" step="1" min="5" max="100" value="${(tk.max_level_fraction * 100).toFixed(1)}" data-h2="tank.${i}.max_level_fraction" data-pct="1"></td>
-            <td class="cell-edit"><input type="number" step="1" min="0" max="100" value="${(tk.initial_level_fraction * 100).toFixed(1)}" data-h2="tank.${i}.initial_level_fraction" data-pct="1"></td>
+            <td class="cell-edit"><input type="number" step="any" min="1" value="${tk.capacity_kg}" data-h2="tank.${i}.capacity_kg"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0" max="95" value="${(tk.min_level_fraction * 100).toFixed(1)}" data-h2="tank.${i}.min_level_fraction" data-pct="1"></td>
+            <td class="cell-edit"><input type="number" step="any" min="5" max="100" value="${(tk.max_level_fraction * 100).toFixed(1)}" data-h2="tank.${i}.max_level_fraction" data-pct="1"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0" max="100" value="${(tk.initial_level_fraction * 100).toFixed(1)}" data-h2="tank.${i}.initial_level_fraction" data-pct="1"></td>
           </tr>`;
         }).join('');
 
@@ -959,11 +959,11 @@
           const eff = f.efficiency ?? Math.min(1, 1 / ((f.kg_h2_per_kwh || 0.06) * H2_LHV));
           return `<tr>
             <td><strong>${escHtml(f.name)}</strong></td>
-            <td class="cell-edit"><input type="number" step="1" min="0" value="${f.startup_cost}" data-h2="fc.${i}.startup_cost"></td>
-            <td class="cell-edit"><input type="number" step="5" min="0" value="${f.min_power_kw}" data-h2="fc.${i}.min_power_kw"></td>
-            <td class="cell-edit"><input type="number" step="5" min="1" value="${f.max_power_kw}" data-h2="fc.${i}.max_power_kw"></td>
-            <td class="cell-edit"><input type="number" step="0.5" min="10" max="100" value="${(eff * 100).toFixed(1)}" data-h2="fc.${i}.efficiency" data-pct="1"></td>
-            <td class="cell-edit"><input type="number" step="0.5" min="0" max="24" value="${f.min_up_hours ?? 1.0}" data-h2="fc.${i}.min_up_hours"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0" value="${f.startup_cost}" data-h2="fc.${i}.startup_cost"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0" value="${f.min_power_kw}" data-h2="fc.${i}.min_power_kw"></td>
+            <td class="cell-edit"><input type="number" step="any" min="1" value="${f.max_power_kw}" data-h2="fc.${i}.max_power_kw"></td>
+            <td class="cell-edit"><input type="number" step="any" min="10" max="100" value="${(eff * 100).toFixed(1)}" data-h2="fc.${i}.efficiency" data-pct="1"></td>
+            <td class="cell-edit"><input type="number" step="any" min="0" max="24" value="${f.min_up_hours ?? 1.0}" data-h2="fc.${i}.min_up_hours"></td>
             <td class="num mono-dim" id="fc-kg-${i}">${Number(f.kg_h2_per_kwh).toFixed(4)}</td>
           </tr>`;
         }).join('');
@@ -1047,9 +1047,9 @@
         const rt = mode.runtime_state || { step_index: 0, battery_soc: {}, hydrogen_level_kg: {}, generator_power_kw: {}, generator_on: {} };
         mode.runtime_state = rt;
         const rows = [`<tr><td>当前滚动步索引</td><td class="cell-edit"><input type="number" step="1" min="0" value="${rt.step_index || 0}" data-rt="step"></td></tr>`];
-        Object.entries(rt.battery_soc || {}).forEach(([id, v]) => rows.push(`<tr><td>储能 ${escHtml(id)} 实时 SOC (%)</td><td class="cell-edit"><input type="number" step="1" min="5" max="98" value="${(Number(v) * 100).toFixed(1)}" data-rt="soc.${id}"></td></tr>`));
-        Object.entries(rt.hydrogen_level_kg || {}).forEach(([id, v]) => rows.push(`<tr><td>储氢罐 ${escHtml(id)} 实时存量 (kg)</td><td class="cell-edit"><input type="number" step="1" min="0" value="${Number(v).toFixed(2)}" data-rt="h2.${id}"></td></tr>`));
-        Object.entries(rt.generator_power_kw || {}).forEach(([id, v]) => rows.push(`<tr><td>柴油机 ${escHtml(id)} 实时出力 (kW)</td><td class="cell-edit"><input type="number" step="5" min="0" value="${Number(v).toFixed(1)}" data-rt="dg.${id}"></td></tr>`));
+        Object.entries(rt.battery_soc || {}).forEach(([id, v]) => rows.push(`<tr><td>储能 ${escHtml(id)} 实时 SOC (%)</td><td class="cell-edit"><input type="number" step="any" min="5" max="98" value="${(Number(v) * 100).toFixed(1)}" data-rt="soc.${id}"></td></tr>`));
+        Object.entries(rt.hydrogen_level_kg || {}).forEach(([id, v]) => rows.push(`<tr><td>储氢罐 ${escHtml(id)} 实时存量 (kg)</td><td class="cell-edit"><input type="number" step="any" min="0" value="${Number(v).toFixed(2)}" data-rt="h2.${id}"></td></tr>`));
+        Object.entries(rt.generator_power_kw || {}).forEach(([id, v]) => rows.push(`<tr><td>柴油机 ${escHtml(id)} 实时出力 (kW)</td><td class="cell-edit"><input type="number" step="any" min="0" value="${Number(v).toFixed(1)}" data-rt="dg.${id}"></td></tr>`));
         host.innerHTML = `<table class="data-table edit-table"><thead><tr><th>实时运行状态量</th><th class="num">当前初态值</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
         host.querySelectorAll('input[data-rt]').forEach((inp) => {
           inp.onchange = () => {
@@ -1641,17 +1641,137 @@
     await drawOutput();
   }
 
-  /* ==================== 子页 4：实时运行日志控制台（SSE 实时流 + 一键启动计算 + 历史运行记录） ==================== */
+  /* ==================== 子页 2：安全与求解器（本模块当前模式独立安全边界 + 求解器状态 + 独立初态） ==================== */
+  async function renderSecurityPage() {
+    closeLogStream();
+    const main = $('#mod-main');
+    const mode = st.currentMode;
+    if (!mode) return;
+    const c = mode.case_data;
+    const sec = c.security || {};
+    const rt = mode.runtime_state;
+
+    main.innerHTML = `
+      <div class="panel">
+        <div class="panel-head">
+          <h2>${meta.title} · [${escHtml(mode.name)}] 独立安全边界与运行模式</h2>
+          <div class="inline-tools">
+            <button id="btn-sec-save" class="btn btn-primary btn-xs">保存本模式安全参数</button>
+          </div>
+        </div>
+        <div class="form-grid">
+          <label>运行模式<select id="sec-islanded">
+            <option value="true" ${c.grid?.islanded !== false ? 'selected' : ''}>孤岛模式</option>
+            <option value="false" ${c.grid?.islanded === false ? 'selected' : ''}>并网联络</option>
+          </select></label>
+          <label>负荷备用比<input id="sec-load-res" type="number" step="any" min="0" max="0.5" value="${sec.load_reserve_fraction ?? 0.10}"></label>
+          <label>风电波动备用比<input id="sec-wind-res" type="number" step="any" min="0" max="0.5" value="${sec.wind_reserve_fraction ?? 0.14}"></label>
+          <label>光伏波动备用比<input id="sec-pv-res" type="number" step="any" min="0" max="0.5" value="${sec.pv_reserve_fraction ?? 0.10}"></label>
+          <label>构网容量占比<input id="sec-gf-ratio" type="number" step="any" min="0" max="1" value="${sec.min_grid_forming_ratio ?? 0.35}"></label>
+          <label>最小构网功率 (kW)<input id="sec-gf-kw" type="number" step="any" min="0" value="${sec.min_grid_forming_kw ?? 80}"></label>
+          <label>弃电惩罚 (¥/kWh)<input id="sec-curt-pen" type="number" step="any" min="0" value="${sec.renewable_curtailment_penalty ?? 0.70}"></label>
+          <label>失负荷惩罚 (¥/kWh)<input id="sec-ll-pen" type="number" step="any" min="0" value="${sec.lost_load_penalty ?? 20000}"></label>
+        </div>
+      </div>
+      <div class="h-resizer" data-split-key="mod_${modName}_security" data-default-top="38"></div>
+      <div class="dg-split" style="flex:1;min-height:0;padding-top:0">
+        <div class="panel">
+          <div class="panel-head"><h2>严格 MILP 求解器状态</h2></div>
+          <div class="table-wrap" id="sec-solvers-host"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>${meta.title} · 本模式独立设备初态</h2>
+            <button id="btn-sec-reset-rt" class="btn btn-danger btn-xs">重置本模式初态</button>
+          </div>
+          <div class="table-wrap" id="sec-rt-host"></div>
+        </div>
+      </div>
+    `;
+
+    try {
+      const solvers = await api('/api/solver');
+      $('#sec-solvers-host').innerHTML = `<table class="data-table">
+        <thead><tr><th>求解器</th><th>状态</th><th>接口</th><th>诊断</th></tr></thead>
+        <tbody>${Object.entries(solvers).map(([n, info]) => `<tr>
+          <td><strong>${n.toUpperCase()}</strong></td>
+          <td><span class="pill ${info.available ? 'pill-ok' : 'pill-danger'}">${info.available ? 'OK' : 'N/A'}</span></td>
+          <td class="mono-dim">${escHtml(info.executable || '—')}</td>
+          <td>${escHtml(info.message)}</td>
+        </tr>`).join('')}</tbody></table>`;
+    } catch (_) {
+      $('#sec-solvers-host').innerHTML = '<div style="padding:12px;color:var(--text-secondary)">—</div>';
+    }
+
+    if (rt) {
+      const rows = [`<tr><td>步索引</td><td>—</td><td class="num">${rt.step_index ?? 0}</td></tr>`];
+      Object.entries(rt.battery_soc || {}).forEach(([id, v]) => rows.push(`<tr><td>${escHtml(id)} SOC</td><td><span class="pill pill-ok">BESS</span></td><td class="num">${(Number(v) * 100).toFixed(2)}%</td></tr>`));
+      Object.entries(rt.hydrogen_level_kg || {}).forEach(([id, v]) => rows.push(`<tr><td>${escHtml(id)} H2</td><td><span class="pill pill-info">TANK</span></td><td class="num">${Number(v).toFixed(2)} kg</td></tr>`));
+      Object.entries(rt.generator_on || {}).forEach(([id, on]) => rows.push(`<tr><td>${escHtml(id)}</td><td><span class="pill ${on ? 'pill-warn' : 'pill-ok'}">${on ? 'ON' : 'OFF'}</span></td><td class="num">${Number(rt.generator_power_kw?.[id] || 0).toFixed(1)} kW</td></tr>`));
+      $('#sec-rt-host').innerHTML = `<table class="data-table"><thead><tr><th>设备</th><th>状态</th><th class="num">初态值</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    } else {
+      $('#sec-rt-host').innerHTML = '<table class="data-table"><thead><tr><th>设备</th><th>状态</th><th class="num">初态值</th></tr></thead><tbody><tr><td colspan="3">—</td></tr></tbody></table>';
+    }
+
+    $('#btn-sec-save').onclick = async () => {
+      try {
+        c.grid.islanded = $('#sec-islanded').value === 'true';
+        c.security.load_reserve_fraction = Number($('#sec-load-res').value);
+        c.security.wind_reserve_fraction = Number($('#sec-wind-res').value);
+        c.security.pv_reserve_fraction = Number($('#sec-pv-res').value);
+        c.security.min_grid_forming_ratio = Number($('#sec-gf-ratio').value);
+        c.security.min_grid_forming_kw = Number($('#sec-gf-kw').value);
+        c.security.renewable_curtailment_penalty = Number($('#sec-curt-pen').value);
+        c.security.lost_load_penalty = Number($('#sec-ll-pen').value);
+        await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ case_data: c }),
+        });
+        notifyParent('schedule:data-changed');
+        toast(`已保存 [${meta.title} / ${mode.name}] 独立安全参数`, 'ok');
+      } catch (e) { toast(e.message, 'danger'); }
+    };
+
+    $('#btn-sec-reset-rt').onclick = () => {
+      showModal({
+        title: `重置 ${meta.title} 初态`,
+        danger: true,
+        bodyHtml: `<div>确认仅重置 <strong>${meta.title} · ${escHtml(mode.name)}</strong> 的设备初始状态？其他模块与模式不受影响。</div>`,
+        onOk: async () => {
+          await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}/runtime-state/reset`, { method: 'POST' });
+          await selectMode(st.modeId);
+          toast('已重置本模式设备初态', 'ok');
+        },
+      });
+    };
+
+    window.ScheduleTheme?.initVerticalSplitters();
+  }
+
+  /* ==================== 子页 5：控制与日志（本模块独立发布/暂停/回退 + SSE 实时计算日志 + 历史运行记录） ==================== */
   async function renderLogsPage() {
     closeLogStream();
     const main = $('#mod-main');
     const modeOpts = `<option value="">全部模式</option>` + st.modes.map((m) => `<option value="${m.mode_id}" ${st.logModeFilter === m.mode_id ? 'selected' : ''}>${escHtml(m.name)}</option>`).join('');
 
     main.innerHTML = `
+      <div class="inline-live-bar" style="margin-bottom:6px">
+        <div class="inline-tools">
+          <strong>${meta.title} · 独立控制</strong>
+          <span id="mod-ctrl-badge" class="pill pill-info">—</span>
+          <span id="mod-ctrl-pub" class="mono-dim">发布: —</span>
+        </div>
+        <div class="inline-tools">
+          <button id="btn-mod-pause" class="btn btn-xs">暂停自动</button>
+          <button id="btn-mod-resume" class="btn btn-xs">恢复自动</button>
+          <button id="btn-mod-publish" class="btn btn-primary btn-xs">发布当前模式</button>
+          <button id="btn-mod-rollback" class="btn btn-danger btn-xs">版本回退</button>
+        </div>
+      </div>
       <div class="panel">
         <div class="panel-head">
           <div class="inline-tools">
-            <h2>${meta.title} · 实时计算日志流</h2>
+            <h2>${meta.title} · 实时计算日志与审计流</h2>
             <span id="live-conn-pill" class="live-pill"><i class="live-dot"></i>LIVE SSE</span>
             <span id="log-count" class="mono-dim">—</span>
           </div>
@@ -1663,19 +1783,19 @@
               <option value="WARN" ${st.logLevelFilter === 'WARN' ? 'selected' : ''}>WARN</option>
               <option value="ERROR" ${st.logLevelFilter === 'ERROR' ? 'selected' : ''}>ERROR</option>
             </select>
-            <input id="log-search" class="ctl-input ctl-xs" type="text" placeholder="过滤关键字/运行ID" value="${escHtml(st.logKeyword)}" style="width:140px">
+            <input id="log-search" class="ctl-input ctl-xs" type="text" placeholder="过滤关键字/运行ID" value="${escHtml(st.logKeyword)}" style="width:130px">
             <label class="mono-dim" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="chk-autoscroll" ${st.autoScrollLog ? 'checked' : ''}>自动滚底</label>
-            <button id="btn-log-run" class="btn btn-primary btn-xs">启动当前模式实时计算</button>
+            <button id="btn-log-run" class="btn btn-primary btn-xs">启动实时计算</button>
             <button id="btn-log-refresh" class="btn btn-xs">刷新</button>
           </div>
         </div>
         <div class="log-console" id="logs-console"></div>
       </div>
-      <div class="h-resizer" data-split-key="mod_${modName}_logs" data-default-top="58"></div>
+      <div class="h-resizer" data-split-key="mod_${modName}_logs" data-default-top="56"></div>
       <div class="panel">
         <div class="panel-head">
           <div class="inline-tools">
-            <h2>历史运行记录（点击行按运行编号过滤日志）</h2>
+            <h2>${meta.title} · 历史运行记录</h2>
             ${st.logRunFilter ? `<button id="btn-clr-run" class="btn btn-xs">清除筛选: ${escHtml(st.logRunFilter)}</button>` : ''}
           </div>
           <a href="${subUrl(modName, 'output')}" class="btn btn-xs">查看输出结果 ›</a>
@@ -1683,6 +1803,40 @@
         <div class="table-wrap" id="runs-host"></div>
       </div>
     `;
+
+    const refreshControlBar = async () => {
+      try {
+        const ctrl = await api(`/api/modules/${modName}/control`);
+        const b = $('#mod-ctrl-badge');
+        if (b) {
+          b.textContent = ctrl.auto_enabled ? 'AUTO: ON' : 'AUTO: PAUSED';
+          b.className = `pill ${ctrl.auto_enabled ? 'pill-ok' : 'pill-warn'}`;
+        }
+        const pub = $('#mod-ctrl-pub');
+        if (pub) pub.textContent = `发布: ${ctrl.published_run_id || '—'} · 最新: ${ctrl.last_executed_run_id || '—'}`;
+      } catch (_) { /* ignore */ }
+    };
+
+    const runCtrlAction = async (act) => {
+      try {
+        const q = act === 'publish' && st.modeId ? `?mode_id=${encodeURIComponent(st.modeId)}` : '';
+        await api(`/api/modules/${modName}/control/${act}${q}`, { method: 'POST' });
+        await refreshControlBar();
+        notifyParent('schedule:data-changed');
+        toast(`${meta.title} 控制操作 [${act}] 已生效`, 'ok');
+      } catch (e) { toast(e.message, 'danger'); }
+    };
+
+    $('#btn-mod-pause').onclick = () => runCtrlAction('pause');
+    $('#btn-mod-resume').onclick = () => runCtrlAction('resume');
+    $('#btn-mod-publish').onclick = () => runCtrlAction('publish');
+    $('#btn-mod-rollback').onclick = () => showModal({
+      title: `回退 ${meta.title} 发布版本`,
+      danger: true,
+      bodyHtml: `<div>确认撤销 <strong>${meta.title}</strong> 当前已发布的计划版本？不影响其他调度层级。</div>`,
+      onOk: () => runCtrlAction('rollback'),
+    });
+    await refreshControlBar();
 
     const matchesFilter = (l) => {
       if (st.logModeFilter && l.mode_id !== st.logModeFilter) return false;
@@ -1802,6 +1956,7 @@
 
   function renderPage() {
     if (pageName === 'input') renderInputPage();
+    else if (pageName === 'security') renderSecurityPage();
     else if (pageName === 'run') renderRunPage();
     else if (pageName === 'output') renderOutputPage();
     else renderLogsPage();

@@ -17,7 +17,7 @@ if WEB_DIR.exists():
 
 VALID_SCREENS = {"home", "system", "weekly", "daily", "intraday"}
 VALID_MODULES = {"weekly", "daily", "intraday"}
-VALID_SUBPAGES = {"input", "run", "output", "logs"}
+VALID_SUBPAGES = {"input", "security", "run", "output", "logs"}
 
 
 @app.get("/", include_in_schema=False)

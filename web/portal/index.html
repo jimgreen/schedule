@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="google" content="notranslate">
   <title>南极秦岭站高比例新能源微电网调度中心</title>
-  <link rel="stylesheet" href="/static/shared/ui-theme.css">
-  <link rel="stylesheet" href="/static/portal/portal.css">
+  <link rel="stylesheet" href="/static/shared/ui-theme.css?v=20261129b">
+  <link rel="stylesheet" href="/static/portal/portal.css?v=20261129b">
 </head>
 <body class="view-home">
   <!-- 全屏秦岭站实景底图与全息舷窗叠层 -->
@@ -53,15 +53,10 @@
 
     <div class="topbar-right">
       <button id="btn-cascade" type="button" class="btn btn-primary btn-sm" data-i18n="act.cascade">三层联动</button>
-      <button id="btn-theme-swatch" class="btn btn-sm btn-swatch" type="button" aria-expanded="false" title="14 UI Themes Palette">
+      <button id="btn-theme-swatch" class="btn btn-sm btn-swatch" type="button" aria-expanded="false" title="主题风格与语言">
         <span class="swatch-dot-pair"><i></i><i></i></span>
+        <span class="swatch-lang-tag">中</span>
       </button>
-      <select id="theme-select" class="ctl-select" aria-label="Theme" title="14 UI Themes"></select>
-      <select id="lang-select" class="ctl-select" aria-label="Language">
-        <option value="zh-CN">中文</option>
-        <option value="en-US">English</option>
-        <option value="ru-RU">Русский</option>
-      </select>
       <button id="btn-cmd" type="button" class="btn btn-sm" title="Command Palette (Ctrl+K)">⌘K</button>
       <button id="btn-full" type="button" class="btn btn-sm" data-i18n="act.fullscreen">全屏</button>
       <a href="/console" class="btn btn-sm link-btn" title="工程配置台 (/console)" data-i18n="act.console">配置台</a>
@@ -94,9 +89,10 @@
           <div class="nav-tree-children">
             <button type="button" class="nav-tree-leaf" data-view="weekly"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
             <a class="nav-tree-leaf" href="/weekly/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
+            <a class="nav-tree-leaf" href="/weekly/security"><span class="leaf-dot"></span><span data-i18n="tree.security">安全与求解器</span></a>
             <a class="nav-tree-leaf" href="/weekly/run"><span class="leaf-dot"></span><span data-i18n="tree.run">启动算法</span></a>
             <a class="nav-tree-leaf" href="/weekly/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
-            <a class="nav-tree-leaf" href="/weekly/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">运行日志</span></a>
+            <a class="nav-tree-leaf" href="/weekly/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">控制与日志</span></a>
           </div>
         </div>
 
@@ -108,9 +104,10 @@
           <div class="nav-tree-children">
             <button type="button" class="nav-tree-leaf" data-view="daily"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
             <a class="nav-tree-leaf" href="/daily/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
+            <a class="nav-tree-leaf" href="/daily/security"><span class="leaf-dot"></span><span data-i18n="tree.security">安全与求解器</span></a>
             <a class="nav-tree-leaf" href="/daily/run"><span class="leaf-dot"></span><span data-i18n="tree.run">启动算法</span></a>
             <a class="nav-tree-leaf" href="/daily/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
-            <a class="nav-tree-leaf" href="/daily/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">运行日志</span></a>
+            <a class="nav-tree-leaf" href="/daily/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">控制与日志</span></a>
           </div>
         </div>
 
@@ -122,15 +119,12 @@
           <div class="nav-tree-children">
             <button type="button" class="nav-tree-leaf" data-view="intraday"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
             <a class="nav-tree-leaf" href="/intraday/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
+            <a class="nav-tree-leaf" href="/intraday/security"><span class="leaf-dot"></span><span data-i18n="tree.security">安全与求解器</span></a>
             <a class="nav-tree-leaf" href="/intraday/run"><span class="leaf-dot"></span><span data-i18n="tree.run">启动算法</span></a>
             <a class="nav-tree-leaf" href="/intraday/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
-            <a class="nav-tree-leaf" href="/intraday/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">运行日志</span></a>
+            <a class="nav-tree-leaf" href="/intraday/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">控制与日志</span></a>
           </div>
         </div>
-
-        <button type="button" class="nav-item" data-view="assets"><span class="nav-num">6</span><span data-i18n="nav.assets">柴油与风光氢储</span></button>
-        <button type="button" class="nav-item" data-view="solver"><span class="nav-num">7</span><span data-i18n="nav.solver">安全与求解器</span></button>
-        <button type="button" class="nav-item" data-view="control"><span class="nav-num">8</span><span data-i18n="nav.control">控制与审计</span></button>
       </nav>
 
       <div class="sidebar-health">
@@ -448,91 +442,7 @@
         </div>
       </section>
 
-      <!-- ==================== 6. 柴油机与风光氢储资产 ==================== -->
-      <section id="view-assets" class="portal-view">
-        <div class="toolbar-row">
-          <div class="inline-tools"><h2 data-i18n="nav.assets">柴油与风光氢储</h2><span class="mono-dim" data-i18n="panel.fuel_curve">油耗曲线</span></div>
-          <div class="inline-tools">
-            <button id="btn-sync-model" class="btn btn-sm" title="从 devices.db 同步真实电网模型">同步电网模型</button>
-            <button id="btn-save-case" class="btn btn-primary btn-sm" data-i18n="act.save_case">保存配置</button>
-            <button id="btn-reset-case" class="btn btn-danger btn-sm" data-i18n="act.reset_case">恢复默认算例</button>
-          </div>
-        </div>
-        <div class="assets-grid">
-          <div class="sc-panel">
-            <div class="panel-head"><h2 data-i18n="panel.diesel_list">柴油发电机组与多能设备参数</h2></div>
-            <div class="table-wrap">
-              <table class="data-table edit-table">
-                <thead><tr><th data-i18n="col.device">设备</th><th data-i18n="col.type">类型</th><th class="num" data-i18n="col.min_p">最小(kW)</th><th class="num" data-i18n="col.max_p">最大(kW)</th><th class="num" data-i18n="col.cap_param">容量/油价</th><th class="num" data-i18n="col.eff_param">效率/系数</th></tr></thead>
-                <tbody id="tb-assets"></tbody>
-              </table>
-            </div>
-          </div>
-          <div class="sc-panel">
-            <div class="panel-head"><h2 data-i18n="panel.fuel_curve_title">分段线性油耗曲线 (kW / L·h⁻¹)</h2><select id="dg-curve-select" class="ctl-select ctl-xs"></select></div>
-            <div class="curve-vsplit">
-              <div class="canvas-wrap"><canvas id="cv-fuel-curve"></canvas></div>
-              <div class="h-resizer" data-split-key="portal_fuel_curve" data-default-top="56"></div>
-              <div class="table-wrap">
-                <table class="data-table edit-table">
-                  <thead><tr><th>#</th><th class="num" data-i18n="col.power_kw">出力(kW)</th><th class="num" data-i18n="col.lph">油耗(L/h)</th><th class="num" data-i18n="col.sfc">比油耗</th></tr></thead>
-                  <tbody id="tb-fuel-curve"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== 7. 安全与求解器 ==================== -->
-      <section id="view-solver" class="portal-view">
-        <div class="toolbar-row">
-          <div class="inline-tools"><h2 data-i18n="nav.solver">安全与求解器</h2></div>
-          <div class="inline-tools">
-            <button id="btn-save-security" class="btn btn-primary btn-sm" data-i18n="act.save_sec">保存安全参数</button>
-          </div>
-        </div>
-        <div class="sc-panel form-panel">
-          <div class="compact-form-grid">
-            <label><span data-i18n="fld.time_limit">求解时限(s)</span><input id="inp-timelimit" type="number" min="1" max="300" value="30"></label>
-            <label><span data-i18n="fld.mip_gap">MIP Gap</span><input id="inp-mipgap" type="number" min="0" max="0.2" step="0.005" value="0.015"></label>
-            <label><span data-i18n="fld.islanded">运行模式</span><select id="inp-islanded"><option value="true" data-i18n="mode.islanded">孤岛模式</option><option value="false" data-i18n="mode.grid">并网联络</option></select></label>
-            <label><span data-i18n="fld.load_res">负荷备用比</span><input id="inp-load-res" type="number" min="0" max="0.5" step="0.01"></label>
-            <label><span data-i18n="fld.wind_res">风电备用比</span><input id="inp-wind-res" type="number" min="0" max="0.5" step="0.01"></label>
-            <label><span data-i18n="fld.pv_res">光伏备用比</span><input id="inp-pv-res" type="number" min="0" max="0.5" step="0.01"></label>
-            <label><span data-i18n="fld.gf_ratio">构网占比</span><input id="inp-gf-ratio" type="number" min="0" max="1" step="0.05"></label>
-            <label><span data-i18n="fld.curt_pen">弃电惩罚</span><input id="inp-curt-pen" type="number" min="0" max="50" step="0.05"></label>
-          </div>
-        </div>
-        <div class="tier-row-bot">
-          <div class="sc-panel">
-            <div class="panel-head"><h2 data-i18n="panel.solvers">严格 MILP 求解器状态</h2></div>
-            <div class="table-wrap"><table class="data-table"><thead><tr><th data-i18n="col.solver">求解器</th><th data-i18n="col.state">状态</th><th data-i18n="col.backend">接口</th><th data-i18n="col.detail">诊断</th></tr></thead><tbody id="tb-solvers"></tbody></table></div>
-          </div>
-          <div class="sc-panel">
-            <div class="panel-head"><h2 data-i18n="panel.runtime">实时设备状态快照</h2><button id="btn-reset-rt" class="btn btn-danger btn-xs" data-i18n="act.reset_rt">重置实时状态</button></div>
-            <div class="table-wrap"><table class="data-table"><thead><tr><th data-i18n="col.device">设备</th><th data-i18n="col.state">状态</th><th class="num" data-i18n="col.val">当前值</th></tr></thead><tbody id="tb-runtime"></tbody></table></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== 8. 控制与审计 ==================== -->
-      <section id="view-control" class="portal-view">
-        <div class="toolbar-row">
-          <div class="inline-tools"><h2 data-i18n="nav.control">控制与审计</h2><span id="ctrl-auto-badge" class="pill pill-ok">—</span><span id="ctrl-refs" class="mono-dim">—</span></div>
-          <div class="inline-tools">
-            <button class="btn btn-sm" data-control="pause" data-i18n="act.pause">暂停自动滚动</button>
-            <button class="btn btn-sm" data-control="resume" data-i18n="act.resume">恢复自动滚动</button>
-            <button class="btn btn-danger btn-sm" data-control="rollback" data-i18n="act.rollback">版本回退</button>
-          </div>
-        </div>
-        <div class="sc-panel" style="flex:1">
-          <div class="panel-head"><h2 data-i18n="panel.audit">调度操作与柴油消耗量统计审计</h2></div>
-          <div class="table-wrap"><table class="data-table"><thead><tr><th data-i18n="col.time">时间 (UTC)</th><th data-i18n="col.action">动作</th><th data-i18n="col.plan_id">关联计划</th><th data-i18n="col.detail">详情</th></tr></thead><tbody id="tb-audit"></tbody></table></div>
-        </div>
-      </section>
-
-      <!-- ==================== 9. 模块子页统一内嵌工作区（保留原始顶栏与左栏） ==================== -->
+      <!-- ==================== 6. 模块子页统一内嵌工作区（保留原始顶栏与左栏） ==================== -->
       <section id="view-module" class="portal-view module-view">
         <iframe id="module-frame" class="module-embed-frame" title="调度子模块工作区"></iframe>
       </section>
@@ -551,8 +461,8 @@
     </div>
   </div>
 
-  <script src="/static/shared/ui-i18n.js"></script>
-  <script src="/static/shared/charts.js"></script>
-  <script src="/static/portal/portal.js"></script>
+  <script src="/static/shared/ui-i18n.js?v=20261129b"></script>
+  <script src="/static/shared/charts.js?v=20261129b"></script>
+  <script src="/static/portal/portal.js?v=20261129b"></script>
 </body>
 </html>

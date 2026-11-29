@@ -65,9 +65,9 @@ def test_dashboard_snapshot_portal_screen_and_console_routes():
     assert client.get("/screen/unknown").status_code == 404
 
 
-def test_module_12_subpage_routes_and_404():
+def test_module_15_subpage_routes_and_404():
     for module in ("weekly", "daily", "intraday"):
-        for subpage in ("input", "run", "output", "logs"):
+        for subpage in ("input", "security", "run", "output", "logs"):
             resp = client.get(f"/{module}/{subpage}")
             assert resp.status_code == 200, f"路由 /{module}/{subpage} 应返回 200"
             assert f'data-module="{module}"' in resp.text

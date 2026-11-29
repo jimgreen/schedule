@@ -189,3 +189,50 @@ def test_daily_mode_solve_with_custom_curve(monkeypatch, tmp_path):
     assert rec["status"] == "solved"
     assert len(rec["dispatch"]) == 96
     assert rec["security_report"]["passed"] is True
+
+
+def test_three_modules_independent_security_runtime_and_control(monkeypatch, tmp_path):
+    """验证周前 / 日前 / 日内三层在安全参数、运行时初态与启停发布控制上完全独立存储与隔离。"""
+    client = _make_isolated_client(monkeypatch, tmp_path)
+
+    w_mode = client.get("/api/modules/weekly/modes").json()["modes"][0]
+    d_mode = client.get("/api/modules/daily/modes").json()["modes"][0]
+    i_mode = client.get("/api/modules/intraday/modes").json()["modes"][0]
+
+    # 1. 单独修改周前安全与电网模式，验证日前与日内完全不受影响
+    w_case = w_mode["case_data"]
+    w_case["security"]["load_reserve_fraction"] = 0.27
+    w_case["security"]["min_grid_forming_ratio"] = 0.55
+    upd = client.put(f"/api/modules/weekly/modes/{w_mode['mode_id']}", json={"case_data": w_case})
+    assert upd.status_code == 200
+
+    d_after = client.get(f"/api/modules/daily/modes/{d_mode['mode_id']}").json()["mode"]["case_data"]
+    i_after = client.get(f"/api/modules/intraday/modes/{i_mode['mode_id']}").json()["mode"]["case_data"]
+    assert d_after["security"]["load_reserve_fraction"] != 0.27
+    assert i_after["security"]["load_reserve_fraction"] != 0.27
+
+    # 2. 单独重置日前某模式的运行时初态，验证接口正常返回且仅重置该模式
+    rst = client.post(f"/api/modules/daily/modes/{d_mode['mode_id']}/runtime-state/reset")
+    assert rst.status_code == 200
+    assert rst.json()["step_index"] == 0
+
+    # 3. 单独暂停周前自动执行，验证日前与日内控制状态依然保持开启
+    p_resp = client.post("/api/modules/weekly/control/pause")
+    assert p_resp.status_code == 200
+    assert p_resp.json()["auto_enabled"] is False
+
+    w_ctrl = client.get("/api/modules/weekly/control").json()
+    d_ctrl = client.get("/api/modules/daily/control").json()
+    i_ctrl = client.get("/api/modules/intraday/control").json()
+    assert w_ctrl["auto_enabled"] is False
+    assert d_ctrl["auto_enabled"] is True
+    assert i_ctrl["auto_enabled"] is True
+
+    # 恢复周前自动执行
+    r_resp = client.post("/api/modules/weekly/control/resume")
+    assert r_resp.status_code == 200
+    assert r_resp.json()["auto_enabled"] is True
+
+    # 4. 仪表盘快照应返回三层独立控制状态
+    snap = client.get("/api/dashboard/snapshot").json()
+    assert {"weekly", "daily", "intraday"}.issubset(snap.get("module_controls", {}))

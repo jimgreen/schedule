@@ -21,6 +21,7 @@ from .schemas import (
     GridConnection,
     GridSecurityConfig,
     HydrogenSystem,
+    ModuleControlState,
     ModuleLogEntry,
     ModuleModeConfig,
     ModuleName,
@@ -176,6 +177,14 @@ CREATE TABLE IF NOT EXISTS module_logs (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_module_logs_lookup ON module_logs(module, id DESC);
+CREATE TABLE IF NOT EXISTS module_control_state (
+    module TEXT PRIMARY KEY,
+    auto_enabled INTEGER NOT NULL DEFAULT 1,
+    active_mode_id TEXT,
+    published_run_id TEXT,
+    last_executed_run_id TEXT,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -217,6 +226,12 @@ class ScheduleStore:
                 if col_name not in iv_cols:
                     connection.execute(f"ALTER TABLE schedule_dispatch_intervals ADD COLUMN {col_name} REAL NOT NULL DEFAULT 0")
             connection.execute("INSERT OR IGNORE INTO control_state(id) VALUES (1)")
+            ts_init = _now()
+            for mod_key in ("weekly", "daily", "intraday"):
+                connection.execute(
+                    "INSERT OR IGNORE INTO module_control_state(module,auto_enabled,updated_at) VALUES(?,1,?)",
+                    (mod_key, ts_init),
+                )
             sync_rtdb_native_catalog(
                 connection,
                 database_name=self.db_path.stem or "schedule",
@@ -534,7 +549,52 @@ class ScheduleStore:
                 dispatch_rows=record.dispatch,
                 created_at=record.created_at,
             )
+            connection.execute(
+                """INSERT INTO module_control_state(module,auto_enabled,active_mode_id,last_executed_run_id,updated_at)
+                VALUES(?,1,?,?,?)
+                ON CONFLICT(module) DO UPDATE SET
+                    active_mode_id=excluded.active_mode_id,
+                    last_executed_run_id=excluded.last_executed_run_id,
+                    updated_at=excluded.updated_at""",
+                (record.module.value, record.mode_id, record.run_id, record.created_at),
+            )
             connection.commit()
+
+    def get_module_control(self, module: str) -> ModuleControlState:
+        with self._lock, self._connect() as connection:
+            row = connection.execute(
+                "SELECT module,auto_enabled,active_mode_id,published_run_id,last_executed_run_id,updated_at FROM module_control_state WHERE module=?",
+                (module,),
+            ).fetchone()
+            if row is None:
+                return ModuleControlState(module=ModuleName(module), updated_at=_now())
+            return ModuleControlState(
+                module=ModuleName(row["module"]),
+                auto_enabled=bool(row["auto_enabled"]),
+                active_mode_id=row["active_mode_id"],
+                published_run_id=row["published_run_id"],
+                last_executed_run_id=row["last_executed_run_id"],
+                updated_at=row["updated_at"],
+            )
+
+    def update_module_control(self, state: ModuleControlState) -> ModuleControlState:
+        ts = _now()
+        stored = state.model_copy(update={"updated_at": ts})
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                """INSERT OR REPLACE INTO module_control_state(module,auto_enabled,active_mode_id,published_run_id,last_executed_run_id,updated_at)
+                VALUES(?,?,?,?,?,?)""",
+                (
+                    stored.module.value,
+                    int(stored.auto_enabled),
+                    stored.active_mode_id,
+                    stored.published_run_id,
+                    stored.last_executed_run_id,
+                    ts,
+                ),
+            )
+            connection.commit()
+        return stored
 
     def latest_module_run(self, module: str, mode_id: str | None = None) -> ModuleRunRecord | None:
         with self._lock, self._connect() as connection:

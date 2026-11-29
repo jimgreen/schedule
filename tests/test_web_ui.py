@@ -62,15 +62,14 @@ def test_portal_has_cockpit_home_dual_mode_sidebar_and_four_screens():
         "view-weekly",
         "view-daily",
         "view-intraday",
-        "view-assets",
-        "view-solver",
-        "view-control",
+        "view-module",
         "sys-topo-svg",
         "cv-wk-gantt",
         "cv-dy-reserve",
         "cv-id-stitch",
         "confirm-modal",
         "btn-theme-swatch",
+        "swatch-lang-tag",
         "polar-badge",
         "svg-sys-mix",
         "svg-sys-pen",
@@ -88,6 +87,10 @@ def test_portal_has_cockpit_home_dual_mode_sidebar_and_four_screens():
         "id-polar-banner",
     ):
         assert marker in html, f"门户缺少关键元素: {marker}"
+
+    # 顶层全局混用视图与冗余主题/语言下拉框已彻底下沉/合并
+    for removed in ('id="view-assets"', 'id="view-solver"', 'id="view-control"', 'id="theme-select"', 'id="lang-select"'):
+        assert removed not in html, f"门户不应再包含已下沉/合并元素: {removed}"
 
     assert "overflow:hidden" in css.replace(" ", "")
     assert "vertical-align:middle" in css.replace(" ", "")
@@ -108,16 +111,15 @@ def test_console_exposes_fuel_curve_and_links_to_shared_layer():
     assert "油耗曲线" in html
     assert "柴油消耗量统计" in html
     assert "h-resizer" in html
-    assert "h-resizer" in portal_html
     assert "sys-kpi-grid" in portal_html
     assert "initVerticalSplitters" in shared_js
 
 
-def test_12_module_subpages_editable_curve_and_css_vars():
+def test_15_module_subpages_editable_curve_and_css_vars():
     import re
 
     for module in ("weekly", "daily", "intraday"):
-        for subpage in ("input", "run", "output", "logs"):
+        for subpage in ("input", "security", "run", "output", "logs"):
             p = Path(f"web/{module}/{subpage}/index.html")
             assert p.exists(), f"缺少独立子页面文件: {p}"
             text = p.read_text(encoding="utf-8")
@@ -146,8 +148,9 @@ def test_12_module_subpages_editable_curve_and_css_vars():
         missing = used_vars - defined_vars
         assert not missing, f"{css_path} 引用了未定义的 CSS 变量: {sorted(missing)}"
 
-    # 门户侧栏与工具栏具备 12 子页面入口链接
+    # 门户侧栏具备三层各自独立的 5 个子页面入口（共 15 项）
     portal_html = Path("web/portal/index.html").read_text(encoding="utf-8")
-    for link in ("/weekly/input", "/weekly/run", "/weekly/output", "/weekly/logs", "/daily/input", "/intraday/output"):
-        assert link in portal_html
+    for mod in ("weekly", "daily", "intraday"):
+        for sub in ("input", "security", "run", "output", "logs"):
+            assert f"/{mod}/{sub}" in portal_html, f"门户侧栏缺少独立子页链接: /{mod}/{sub}"
 

@@ -707,6 +707,17 @@ class ModuleLogEntry(BaseModel):
     created_at: str
 
 
+class ModuleControlState(BaseModel):
+    """单调度模块（周前 / 日前 / 日内）独立运行控制与发布状态。"""
+
+    module: ModuleName
+    auto_enabled: bool = True
+    active_mode_id: str | None = None
+    published_run_id: str | None = None
+    last_executed_run_id: str | None = None
+    updated_at: str = ""
+
+
 class ModeCompareRequest(BaseModel):
     mode_ids: list[str] = Field(default_factory=list)
     baseline_mode_id: str | None = None

@@ -414,9 +414,41 @@ def dashboard_snapshot() -> dict:
     latest_weekly = store.list_plans("weekly", limit=1)
     latest_daily = store.list_plans("daily", limit=1)
     latest_hourly = store.list_plans("hourly", limit=1)
-    w_plan = latest_weekly[0] if latest_weekly else None
-    d_plan = latest_daily[0] if latest_daily else None
-    h_plan = latest_hourly[0] if latest_hourly else None
+
+    def _pick_tier_plan(plan_list, mod_name: str, kind_val: str):
+        p_plan = plan_list[0] if plan_list else None
+        m_run = store.latest_module_run(mod_name, None)
+        if m_run is not None and (p_plan is None or m_run.created_at >= p_plan.created_at):
+            from common.schemas import HorizonName, PlanResult, SolveReport
+
+            return PlanResult(
+                plan_id=m_run.run_id,
+                kind=HorizonName(kind_val),
+                horizon_steps=m_run.horizon_steps,
+                interval_minutes=m_run.interval_minutes,
+                status=m_run.status,
+                parent_plan_id=m_run.parent_run_id,
+                dispatch=m_run.dispatch,
+                executed_dispatch=m_run.executed_dispatch,
+                fuel_summary=m_run.fuel_summary,
+                energy_metrics=m_run.energy_metrics,
+                security_report=m_run.security_report,
+                terminal_state=m_run.terminal_state,
+                solver_report=SolveReport(
+                    solver=m_run.solver,
+                    status="ok" if m_run.status == "solved" else m_run.status,
+                    termination="optimal" if m_run.status == "solved" else m_run.status,
+                    objective=m_run.objective,
+                    mip_gap=m_run.mip_gap,
+                    elapsed_seconds=m_run.elapsed_seconds,
+                ),
+                created_at=m_run.created_at,
+            )
+        return p_plan
+
+    w_plan = _pick_tier_plan(latest_weekly, "weekly", "weekly")
+    d_plan = _pick_tier_plan(latest_daily, "daily", "daily")
+    h_plan = _pick_tier_plan(latest_hourly, "intraday", "hourly")
 
     def _plan_weather(mod_key: str, plan_obj, default_steps: int, default_iv: int) -> dict | None:
         steps = len(plan_obj.dispatch) if (plan_obj is not None and plan_obj.dispatch) else default_steps
@@ -454,6 +486,10 @@ def dashboard_snapshot() -> dict:
         "case": case.model_dump(mode="json") if case is not None else None,
         "runtime_state": rt.model_dump(mode="json") if rt is not None else None,
         "control": ctrl.model_dump(mode="json"),
+        "module_controls": {
+            m: store.get_module_control(m).model_dump(mode="json")
+            for m in ("weekly", "daily", "intraday")
+        },
         "solvers": {name: info.__dict__ for name, info in SolverFactory.catalog().items()},
         "plans": {
             "weekly": w_plan.model_dump(mode="json") if w_plan else None,
@@ -701,6 +737,81 @@ def batch_run_module_modes(module: str, req: BatchRunRequest) -> dict:
 def compare_modes(module: str, req: ModeCompareRequest) -> dict:
     mod = _parse_module(module)
     return compare_module_modes(store, mod, mode_ids=req.mode_ids or None, baseline_mode_id=req.baseline_mode_id)
+
+
+@router.post("/modules/{module}/modes/{mode_id}/runtime-state/reset")
+def reset_module_mode_runtime_state(module: str, mode_id: str) -> dict:
+    """仅重置指定调度模块指定计算模式的实时初态，绝不影响其他模块与其他模式。"""
+    mod = _parse_module(module)
+    ensure_module_modes(store, mod)
+    existing = store.get_module_mode(mod.value, mode_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=f"未找到计算模式: {mode_id}")
+    rt = initial_runtime_state(existing.case_data)
+    updated = existing.model_copy(update={"runtime_state": rt, "updated_at": _now()})
+    store.save_module_mode(updated)
+    store.add_module_log(
+        ModuleLogEntry(
+            module=mod,
+            mode_id=mode_id,
+            level="WARN",
+            event="runtime_state_reset",
+            message=f"已重置 {mod.value}/{existing.name} 独立设备实时初态",
+            created_at=_now(),
+        )
+    )
+    return rt.model_dump(mode="json")
+
+
+@router.get("/modules/{module}/control")
+def get_module_control_state(module: str) -> dict:
+    """获取指定调度模块（周前/日前/日内）独立的运行控制与发布状态。"""
+    mod = _parse_module(module)
+    return store.get_module_control(mod.value).model_dump(mode="json")
+
+
+@router.post("/modules/{module}/control/{action}")
+def module_control_action(module: str, action: str, mode_id: str | None = None) -> dict:
+    """对指定调度模块执行独立控制操作（pause/resume/publish/rollback），审计写入本模块日志。"""
+    mod = _parse_module(module)
+    state = store.get_module_control(mod.value)
+    if action == "pause":
+        state.auto_enabled = False
+        detail = f"已暂停 {mod.value} 模块自动调度"
+        lvl = "WARN"
+    elif action == "resume":
+        state.auto_enabled = True
+        detail = f"已恢复 {mod.value} 模块自动调度"
+        lvl = "INFO"
+    elif action == "publish":
+        latest = store.latest_module_run(mod.value, mode_id or state.active_mode_id) or store.latest_module_run(mod.value, None)
+        if latest is None:
+            raise HTTPException(status_code=404, detail=f"{mod.value} 模块尚无可发布的运行结果")
+        state.published_run_id = latest.run_id
+        state.active_mode_id = latest.mode_id
+        detail = f"已发布 {mod.value} 模块计划 {latest.run_id} (模式 {latest.mode_name})"
+        lvl = "INFO"
+    elif action == "rollback":
+        prev = state.published_run_id
+        state.published_run_id = None
+        detail = f"已回退撤销 {mod.value} 模块发布版本 {prev or '—'}"
+        lvl = "WARN"
+    else:
+        raise HTTPException(status_code=404, detail=f"未知控制动作: {action}")
+
+    saved = store.update_module_control(state)
+    store.add_module_log(
+        ModuleLogEntry(
+            module=mod,
+            mode_id=saved.active_mode_id,
+            run_id=saved.published_run_id,
+            level=lvl,  # type: ignore[arg-type]
+            event=f"control_{action}",
+            message=detail,
+            created_at=_now(),
+        )
+    )
+    return saved.model_dump(mode="json")
 
 
 @router.get("/modules/{module}/runs")

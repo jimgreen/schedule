@@ -26,7 +26,7 @@
       'home.couple_flow': '气象驱动多能流闭环（当前游标）',
       'home.wk_title': '周前统筹 · 168 × 1h', 'home.dy_title': '日前编排 · 96 × 15m', 'home.id_title': '日内滚动 · 16 × 15m → 1',
       'home.open_screen': '大屏', 'sub.input': '输入', 'sub.run': '算法', 'sub.output': '输出', 'sub.logs': '日志',
-      'tree.screen': '调度大屏', 'tree.input': '输入数据', 'tree.run': '启动算法', 'tree.output': '输出结果', 'tree.logs': '运行日志',
+      'tree.screen': '调度大屏', 'tree.input': '输入数据', 'tree.security': '安全与求解器', 'tree.run': '启动算法', 'tree.output': '输出结果', 'tree.logs': '控制与日志',
       'sec.pass': '安全通过', 'sec.warn': '存在告警',
       'sys.tier_cmp': '三层协同运行对比', 'sys.mix': '一次电源发电结构', 'sys.kpi_grid': '绿电消纳与减柴绩效', 'sys.topology': '秦岭站风-光-氢-储-柴-荷多能流拓扑',
       'sys.storage_sec': '氢储液位与孤岛安全裕度', 'sys.sec_bars': '安全边界余量', 'sys.unit_status': '当前步长机组出力与负载率', 'sys.trend': '全站源-氢-储-柴-荷联合运行曲线',
@@ -77,7 +77,7 @@
       'home.couple_flow': 'Weather-Driven Closed-Loop Energy Flow',
       'home.wk_title': 'Weekly · 168 × 1h', 'home.dy_title': 'Day-Ahead · 96 × 15m', 'home.id_title': 'Intraday · 16 × 15m → 1',
       'home.open_screen': 'Screen', 'sub.input': 'Input', 'sub.run': 'Run', 'sub.output': 'Output', 'sub.logs': 'Logs',
-      'tree.screen': 'Live Screen', 'tree.input': 'Input Data', 'tree.run': 'Run Solver', 'tree.output': 'Outputs', 'tree.logs': 'Run Logs',
+      'tree.screen': 'Live Screen', 'tree.input': 'Input Data', 'tree.security': 'Security & Solver', 'tree.run': 'Run Solver', 'tree.output': 'Outputs', 'tree.logs': 'Control & Logs',
       'sec.pass': 'PASS', 'sec.warn': 'ALERT',
       'sys.tier_cmp': '3-Tier Coordination', 'sys.mix': 'Primary Supply Mix', 'sys.kpi_grid': 'Green Utilization & Savings', 'sys.topology': 'Wind-PV-H2-BESS-Diesel-Load Live Topology',
       'sys.storage_sec': 'H2 / BESS & Islanded Security', 'sys.sec_bars': 'Security Margins', 'sys.unit_status': 'Step Output & Load Factor', 'sys.trend': 'Station Multi-Energy Curve',
@@ -127,7 +127,7 @@
       'home.couple_flow': 'Замкнутые потоки погода–энергия',
       'home.wk_title': 'Неделя · 168 × 1ч', 'home.dy_title': 'Сутки · 96 × 15м', 'home.id_title': 'Оператив. · 16 × 15м → 1',
       'home.open_screen': 'Экран', 'sub.input': 'Ввод', 'sub.run': 'Пуск', 'sub.output': 'Итог', 'sub.logs': 'Лог',
-      'tree.screen': 'Экран', 'tree.input': 'Входные данные', 'tree.run': 'Запуск MILP', 'tree.output': 'Результаты', 'tree.logs': 'Журнал',
+      'tree.screen': 'Экран', 'tree.input': 'Входные данные', 'tree.security': 'Защита и MILP', 'tree.run': 'Запуск MILP', 'tree.output': 'Результаты', 'tree.logs': 'Управл. и журнал',
       'sec.pass': 'НОРМА', 'sec.warn': 'ТРЕВОГА',
       'sys.tier_cmp': 'Сравнение 3 уровней', 'sys.mix': 'Структура генерации', 'sys.kpi_grid': 'ВИЭ и экономия топлива', 'sys.topology': 'Потоки мощности ВИЭ–H2–АКБ–ДГУ',
       'sys.storage_sec': 'Уровни H2/АКБ и защита', 'sys.sec_bars': 'Запасы надёжности', 'sys.unit_status': 'Мощность и загрузка узлов', 'sys.trend': 'Сводный график станции',
@@ -156,14 +156,14 @@
     },
   };
 
-  const VALID_VIEWS = ['home', 'system', 'weekly', 'daily', 'intraday', 'assets', 'solver', 'control', 'module'];
+  const VALID_VIEWS = ['home', 'system', 'weekly', 'daily', 'intraday', 'module'];
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
   const SB_KEY = 'schedule_portal_sidebar_v1';
 
   function parseModuleHash(raw) {
-    const m = /^mod:(weekly|daily|intraday)\/(input|run|output|logs)$/.exec(String(raw || ''));
-    return m ? { module: m[1], subpage: m[2] } : null;
+    const m = /^mod:(weekly|daily|intraday)\/(input|security|run|output|logs)(?:\?(.*))?$/.exec(String(raw || ''));
+    return m ? { module: m[1], subpage: m[2], query: m[3] || '' } : null;
   }
 
   function detectInitialView() {
@@ -319,7 +319,7 @@
 
   function openModuleSubpage(mod, sub, updateUrl = true, query = '') {
     st.view = 'module';
-    st.modRoute = { module: mod, subpage: sub };
+    st.modRoute = { module: mod, subpage: sub, query: query || '' };
     document.body.classList.remove('view-home');
     highlightModuleTree(mod, sub);
     $$('.portal-view').forEach((v) => v.classList.toggle('active', v.id === 'view-module'));
@@ -334,13 +334,16 @@
       }
     }
     if (updateUrl) {
-      window.history.replaceState(null, '', `/#mod:${mod}/${sub}`);
+      const cleanQs = new URLSearchParams(query || '');
+      cleanQs.delete('embed');
+      const qStr = cleanQs.toString();
+      window.history.replaceState(null, '', `/#mod:${mod}/${sub}${qStr ? `?${qStr}` : ''}`);
     }
   }
 
   function switchView(view, updateUrl = true) {
     if (view === 'module' && st.modRoute) {
-      openModuleSubpage(st.modRoute.module, st.modRoute.subpage, updateUrl);
+      openModuleSubpage(st.modRoute.module, st.modRoute.subpage, updateUrl, st.modRoute.query || '');
       return;
     }
     if (!VALID_VIEWS.includes(view) || view === 'module') view = 'home';
@@ -1190,77 +1193,6 @@
     }
   }
 
-  function renderAssetsView() {
-    const c = st.snapshot?.case;
-    if (!c) {
-      $('#tb-assets').innerHTML = `<tr><td colspan="6" style="text-align:center;padding:18px;color:var(--text-secondary)">
-        数据库暂无设备模型记录 · 请点击右上「同步电网模型」或前往 <a href="/weekly/input" style="color:var(--accent)">输入数据</a> 手工录入
-      </td></tr>`;
-      $('#dg-curve-select').innerHTML = '';
-      $('#tb-fuel-curve').innerHTML = '<tr><td colspan="4">—</td></tr>';
-      window.ScheduleCharts.drawLine($('#cv-fuel-curve'), { series: [], emptyText: '—' });
-      return;
-    }
-    const H2_LHV = 33.33;
-    const rows = [];
-    c.generators.forEach((g, i) => rows.push(`<tr><td>${g.name}</td><td>Diesel</td><td class="cell-edit"><input type="number" step="5" value="${g.min_power_kw}" data-bind="gen.${i}.min_power_kw"></td><td class="cell-edit"><input type="number" step="5" value="${g.max_power_kw}" data-bind="gen.${i}.max_power_kw"></td><td class="cell-edit"><input type="number" step="0.5" value="${g.fuel_price_per_liter}" data-bind="gen.${i}.fuel_price_per_liter"></td><td class="cell-edit"><input type="number" step="5" value="${g.startup_cost}" data-bind="gen.${i}.startup_cost"></td></tr>`));
-    c.renewables.forEach((r, i) => rows.push(`<tr><td>${r.name}</td><td>${r.kind.toUpperCase()}</td><td class="num">0.0</td><td class="cell-edit"><input type="number" step="10" value="${r.capacity_kw}" data-bind="ren.${i}.capacity_kw"></td><td class="num">—</td><td class="cell-edit"><input type="number" step="0.05" value="${r.curtailment_cost_per_kwh}" data-bind="ren.${i}.curtailment_cost_per_kwh"></td></tr>`));
-    c.batteries.forEach((b, i) => rows.push(`<tr><td>${b.name}</td><td>BESS (${(b.min_soc * 100).toFixed(0)}-${(b.max_soc * 100).toFixed(0)}%)</td><td class="cell-edit"><input type="number" step="5" value="${b.max_charge_kw}" data-bind="bat.${i}.max_charge_kw"></td><td class="cell-edit"><input type="number" step="5" value="${b.max_discharge_kw}" data-bind="bat.${i}.max_discharge_kw"></td><td class="cell-edit"><input type="number" step="20" value="${b.capacity_kwh}" data-bind="bat.${i}.capacity_kwh"></td><td class="cell-edit"><input type="number" step="0.5" min="0.5" value="${b.max_daily_cycles ?? 2.0}" data-bind="bat.${i}.max_daily_cycles" title="日动作次数 (次/日)"></td></tr>`));
-    (c.hydrogen_systems || []).forEach((h, i) => {
-      const elyEff = ((h.electrolyzer.efficiency ?? (H2_LHV / h.electrolyzer.kwh_per_kg_h2)) * 100).toFixed(1);
-      const fcEff = ((h.fuel_cell.efficiency ?? (1 / (h.fuel_cell.kg_h2_per_kwh * H2_LHV))) * 100).toFixed(1);
-      rows.push(`<tr><td>${h.electrolyzer.name}</td><td>PEM-ELY (${elyEff}%)</td><td class="cell-edit"><input type="number" step="5" value="${h.electrolyzer.min_power_kw}" data-bind="h2.${i}.ely_min"></td><td class="cell-edit"><input type="number" step="10" value="${h.electrolyzer.max_power_kw}" data-bind="h2.${i}.ely_max"></td><td class="cell-edit"><input type="number" step="1" value="${h.electrolyzer.startup_cost}" data-bind="h2.${i}.ely_su" title="开机成本 (¥)"></td><td class="cell-edit"><input type="number" step="0.5" min="0" value="${h.electrolyzer.min_up_hours ?? 1.0}" data-bind="h2.${i}.ely_up_h" title="最小开机时间 (h)"></td></tr>`);
-      rows.push(`<tr><td>${h.tank.name}</td><td>H2-TANK (${(h.tank.min_level_fraction * 100).toFixed(0)}-${(h.tank.max_level_fraction * 100).toFixed(0)}%)</td><td class="cell-edit"><input type="number" step="1" value="${(h.tank.min_level_fraction * 100).toFixed(1)}" data-bind="h2.${i}.tank_min_pct"></td><td class="cell-edit"><input type="number" step="1" value="${(h.tank.max_level_fraction * 100).toFixed(1)}" data-bind="h2.${i}.tank_max_pct"></td><td class="cell-edit"><input type="number" step="5" value="${h.tank.capacity_kg}" data-bind="h2.${i}.tank_cap"></td><td class="cell-edit"><input type="number" step="1" value="${(h.tank.initial_level_fraction * 100).toFixed(1)}" data-bind="h2.${i}.tank_init_pct" title="初始 SOC (%)"></td></tr>`);
-      rows.push(`<tr><td>${h.fuel_cell.name}</td><td>H2-FC (${fcEff}%)</td><td class="cell-edit"><input type="number" step="5" value="${h.fuel_cell.min_power_kw}" data-bind="h2.${i}.fc_min"></td><td class="cell-edit"><input type="number" step="10" value="${h.fuel_cell.max_power_kw}" data-bind="h2.${i}.fc_max"></td><td class="cell-edit"><input type="number" step="1" value="${h.fuel_cell.startup_cost}" data-bind="h2.${i}.fc_su" title="开机成本 (¥)"></td><td class="cell-edit"><input type="number" step="0.5" min="0" value="${h.fuel_cell.min_up_hours ?? 1.0}" data-bind="h2.${i}.fc_up_h" title="最小开机时间 (h)"></td></tr>`);
-    });
-    (c.flexible_loads || []).forEach((f, i) => rows.push(`<tr><td>${f.name}</td><td>${f.category}</td><td class="cell-edit"><input type="number" step="5" value="${f.min_kw}" data-bind="fl.${i}.min_kw"></td><td class="cell-edit"><input type="number" step="5" value="${f.max_kw}" data-bind="fl.${i}.max_kw"></td><td class="cell-edit"><input type="number" step="20" value="${f.shiftable_energy_kwh}" data-bind="fl.${i}.shiftable_energy_kwh"></td><td class="num">${(f.energy_tolerance_fraction * 100).toFixed(0)}%</td></tr>`));
-    $('#tb-assets').innerHTML = rows.join('');
-
-    const sel = $('#dg-curve-select');
-    sel.innerHTML = c.generators.map((g, i) => `<option value="${i}">${g.name}</option>`).join('');
-    sel.value = String(Math.min(st.selectedDgIdx, c.generators.length - 1));
-    renderFuelCurve();
-  }
-
-  function renderFuelCurve() {
-    const c = st.snapshot?.case;
-    if (!c?.generators?.length) return;
-    const g = c.generators[Math.min(st.selectedDgIdx, c.generators.length - 1)];
-    $('#tb-fuel-curve').innerHTML = g.fuel_curve.map((pt, pi) => `<tr><td>P${pi + 1}</td><td class="cell-edit"><input type="number" step="5" value="${pt.power_kw}" data-fc-idx="${pi}" data-fc-key="power_kw"></td><td class="cell-edit"><input type="number" step="0.5" value="${pt.liters_per_hour}" data-fc-idx="${pi}" data-fc-key="liters_per_hour"></td><td class="num">${(pt.liters_per_hour / Math.max(1e-3, pt.power_kw)).toFixed(3)}</td></tr>`).join('');
-    window.ScheduleCharts.drawLine($('#cv-fuel-curve'), { unit: 'L/h', labels: g.fuel_curve.map((p) => `${p.power_kw}kW`), series: [{ label: g.name, values: g.fuel_curve.map((p) => p.liters_per_hour), color: pal().diesel, width: 2.2 }] });
-  }
-
-  function renderSolverView() {
-    const c = st.snapshot?.case, rt = st.snapshot?.runtime_state, solvers = st.snapshot?.solvers || {};
-    if (c) {
-      $('#inp-islanded').value = String(c.grid.islanded);
-      $('#inp-load-res').value = c.security.load_reserve_fraction;
-      $('#inp-wind-res').value = c.security.wind_reserve_fraction;
-      $('#inp-pv-res').value = c.security.pv_reserve_fraction;
-      $('#inp-gf-ratio').value = c.security.min_grid_forming_ratio;
-      $('#inp-curt-pen').value = c.security.renewable_curtailment_penalty;
-    }
-    $('#tb-solvers').innerHTML = Object.entries(solvers).map(([n, info]) => `<tr><td><strong>${n.toUpperCase()}</strong></td><td><span class="pill ${info.available ? 'pill-ok' : 'pill-danger'}">${info.available ? 'OK' : 'N/A'}</span></td><td class="mono-dim">${info.executable || '—'}</td><td>${info.message}</td></tr>`).join('');
-    if (rt) {
-      const rows = [`<tr><td>Step Index</td><td>—</td><td class="num">${rt.step_index}</td></tr>`];
-      Object.entries(rt.battery_soc || {}).forEach(([id, v]) => rows.push(`<tr><td>${id} SOC</td><td><span class="pill pill-ok">ONLINE</span></td><td class="num">${(v * 100).toFixed(2)}%</td></tr>`));
-      Object.entries(rt.hydrogen_level_kg || {}).forEach(([id, v]) => rows.push(`<tr><td>${id} H2</td><td><span class="pill pill-info">TANK</span></td><td class="num">${Number(v).toFixed(2)} kg</td></tr>`));
-      Object.entries(rt.generator_on || {}).forEach(([id, on]) => rows.push(`<tr><td>${id}</td><td><span class="pill ${on ? 'pill-warn' : 'pill-ok'}">${on ? 'ON' : 'OFF'}</span></td><td class="num">${Number(rt.generator_power_kw?.[id] || 0).toFixed(1)} kW</td></tr>`));
-      $('#tb-runtime').innerHTML = rows.join('');
-    } else {
-      $('#tb-runtime').innerHTML = '<tr><td colspan="3">—</td></tr>';
-    }
-  }
-
-  async function renderControlView() {
-    const ctrl = st.snapshot?.control || await api('/api/control');
-    const audit = await api('/api/audit');
-    $('#ctrl-auto-badge').textContent = ctrl.auto_hourly_enabled ? 'AUTO: ON' : 'AUTO: PAUSED';
-    $('#ctrl-auto-badge').className = `pill ${ctrl.auto_hourly_enabled ? 'pill-ok' : 'pill-warn'}`;
-    $('#ctrl-refs').textContent = `W:${ctrl.active_weekly_plan_id || '—'} | D:${ctrl.active_daily_plan_id || '—'} | E:${ctrl.last_executed_plan_id || '—'}`;
-    $('#tb-audit').innerHTML = (audit.events || []).slice(0, 40).map((e) => `<tr><td class="mono-dim">${e.created_at.replace('T', ' ').slice(0, 19)}</td><td><strong>${e.action}</strong></td><td class="mono-dim">${e.plan_id || '—'}</td><td>${e.detail}</td></tr>`).join('') || '<tr><td colspan="4">—</td></tr>';
-  }
-
   function renderActiveView() {
     renderSidebarHealth();
     if (st.view === 'home') renderHomeView();
@@ -1268,17 +1200,12 @@
     else if (st.view === 'weekly') renderWeeklyView();
     else if (st.view === 'daily') renderDailyView();
     else if (st.view === 'intraday') renderIntradayView();
-    else if (st.view === 'assets') renderAssetsView();
-    else if (st.view === 'solver') renderSolverView();
-    else if (st.view === 'control') renderControlView().catch(() => {});
   }
 
   function applyI18n() {
     document.documentElement.lang = st.lang;
     $$('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
-    window.ScheduleTheme?.populateThemeSelect($('#theme-select'), st.lang);
     window.ScheduleTheme?.updatePolarBadge($('#polar-badge'), st.lang);
-    $('#lang-select').value = st.lang;
     renderActiveView();
   }
 
@@ -1334,7 +1261,10 @@
     } else { clearInterval(st.playTimer); st.playTimer = null; }
   };
 
-  $('#btn-refresh').onclick = () => loadSnapshot().then(() => toast(t('toast.done', { name: t('act.refresh') }), 'ok')).catch((e) => toast(e.message, 'danger'));
+  $('#btn-refresh').onclick = () => {
+    if (st.view === 'module') $('#module-frame')?.contentWindow?.postMessage({ type: 'schedule:refresh' }, '*');
+    loadSnapshot().then(() => toast(t('toast.done', { name: t('act.refresh') }), 'ok')).catch((e) => toast(e.message, 'danger'));
+  };
 
   $('#btn-cascade').onclick = async () => {
     try {
@@ -1386,92 +1316,7 @@
     } catch (e) { toast(e.message, 'danger'); }
   };
 
-  $('#dg-curve-select').onchange = (e) => { st.selectedDgIdx = Number(e.target.value) || 0; renderFuelCurve(); };
-
-  $('#btn-save-case').onclick = async () => {
-    if (!st.snapshot?.case) { toast('数据库暂无模型，请先同步或录入', 'warn'); return; }
-    try {
-      const c = structuredClone(st.snapshot.case);
-      $$('[data-bind]').forEach((inp) => {
-        const val = Number(inp.value);
-        if (Number.isNaN(val)) return;
-        const [grp, idxS, fld] = inp.dataset.bind.split('.');
-        const idx = Number(idxS);
-        if (grp === 'gen') c.generators[idx][fld] = val;
-        else if (grp === 'ren') c.renewables[idx][fld] = val;
-        else if (grp === 'bat') { c.batteries[idx][fld] = val; }
-        else if (grp === 'h2') {
-          const hs = c.hydrogen_systems[idx];
-          if (fld === 'ely_min') hs.electrolyzer.min_power_kw = val;
-          if (fld === 'ely_max') hs.electrolyzer.max_power_kw = val;
-          if (fld === 'ely_su') hs.electrolyzer.startup_cost = val;
-          if (fld === 'ely_up_h') hs.electrolyzer.min_up_hours = val;
-          if (fld === 'tank_cap') hs.tank.capacity_kg = val;
-          if (fld === 'tank_min_pct') hs.tank.min_level_fraction = Math.min(0.95, Math.max(0, val / 100));
-          if (fld === 'tank_max_pct') hs.tank.max_level_fraction = Math.min(1.0, Math.max(0.05, val / 100));
-          if (fld === 'tank_init_pct') hs.tank.initial_level_fraction = Math.min(1.0, Math.max(0, val / 100));
-          if (fld === 'fc_min') hs.fuel_cell.min_power_kw = val;
-          if (fld === 'fc_max') hs.fuel_cell.max_power_kw = val;
-          if (fld === 'fc_su') hs.fuel_cell.startup_cost = val;
-          if (fld === 'fc_up_h') hs.fuel_cell.min_up_hours = val;
-        } else if (grp === 'fl') c.flexible_loads[idx][fld] = val;
-      });
-      const dgIdx = Math.min(st.selectedDgIdx, c.generators.length - 1);
-      $$('[data-fc-idx]').forEach((inp) => {
-        const v = Number(inp.value);
-        if (!Number.isNaN(v)) c.generators[dgIdx].fuel_curve[Number(inp.dataset.fcIdx)][inp.dataset.fcKey] = v;
-      });
-      await api('/api/case', { method: 'PUT', body: JSON.stringify(c) });
-      await loadSnapshot();
-      toast(t('toast.saved'), 'ok');
-    } catch (e) { toast(e.message, 'danger'); }
-  };
-
-  $('#btn-save-security').onclick = async () => {
-    if (!st.snapshot?.case) { toast('数据库暂无模型，请先同步或录入', 'warn'); return; }
-    try {
-      const c = structuredClone(st.snapshot.case);
-      c.grid.islanded = $('#inp-islanded').value === 'true';
-      c.security.load_reserve_fraction = Number($('#inp-load-res').value);
-      c.security.wind_reserve_fraction = Number($('#inp-wind-res').value);
-      c.security.pv_reserve_fraction = Number($('#inp-pv-res').value);
-      c.security.min_grid_forming_ratio = Number($('#inp-gf-ratio').value);
-      c.security.renewable_curtailment_penalty = Number($('#inp-curt-pen').value);
-      await api('/api/case', { method: 'PUT', body: JSON.stringify(c) });
-      await loadSnapshot();
-      toast(t('toast.saved'), 'ok');
-    } catch (e) { toast(e.message, 'danger'); }
-  };
-
-  $('#btn-sync-model').onclick = async () => {
-    try {
-      const res = await api('/api/datasources/sync-model', { method: 'POST' });
-      await loadSnapshot();
-      const c = res.meta?.counts || {};
-      toast(`已同步 devices.db (${c.diesel_units || 0}柴 / ${c.wind_units || 0}风 / ${c.pv_units || 0}光 / ${c.batteries || 0}储)`, 'ok');
-    } catch (e) { toast(e.message, 'danger'); }
-  };
-
-  $('#btn-reset-case').onclick = () => confirmModal(t('act.reset_case'), t('confirm.reset_case'), async () => {
-    await api('/api/case/reset', { method: 'POST' });
-    await loadSnapshot();
-    toast(t('toast.saved'), 'ok');
-  });
-
-  $('#btn-reset-rt').onclick = () => confirmModal(t('act.reset_rt'), t('confirm.reset_rt'), async () => {
-    await api('/api/runtime-state/reset', { method: 'POST' });
-    await loadSnapshot();
-    toast(t('toast.saved'), 'ok');
-  });
-
-  $$('[data-control]').forEach((b) => {
-    b.onclick = () => {
-      const act = b.dataset.control;
-      const run = async () => { await api(`/api/control/${act}`, { method: 'POST' }); await loadSnapshot(); toast(act, 'ok'); };
-      if (act === 'rollback') confirmModal(t('act.rollback'), t('confirm.rollback'), run);
-      else run().catch((e) => toast(e.message, 'danger'));
-    };
-  });
+  // 全局资产/安全/控制已拆分下沉至周前、日前、日内独立子页面
 
   $('#btn-full').onclick = () => {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
@@ -1482,20 +1327,13 @@
     requestAnimationFrame(() => renderActiveView());
   });
 
-  $('#lang-select').onchange = (e) => {
-    st.lang = e.target.value;
-    localStorage.setItem('qinling_lang', st.lang);
-    applyI18n();
-    $('#module-frame')?.contentWindow?.postMessage({ type: 'schedule:lang', lang: st.lang }, '*');
-  };
-
-  // 拦截门户内所有指向 12 个模块子页的链接：保留原始星舰顶栏与左栏目录树，原位切换内嵌工作区
+  // 拦截门户内所有指向 15 个模块子页的链接：保留原始星舰顶栏与左栏目录树，原位切换内嵌工作区
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest?.('a[href]');
     if (!a) return;
     const href = a.getAttribute('href') || '';
-    const m = /^\/(weekly|daily|intraday)\/(input|run|output|logs)(?:\?(.*))?$/.exec(href);
+    const m = /^\/(weekly|daily|intraday)\/(input|security|run|output|logs)(?:\?(.*))?$/.exec(href);
     if (!m) return;
     e.preventDefault();
     openModuleSubpage(m[1], m[2], true, m[3] || '');
@@ -1514,23 +1352,28 @@
     }
   });
 
-  // 数字快捷键 1..8 切换视图，Space 播放/暂停能量流（对齐 SCADA 快捷键体验）
+  // 数字快捷键 1..5 切换视图，Space 播放/暂停能量流
   document.addEventListener('keydown', (e) => {
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (document.getElementById('schedule-cmd-palette')?.open) return;
     const idx = Number(e.key) - 1;
-    if (idx >= 0 && idx < VALID_VIEWS.length) switchView(VALID_VIEWS[idx]);
+    const keyViews = ['home', 'system', 'weekly', 'daily', 'intraday'];
+    if (idx >= 0 && idx < keyViews.length) switchView(keyViews[idx]);
     else if (e.key === ' ' && (st.view === 'home' || st.view === 'system')) {
       e.preventDefault();
       $('#home-play-btn')?.click();
     }
   });
 
-  window.ScheduleTheme?.mountThemeSwatchButton($('#btn-theme-swatch'));
+  window.ScheduleTheme?.mountThemeSwatchButton($('#btn-theme-swatch'), (nextLang) => {
+    st.lang = nextLang;
+    applyI18n();
+    $('#module-frame')?.contentWindow?.postMessage({ type: 'schedule:lang', lang: st.lang }, '*');
+  });
 
   const palette = window.ScheduleTheme?.createCommandPalette(() => [
-    ...VALID_VIEWS.map((v, i) => ({ group: st.lang === 'en-US' ? 'View' : st.lang === 'ru-RU' ? 'Экран' : '视图', title: t(`nav.${v}`), sub: String(i + 1), action: () => switchView(v) })),
+    ...['home', 'system', 'weekly', 'daily', 'intraday'].map((v, i) => ({ group: st.lang === 'en-US' ? 'View' : st.lang === 'ru-RU' ? 'Экран' : '视图', title: t(`nav.${v}`), sub: String(i + 1), action: () => switchView(v) })),
     { group: st.lang === 'en-US' ? 'Nav' : st.lang === 'ru-RU' ? 'Навиг.' : '导航', title: t('act.console'), sub: '/console', action: () => (window.location.href = '/console') },
     { group: st.lang === 'en-US' ? 'MILP' : st.lang === 'ru-RU' ? 'MILP' : '调度', title: t('act.cascade'), sub: 'MILP', action: () => $('#btn-cascade').click() },
     { group: st.lang === 'en-US' ? 'MILP' : st.lang === 'ru-RU' ? 'MILP' : '调度', title: t('act.sim_rolling'), sub: 'Closed-Loop', action: () => $('#id-sim-btn').click() },
@@ -1546,7 +1389,7 @@
   window.addEventListener('hashchange', () => {
     const h = window.location.hash.replace(/^#/, '');
     const modH = parseModuleHash(h);
-    if (modH) { openModuleSubpage(modH.module, modH.subpage, false); return; }
+    if (modH) { openModuleSubpage(modH.module, modH.subpage, false, modH.query); return; }
     if (VALID_VIEWS.includes(h) && h !== 'module' && h !== st.view) switchView(h, false);
   });
   setInterval(() => { $('#live-clock').textContent = new Date().toTimeString().slice(0, 8); }, 1000);

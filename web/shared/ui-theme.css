@@ -1014,6 +1014,15 @@ body.is-resizing-v {
   border: 1px solid var(--border-strong);
 }
 
+.swatch-lang-tag {
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  font-weight: 700;
+  margin-left: 3px;
+  color: var(--text-primary);
+  line-height: 1;
+}
+
 .theme-swatch-pop {
   position: fixed;
   z-index: 95;

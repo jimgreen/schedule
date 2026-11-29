@@ -417,9 +417,7 @@
       el.textContent = t(k);
       if (el.classList.contains('tab')) el.title = t(k);
     });
-    window.ScheduleTheme?.populateThemeSelect($('#theme-select'), state.lang);
     window.ScheduleTheme?.updatePolarBadge($('#polar-badge'), state.lang);
-    $('#lang-select').value = state.lang;
     renderAll();
   }
 
@@ -978,9 +976,9 @@
     c.generators.forEach((g, idx) => {
       rows.push(`<tr>
         <td>${g.name}</td><td>Diesel</td>
-        <td class="cell-edit"><input type="number" step="5" value="${g.min_power_kw}" data-bind="gen.${idx}.min_power_kw"></td>
-        <td class="cell-edit"><input type="number" step="5" value="${g.max_power_kw}" data-bind="gen.${idx}.max_power_kw"></td>
-        <td class="cell-edit"><input type="number" step="0.5" value="${g.fuel_price_per_liter}" data-bind="gen.${idx}.fuel_price_per_liter"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${g.min_power_kw}" data-bind="gen.${idx}.min_power_kw"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${g.max_power_kw}" data-bind="gen.${idx}.max_power_kw"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${g.fuel_price_per_liter}" data-bind="gen.${idx}.fuel_price_per_liter"></td>
         <td class="num">${g.grid_forming ? 'VSG' : '—'}</td>
       </tr>`);
     });
@@ -988,42 +986,42 @@
       rows.push(`<tr>
         <td>${r.name}</td><td>${r.kind.toUpperCase()}</td>
         <td class="num">0.0</td>
-        <td class="cell-edit"><input type="number" step="10" value="${r.capacity_kw}" data-bind="ren.${idx}.capacity_kw"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${r.capacity_kw}" data-bind="ren.${idx}.capacity_kw"></td>
         <td class="num">—</td>
-        <td class="cell-edit"><input type="number" step="0.05" value="${r.curtailment_cost_per_kwh}" data-bind="ren.${idx}.curtailment_cost_per_kwh"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${r.curtailment_cost_per_kwh}" data-bind="ren.${idx}.curtailment_cost_per_kwh"></td>
       </tr>`);
     });
     c.batteries.forEach((b, idx) => {
       rows.push(`<tr>
         <td>${b.name}</td><td>BESS</td>
         <td class="num">${(b.min_soc * 100).toFixed(0)}%</td>
-        <td class="cell-edit"><input type="number" step="10" value="${b.max_discharge_kw}" data-bind="bat.${idx}.max_discharge_kw"></td>
-        <td class="cell-edit"><input type="number" step="20" value="${b.capacity_kwh}" data-bind="bat.${idx}.capacity_kwh"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${b.max_discharge_kw}" data-bind="bat.${idx}.max_discharge_kw"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${b.capacity_kwh}" data-bind="bat.${idx}.capacity_kwh"></td>
         <td class="num">${(b.charge_efficiency * 100).toFixed(0)}%</td>
       </tr>`);
     });
     (c.hydrogen_systems || []).forEach((h, idx) => {
       rows.push(`<tr>
         <td>${h.electrolyzer.name}</td><td>PEM-ELY</td>
-        <td class="cell-edit"><input type="number" step="5" value="${h.electrolyzer.min_power_kw}" data-bind="h2.${idx}.ely_min"></td>
-        <td class="cell-edit"><input type="number" step="10" value="${h.electrolyzer.max_power_kw}" data-bind="h2.${idx}.ely_max"></td>
-        <td class="cell-edit"><input type="number" step="5" value="${h.tank.capacity_kg}" data-bind="h2.${idx}.tank_cap"></td>
-        <td class="cell-edit"><input type="number" step="1" value="${h.electrolyzer.kwh_per_kg_h2}" data-bind="h2.${idx}.kwh_kg"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${h.electrolyzer.min_power_kw}" data-bind="h2.${idx}.ely_min"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${h.electrolyzer.max_power_kw}" data-bind="h2.${idx}.ely_max"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${h.tank.capacity_kg}" data-bind="h2.${idx}.tank_cap"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${h.electrolyzer.kwh_per_kg_h2}" data-bind="h2.${idx}.kwh_kg"></td>
       </tr>`);
       rows.push(`<tr>
         <td>${h.fuel_cell.name}</td><td>H2-FC</td>
-        <td class="cell-edit"><input type="number" step="5" value="${h.fuel_cell.min_power_kw}" data-bind="h2.${idx}.fc_min"></td>
-        <td class="cell-edit"><input type="number" step="10" value="${h.fuel_cell.max_power_kw}" data-bind="h2.${idx}.fc_max"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${h.fuel_cell.min_power_kw}" data-bind="h2.${idx}.fc_min"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${h.fuel_cell.max_power_kw}" data-bind="h2.${idx}.fc_max"></td>
         <td class="num">${(h.tank.initial_level_fraction * h.tank.capacity_kg).toFixed(1)} kg</td>
-        <td class="cell-edit"><input type="number" step="0.005" value="${h.fuel_cell.kg_h2_per_kwh}" data-bind="h2.${idx}.kg_kwh"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${h.fuel_cell.kg_h2_per_kwh}" data-bind="h2.${idx}.kg_kwh"></td>
       </tr>`);
     });
     (c.flexible_loads || []).forEach((f, idx) => {
       rows.push(`<tr>
         <td>${f.name}</td><td>${f.category}</td>
-        <td class="cell-edit"><input type="number" step="5" value="${f.min_kw}" data-bind="fl.${idx}.min_kw"></td>
-        <td class="cell-edit"><input type="number" step="5" value="${f.max_kw}" data-bind="fl.${idx}.max_kw"></td>
-        <td class="cell-edit"><input type="number" step="20" value="${f.shiftable_energy_kwh}" data-bind="fl.${idx}.shiftable_energy_kwh"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${f.min_kw}" data-bind="fl.${idx}.min_kw"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${f.max_kw}" data-bind="fl.${idx}.max_kw"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${f.shiftable_energy_kwh}" data-bind="fl.${idx}.shiftable_energy_kwh"></td>
         <td class="num">${(f.energy_tolerance_fraction * 100).toFixed(0)}%</td>
       </tr>`);
     });
@@ -1043,8 +1041,8 @@
     $('#tb-fuel-curve').innerHTML = g.fuel_curve
       .map((pt, pi) => `<tr>
         <td>P${pi + 1}</td>
-        <td class="cell-edit"><input type="number" step="5" value="${pt.power_kw}" data-fc-idx="${pi}" data-fc-key="power_kw"></td>
-        <td class="cell-edit"><input type="number" step="0.5" value="${pt.liters_per_hour}" data-fc-idx="${pi}" data-fc-key="liters_per_hour"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${pt.power_kw}" data-fc-idx="${pi}" data-fc-key="power_kw"></td>
+        <td class="cell-edit"><input type="number" step="any" value="${pt.liters_per_hour}" data-fc-idx="${pi}" data-fc-key="liters_per_hour"></td>
         <td class="num">${(pt.liters_per_hour / Math.max(1e-3, pt.power_kw)).toFixed(3)}</td>
       </tr>`)
       .join('');
@@ -1427,7 +1425,12 @@
     btn.onclick = () => exportDispatchCsv(btn.dataset.exportKind);
   });
 
-  window.ScheduleTheme?.mountThemeSwatchButton($('#btn-theme-swatch'));
+  window.ScheduleTheme?.mountThemeSwatchButton($('#btn-theme-swatch'), (nextLang) => {
+    state.lang = nextLang;
+    localStorage.setItem('qinling_lang', state.lang);
+    window.ScheduleTheme?.initVerticalSplitters(() => renderCharts());
+    applyI18n();
+  });
   window.addEventListener('schedule:themechange', () => requestAnimationFrame(() => renderCharts()));
 
   const cmdPalette = window.ScheduleTheme?.createCommandPalette(() => [
@@ -1442,13 +1445,6 @@
     { group: t('cmd.dispatch'), title: t('action.sim_rolling'), sub: 'Closed-Loop', action: () => $('#btn-sim-rolling').click() },
   ]);
   $('#btn-cmd').onclick = () => cmdPalette?.open();
-
-  $('#lang-select').onchange = (e) => {
-    state.lang = e.target.value;
-    localStorage.setItem('qinling_lang', state.lang);
-    window.ScheduleTheme?.initVerticalSplitters(() => renderCharts());
-  applyI18n();
-  };
 
   $('#btn-refresh-ov').onclick = () => loadAllData().catch((e) => toast(e.message, 'danger'));
   $('#btn-reload-case').onclick = () => loadAllData().catch((e) => toast(e.message, 'danger'));

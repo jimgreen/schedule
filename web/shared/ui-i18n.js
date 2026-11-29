@@ -182,8 +182,8 @@
     syncSwatchUIs();
   }
 
-  /** 绑定 SCADA 同款可视化双色预览网格主题弹层 */
-  function mountThemeSwatchButton(btn) {
+  /** 绑定三合一紧凑外观与语言弹层（14 套主题双色网格 + 简体中文/EN/RU 实时切换） */
+  function mountThemeSwatchButton(btn, onLangChange) {
     if (!btn || btn._swatchMounted) return;
     btn._swatchMounted = true;
     const pop = document.createElement('div');
@@ -191,10 +191,26 @@
     pop.hidden = true;
     document.body.appendChild(pop);
 
+    const LANGS = [
+      { code: 'zh-CN', label: '中文', tag: '中' },
+      { code: 'en-US', label: 'EN', tag: 'EN' },
+      { code: 'ru-RU', label: 'RU', tag: 'RU' },
+    ];
+
+    const syncBtnTag = () => {
+      const lang = getLang();
+      const tagEl = btn.querySelector('.swatch-lang-tag');
+      if (tagEl) {
+        const hit = LANGS.find((x) => x.code === lang) || LANGS[0];
+        tagEl.textContent = hit.tag;
+      }
+    };
+
     const renderPop = () => {
       const lang = getLang();
       const dict = THEME_NAMES[lang] || THEME_NAMES['zh-CN'];
       const cur = getTheme();
+      const langLbl = lang === 'en-US' ? 'Language' : lang === 'ru-RU' ? 'Язык' : '界面语言';
       const chip = (id) => {
         const [bg, acc] = THEME_SWATCHES[id] || ['#0B0F19', '#38BDF8'];
         return `<button type="button" class="theme-swatch-chip ${cur === id ? 'active' : ''}" data-pick-theme="${id}">
@@ -202,11 +218,27 @@
           <span class="theme-swatch-name">${dict[id] || id}</span>
         </button>`;
       };
+      const langBar = LANGS.map(
+        (item) => `<button type="button" class="theme-swatch-chip ${lang === item.code ? 'active' : ''}" data-pick-lang="${item.code}" style="justify-content:center">${item.label}</button>`
+      ).join('');
       pop.innerHTML =
+        `<div class="theme-swatch-sec"><span>${langLbl}</span></div>` +
+        `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:6px">${langBar}</div>` +
         `<div class="theme-swatch-sec"><span>${dict._dark}</span></div>` +
         `<div class="theme-swatch-grid">${DARK_THEMES.map(chip).join('')}</div>` +
         `<div class="theme-swatch-sec"><span>${dict._light}</span></div>` +
         `<div class="theme-swatch-grid">${LIGHT_THEMES.map(chip).join('')}</div>`;
+      pop.querySelectorAll('[data-pick-lang]').forEach((item) => {
+        item.onclick = () => {
+          const nextLang = item.dataset.pickLang;
+          try { localStorage.setItem('qinling_lang', nextLang); } catch (_) {}
+          syncBtnTag();
+          pop.hidden = true;
+          btn.setAttribute('aria-expanded', 'false');
+          if (typeof onLangChange === 'function') onLangChange(nextLang);
+          window.dispatchEvent(new CustomEvent('schedule:langchange', { detail: { lang: nextLang } }));
+        };
+      });
       pop.querySelectorAll('[data-pick-theme]').forEach((item) => {
         item.onclick = () => {
           applyTheme(item.dataset.pickTheme);
@@ -254,6 +286,7 @@
 
     swatchRegistry.push({ btn, renderPop });
     syncSwatchUIs();
+    syncBtnTag();
   }
 
   /** 南极秦岭站（74°56'S, 163°42'E）极昼 / 极夜状态动态徽标 */
