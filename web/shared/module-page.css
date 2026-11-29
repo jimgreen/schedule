@@ -72,6 +72,37 @@ button, input, select { font-family: inherit; font-size: var(--fs-ctl); color: v
   background: var(--bg-subtle);
   border-bottom: var(--border);
 }
+.embed-mod-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 10px;
+  margin-right: 4px;
+  border-right: var(--border);
+  white-space: nowrap;
+}
+.embed-mod-tag strong { font-size: var(--fs-h2); color: var(--accent); }
+body.is-embed,
+body.is-embed #mod-app { background: transparent; }
+body.is-embed .cockpit-corners { display: none; }
+body.is-embed .mod-subbar {
+  height: 34px;
+  padding: 0 10px;
+  border: var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--bg-surface-solid) 86%, transparent);
+  backdrop-filter: blur(10px);
+}
+body.is-embed .mod-main { padding: 6px 0 0 0; }
+body.is-embed .panel {
+  background: color-mix(in srgb, var(--bg-surface-solid) 85%, transparent);
+  backdrop-filter: blur(10px);
+}
+html[data-color-scheme="light"] body.is-embed .mod-subbar,
+html[data-color-scheme="light"] body.is-embed .panel {
+  background: var(--bg-surface);
+}
 .sub-nav {
   display: flex;
   align-items: stretch;

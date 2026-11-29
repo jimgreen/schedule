@@ -156,21 +156,28 @@
     },
   };
 
-  const VALID_VIEWS = ['home', 'system', 'weekly', 'daily', 'intraday', 'assets', 'solver', 'control'];
+  const VALID_VIEWS = ['home', 'system', 'weekly', 'daily', 'intraday', 'assets', 'solver', 'control', 'module'];
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
   const SB_KEY = 'schedule_portal_sidebar_v1';
+
+  function parseModuleHash(raw) {
+    const m = /^mod:(weekly|daily|intraday)\/(input|run|output|logs)$/.exec(String(raw || ''));
+    return m ? { module: m[1], subpage: m[2] } : null;
+  }
 
   function detectInitialView() {
     const seg = window.location.pathname.replace(/\/+$/, '').split('/').pop();
     if (['system', 'weekly', 'daily', 'intraday'].includes(seg)) return seg;
     const h = window.location.hash.replace(/^#/, '');
-    if (VALID_VIEWS.includes(h)) return h;
+    if (parseModuleHash(h)) return 'module';
+    if (VALID_VIEWS.includes(h) && h !== 'module') return h;
     return 'home';
   }
 
   const st = {
     view: detectInitialView(),
+    modRoute: parseModuleHash(window.location.hash.replace(/^#/, '')),
     lang: localStorage.getItem('qinling_lang') || 'zh-CN',
     src: 'weekly',
     homeFocus: 'all',
@@ -301,12 +308,48 @@
   }
 
   /* ==================== 视图切换与路由同步 ==================== */
+  function highlightModuleTree(mod, sub) {
+    $$('#portal-nav .nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === mod));
+    $$('#portal-nav .nav-tree-leaf[data-view]').forEach((b) => b.classList.remove('active'));
+    $$('#portal-nav a.nav-tree-leaf').forEach((a) => {
+      a.classList.toggle('active', a.getAttribute('href') === `/${mod}/${sub}`);
+    });
+    window._ensureTreeOpen?.(mod);
+  }
+
+  function openModuleSubpage(mod, sub, updateUrl = true, query = '') {
+    st.view = 'module';
+    st.modRoute = { module: mod, subpage: sub };
+    document.body.classList.remove('view-home');
+    highlightModuleTree(mod, sub);
+    $$('.portal-view').forEach((v) => v.classList.toggle('active', v.id === 'view-module'));
+    const frame = $('#module-frame');
+    if (frame) {
+      const qs = new URLSearchParams(query || '');
+      qs.set('embed', '1');
+      const nextSrc = `/${mod}/${sub}?${qs.toString()}`;
+      if (frame.dataset.loadedSrc !== nextSrc) {
+        frame.dataset.loadedSrc = nextSrc;
+        frame.src = nextSrc;
+      }
+    }
+    if (updateUrl) {
+      window.history.replaceState(null, '', `/#mod:${mod}/${sub}`);
+    }
+  }
+
   function switchView(view, updateUrl = true) {
-    if (!VALID_VIEWS.includes(view)) view = 'home';
+    if (view === 'module' && st.modRoute) {
+      openModuleSubpage(st.modRoute.module, st.modRoute.subpage, updateUrl);
+      return;
+    }
+    if (!VALID_VIEWS.includes(view) || view === 'module') view = 'home';
     st.view = view;
+    st.modRoute = null;
     document.body.classList.toggle('view-home', view === 'home');
     $$('#portal-nav .nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     $$('#portal-nav .nav-tree-leaf[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    $$('#portal-nav a.nav-tree-leaf').forEach((a) => a.classList.remove('active'));
     window._ensureTreeOpen?.(view);
     $$('.portal-view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
     if (updateUrl) {
@@ -1443,7 +1486,33 @@
     st.lang = e.target.value;
     localStorage.setItem('qinling_lang', st.lang);
     applyI18n();
+    $('#module-frame')?.contentWindow?.postMessage({ type: 'schedule:lang', lang: st.lang }, '*');
   };
+
+  // 拦截门户内所有指向 12 个模块子页的链接：保留原始星舰顶栏与左栏目录树，原位切换内嵌工作区
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest?.('a[href]');
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    const m = /^\/(weekly|daily|intraday)\/(input|run|output|logs)(?:\?(.*))?$/.exec(href);
+    if (!m) return;
+    e.preventDefault();
+    openModuleSubpage(m[1], m[2], true, m[3] || '');
+  });
+
+  // 监听内嵌子页导航变化与数据落库通知，实时同步左栏高亮与健康指标
+  window.addEventListener('message', (ev) => {
+    const msg = ev.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'schedule:subpage' && msg.module && msg.subpage && st.view === 'module') {
+      st.modRoute = { module: msg.module, subpage: msg.subpage };
+      highlightModuleTree(msg.module, msg.subpage);
+      window.history.replaceState(null, '', `/#mod:${msg.module}/${msg.subpage}`);
+    } else if (msg.type === 'schedule:data-changed') {
+      loadSnapshot().catch(() => {});
+    }
+  });
 
   // 数字快捷键 1..8 切换视图，Space 播放/暂停能量流（对齐 SCADA 快捷键体验）
   document.addEventListener('keydown', (e) => {
@@ -1468,11 +1537,17 @@
   ]);
   $('#btn-cmd').onclick = () => palette?.open();
 
-  window.addEventListener('schedule:themechange', () => requestAnimationFrame(() => renderActiveView()));
+  window.addEventListener('schedule:themechange', (ev) => {
+    requestAnimationFrame(() => renderActiveView());
+    const themeId = ev?.detail?.id || document.documentElement.getAttribute('data-theme');
+    $('#module-frame')?.contentWindow?.postMessage({ type: 'schedule:theme', theme: themeId }, '*');
+  });
   window.addEventListener('resize', () => requestAnimationFrame(() => renderActiveView()));
   window.addEventListener('hashchange', () => {
     const h = window.location.hash.replace(/^#/, '');
-    if (VALID_VIEWS.includes(h) && h !== st.view) switchView(h, false);
+    const modH = parseModuleHash(h);
+    if (modH) { openModuleSubpage(modH.module, modH.subpage, false); return; }
+    if (VALID_VIEWS.includes(h) && h !== 'module' && h !== st.view) switchView(h, false);
   });
   setInterval(() => { $('#live-clock').textContent = new Date().toTimeString().slice(0, 8); }, 1000);
 

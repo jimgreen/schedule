@@ -42,6 +42,22 @@
   const modName = document.body.dataset.module || 'weekly';
   const pageName = document.body.dataset.page || 'input';
   const meta = MODULE_META[modName] || MODULE_META.weekly;
+  const isEmbed = new URLSearchParams(window.location.search).get('embed') === '1' || window.self !== window.top;
+  if (isEmbed) document.body.classList.add('is-embed');
+
+  function subUrl(mod, sub, extra = '') {
+    const qs = new URLSearchParams(extra);
+    if (st.modeId && mod === modName) qs.set('mode', st.modeId);
+    if (isEmbed) qs.set('embed', '1');
+    const qStr = qs.toString();
+    return `/${mod}/${sub}${qStr ? `?${qStr}` : ''}`;
+  }
+
+  function notifyParent(type, payload = {}) {
+    if (isEmbed && window.parent && window.parent !== window) {
+      try { window.parent.postMessage({ type, ...payload }, '*'); } catch (_) { /* ignore */ }
+    }
+  }
 
   const st = {
     lang: localStorage.getItem('qinling_lang') || 'zh-CN',
@@ -142,35 +158,46 @@
   function buildShell() {
     const app = $('#mod-app');
     const modLinks = Object.entries(MODULE_META)
-      .map(([id, info]) => `<a class="mod-sw ${id === modName ? 'active' : ''}" href="/${id}/${pageName}">${labelOf(info)}</a>`)
+      .map(([id, info]) => `<a class="mod-sw ${id === modName ? 'active' : ''}" href="${subUrl(id, pageName)}">${labelOf(info)}</a>`)
       .join('');
     const subLinks = SUBPAGES.map(
-      (sp) => `<a class="sub-tab ${sp.id === pageName ? 'active' : ''}" data-sub="${sp.id}" href="/${modName}/${sp.id}?mode=${encodeURIComponent(st.modeId)}">${labelOf(sp)}</a>`
+      (sp) => `<a class="sub-tab ${sp.id === pageName ? 'active' : ''}" data-sub="${sp.id}" href="${subUrl(modName, sp.id)}">${labelOf(sp)}</a>`
     ).join('');
 
+    const topbarHtml = isEmbed
+      ? ''
+      : `<header class="mod-topbar">
+          <div class="mod-left">
+            <a href="/" class="btn btn-xs">‹ 门户</a>
+            <div class="mod-switcher">${modLinks}</div>
+            <span class="mono-dim">${meta.steps} × ${meta.interval}m</span>
+          </div>
+          <div class="mod-right">
+            <button id="btn-theme-swatch" class="btn btn-xs btn-swatch" type="button" aria-expanded="false" title="14 UI Themes Palette">
+              <span class="swatch-dot-pair"><i></i><i></i></span>
+            </button>
+            <select id="theme-select" class="ctl-select" aria-label="Theme"></select>
+            <select id="lang-select" class="ctl-select" aria-label="Language">
+              <option value="zh-CN">中文</option>
+              <option value="en-US">English</option>
+              <option value="ru-RU">Русский</option>
+            </select>
+            <button id="btn-cmd" class="btn btn-xs" title="Ctrl+K">⌘K</button>
+          </div>
+        </header>`;
+
+    const embedHead = isEmbed
+      ? `<div class="embed-mod-tag"><strong>${labelOf(meta)}</strong><span class="mono-dim">${meta.steps}×${meta.interval}m</span></div>`
+      : '';
+
     app.innerHTML = `
-      <header class="mod-topbar">
-        <div class="mod-left">
-          <a href="/" class="btn btn-xs">‹ 门户</a>
-          <div class="mod-switcher">${modLinks}</div>
-          <span class="mono-dim">${meta.steps} × ${meta.interval}m</span>
-        </div>
-        <div class="mod-right">
-          <button id="btn-theme-swatch" class="btn btn-xs btn-swatch" type="button" aria-expanded="false" title="14 UI Themes Palette">
-            <span class="swatch-dot-pair"><i></i><i></i></span>
-          </button>
-          <select id="theme-select" class="ctl-select" aria-label="Theme"></select>
-          <select id="lang-select" class="ctl-select" aria-label="Language">
-            <option value="zh-CN">中文</option>
-            <option value="en-US">English</option>
-            <option value="ru-RU">Русский</option>
-          </select>
-          <button id="btn-cmd" class="btn btn-xs" title="Ctrl+K">⌘K</button>
-        </div>
-      </header>
+      ${topbarHtml}
 
       <div class="mod-subbar">
-        <nav class="sub-nav">${subLinks}</nav>
+        <div class="inline-tools" style="height:100%">
+          ${embedHead}
+          <nav class="sub-nav">${subLinks}</nav>
+        </div>
         <div class="mode-bar">
           <span class="mode-pill-lbl">计算模式</span>
           <select id="mode-select" class="ctl-select"></select>
@@ -194,29 +221,46 @@
       </div>
     `;
 
-    $('#lang-select').value = st.lang;
-    window.ScheduleTheme?.populateThemeSelect($('#theme-select'), st.lang);
-    window.ScheduleTheme?.mountThemeSwatchButton($('#btn-theme-swatch'), () => st.lang);
+    if (!isEmbed) {
+      $('#lang-select').value = st.lang;
+      window.ScheduleTheme?.populateThemeSelect($('#theme-select'), st.lang);
+      window.ScheduleTheme?.mountThemeSwatchButton($('#btn-theme-swatch'), () => st.lang);
+      $('#lang-select').onchange = (e) => {
+        st.lang = e.target.value;
+        localStorage.setItem('qinling_lang', st.lang);
+        window.location.reload();
+      };
+      const cmd = window.ScheduleTheme?.createCommandPalette(() => [
+        { group: '门户', title: '返回秦岭站主门户', sub: '/', action: () => (window.location.href = '/') },
+        ...['weekly', 'daily', 'intraday'].map((m) => ({
+          group: '模块', title: MODULE_META[m].title, sub: `/${m}/${pageName}`, action: () => (window.location.href = subUrl(m, pageName)),
+        })),
+        ...SUBPAGES.map((sp) => ({
+          group: '子页', title: `${meta.title} · ${sp.zh}`, sub: `/${modName}/${sp.id}`, action: () => (window.location.href = subUrl(modName, sp.id)),
+        })),
+      ]);
+      $('#btn-cmd').onclick = () => cmd?.open();
+    } else {
+      notifyParent('schedule:subpage', { module: modName, subpage: pageName });
+      window.addEventListener('message', (ev) => {
+        const msg = ev.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'schedule:theme' && msg.theme) {
+          window.ScheduleTheme?.applyTheme(msg.theme);
+          if (st.currentMode) renderPage();
+        } else if (msg.type === 'schedule:lang' && msg.lang) {
+          st.lang = msg.lang;
+          localStorage.setItem('qinling_lang', st.lang);
+          window.location.reload();
+        } else if (msg.type === 'schedule:refresh') {
+          loadModes(st.modeId).catch(() => {});
+        }
+      });
+    }
+
     window.addEventListener('schedule:themechange', () => {
       if (st.currentMode) renderPage();
     });
-
-    $('#lang-select').onchange = (e) => {
-      st.lang = e.target.value;
-      localStorage.setItem('qinling_lang', st.lang);
-      window.location.reload();
-    };
-
-    const cmd = window.ScheduleTheme?.createCommandPalette(() => [
-      { group: '门户', title: '返回秦岭站主门户', sub: '/', action: () => (window.location.href = '/') },
-      ...['weekly', 'daily', 'intraday'].map((m) => ({
-        group: '模块', title: MODULE_META[m].title, sub: `/${m}/${pageName}`, action: () => (window.location.href = `/${m}/${pageName}`),
-      })),
-      ...SUBPAGES.map((sp) => ({
-        group: '子页', title: `${meta.title} · ${sp.zh}`, sub: `/${modName}/${sp.id}`, action: () => (window.location.href = `/${modName}/${sp.id}?mode=${encodeURIComponent(st.modeId)}`),
-      })),
-    ]);
-    $('#btn-cmd').onclick = () => cmd?.open();
 
     $('#mode-select').onchange = async (e) => {
       await selectMode(e.target.value);
@@ -305,9 +349,10 @@
     localStorage.setItem(`qinling_mode_${modName}`, st.modeId);
     const url = new URL(window.location.href);
     url.searchParams.set('mode', st.modeId);
+    if (isEmbed) url.searchParams.set('embed', '1');
     window.history.replaceState(null, '', url.toString());
     $$('.sub-tab').forEach((a) => {
-      a.href = `/${modName}/${a.dataset.sub}?mode=${encodeURIComponent(st.modeId)}`;
+      a.href = subUrl(modName, a.dataset.sub);
     });
   }
 
@@ -1209,7 +1254,7 @@
             <span id="live-conn-pill" class="live-pill"><i class="live-dot"></i>LIVE SSE</span>
             <span id="run-live-txt" class="live-txt">就绪 · 启动求解后实时显示 [1/6]~[6/6] 计算进度</span>
           </div>
-          <a href="/${modName}/logs?mode=${encodeURIComponent(st.modeId)}" class="btn btn-xs">打开实时日志台 ›</a>
+          <a href="${subUrl(modName, 'logs')}" class="btn btn-xs">打开实时日志台 ›</a>
         </div>
         <div class="form-grid">
           <label>MILP 求解器<select data-ap="solver">
@@ -1230,7 +1275,7 @@
       <div class="panel">
         <div class="panel-head">
           <h2>计算模式结果矩阵（各模式模型/曲线/参数独立隔离）</h2>
-          <a href="/${modName}/output?mode=${encodeURIComponent(st.modeId)}" class="btn btn-xs">前往输出结果 ›</a>
+          <a href="${subUrl(modName, 'output')}" class="btn btn-xs">前往输出结果 ›</a>
         </div>
         <div class="table-wrap">
           <table class="data-table">
@@ -1269,6 +1314,7 @@
       if (txt) txt.textContent = `[${fmtTime(entry.created_at)}] ${entry.message}`;
       if (entry.event === 'run_completed' && entry.mode_id === st.modeId) {
         toast('MILP 计算完成，已更新结果', 'ok');
+        notifyParent('schedule:data-changed');
         loadModes(st.modeId);
       } else if (entry.event === 'run_failed' && entry.mode_id === st.modeId) {
         toast(entry.message, 'danger');
@@ -1315,7 +1361,7 @@
       try {
         toast(`正在批量运行 ${st.modes.length} 套独立计算模式…`);
         await api(`/api/modules/${modName}/batch-run`, { method: 'POST', body: JSON.stringify({ mode_ids: st.modes.map((m) => m.mode_id) }) });
-        window.location.href = `/${modName}/output?mode=${encodeURIComponent(st.modeId)}&view=compare`;
+        window.location.href = subUrl(modName, 'output', 'view=compare');
       } catch (e) { toast(e.message, 'danger'); }
     };
 
@@ -1632,7 +1678,7 @@
             <h2>历史运行记录（点击行按运行编号过滤日志）</h2>
             ${st.logRunFilter ? `<button id="btn-clr-run" class="btn btn-xs">清除筛选: ${escHtml(st.logRunFilter)}</button>` : ''}
           </div>
-          <a href="/${modName}/output?mode=${encodeURIComponent(st.modeId)}" class="btn btn-xs">查看输出结果 ›</a>
+          <a href="${subUrl(modName, 'output')}" class="btn btn-xs">查看输出结果 ›</a>
         </div>
         <div class="table-wrap" id="runs-host"></div>
       </div>

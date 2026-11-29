@@ -353,6 +353,16 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   overflow: hidden;
 }
 .portal-view.active { display: flex; }
+.module-view { gap: 0; }
+.module-embed-frame {
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  display: block;
+  background: transparent;
+}
 
 .btn {
   height: 28px;
