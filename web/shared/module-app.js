@@ -15,8 +15,7 @@
 
   const SUBPAGES = [
     { id: 'input', zh: '输入数据', en: 'Input Data', ru: 'Входные данные' },
-    { id: 'security', zh: '安全与求解器', en: 'Security & Solver', ru: 'Защита и решатель' },
-    { id: 'run', zh: '启动算法', en: 'Run Solver', ru: 'Запуск MILP' },
+    { id: 'run', zh: '算法与安全', en: 'Solver & Security', ru: 'Алгоритм и защита' },
     { id: 'output', zh: '输出结果', en: 'Outputs & Compare', ru: 'Результаты' },
     { id: 'logs', zh: '控制与日志', en: 'Control & Logs', ru: 'Управл. и журнал' },
   ];
@@ -41,7 +40,8 @@
   const $$ = (s) => [...document.querySelectorAll(s)];
 
   const modName = document.body.dataset.module || 'weekly';
-  const pageName = document.body.dataset.page || 'input';
+  const rawPage = document.body.dataset.page || 'input';
+  const pageName = rawPage === 'security' ? 'run' : rawPage;
   const meta = MODULE_META[modName] || MODULE_META.weekly;
   const rawParams = new URLSearchParams(window.location.search);
   const isEmbed = rawParams.get('embed') === '1' || window.self !== window.top;
@@ -78,6 +78,7 @@
     brushRadius: 2,
     undoStack: [],
     inputSubTab: 'forecast',
+    runSideTab: 'runtime',
     selectedDgIdx: 0,
     outputView: 'single',
     outputChartTab: 'power',
@@ -1191,13 +1192,16 @@
     requestAnimationFrame(drawCurve);
   }
 
-  /* ==================== 子页 2：启动算法（跨层衔接参数 + 异步实时进度条 + 模式矩阵） ==================== */
-  function renderRunPage() {
+  /* ==================== 子页 2：算法与安全（求解参数 + 跨层衔接 + 孤岛安全边界 + 初态/求解器 + 模式结果矩阵） ==================== */
+  async function renderRunPage() {
     closeLogStream();
     const main = $('#mod-main');
     const mode = st.currentMode;
     if (!mode) return;
     const p = mode.algo_params || {};
+    const c = mode.case_data || {};
+    const sec = c.security || {};
+    const rt = mode.runtime_state;
 
     const parentOpts = `<option value="">自动匹配同名/最新</option>` +
       st.parentModes.map((pm) => {
@@ -1205,76 +1209,123 @@
         return `<option value="${pm.mode_id}" ${(p.parent_mode_id || '') === pm.mode_id ? 'selected' : ''}>${escHtml(pm.name)}${hasRun}</option>`;
       }).join('');
 
-    let moduleFields = '';
+    const loadResVal = modName === 'daily' && p.load_reserve_fraction != null ? p.load_reserve_fraction : (sec.load_reserve_fraction ?? 0.10);
+    const windResVal = modName === 'daily' && p.wind_reserve_fraction != null ? p.wind_reserve_fraction : (sec.wind_reserve_fraction ?? 0.14);
+    const pvResVal = modName === 'daily' && p.pv_reserve_fraction != null ? p.pv_reserve_fraction : (sec.pv_reserve_fraction ?? 0.10);
+    const gfRatioVal = modName === 'daily' && p.min_grid_forming_ratio != null ? p.min_grid_forming_ratio : (sec.min_grid_forming_ratio ?? 0.35);
+    const curtPenVal = p.curtailment_penalty != null ? p.curtailment_penalty : (sec.renewable_curtailment_penalty ?? 0.70);
+
+    let moduleRows = '';
+    let guidanceToggle = '';
     if (modName === 'weekly') {
-      moduleFields = `
-        <label>周末储氢目标 (0.05~0.95)<input type="number" step="0.02" data-ap="terminal_h2_fraction" value="${p.terminal_h2_fraction ?? 0.42}"></label>
-        <label>周末 SOC 目标 (0.10~0.95)<input type="number" step="0.02" data-ap="terminal_soc_fraction" value="${p.terminal_soc_fraction ?? 0.50}"></label>
-        <label>储氢偏离权重 (¥/kg)<input type="number" step="5" data-ap="terminal_h2_weight" value="${p.terminal_h2_weight ?? 72}"></label>
-        <label>周柴油预算参考 (L)<input type="number" step="50" data-ap="weekly_diesel_budget_liters" value="${p.weekly_diesel_budget_liters ?? 1200}"></label>
+      moduleRows = `
+        <tr><td>周末储氢目标 (0.05~0.95)</td><td class="cell-edit"><input type="number" step="any" min="0.05" max="0.95" data-ap="terminal_h2_fraction" value="${p.terminal_h2_fraction ?? 0.42}"></td></tr>
+        <tr><td>周末 SOC 目标 (0.10~0.95)</td><td class="cell-edit"><input type="number" step="any" min="0.10" max="0.95" data-ap="terminal_soc_fraction" value="${p.terminal_soc_fraction ?? 0.50}"></td></tr>
+        <tr><td>储氢偏离权重 (¥/kg)</td><td class="cell-edit"><input type="number" step="any" min="0" data-ap="terminal_h2_weight" value="${p.terminal_h2_weight ?? 72}"></td></tr>
+        <tr><td>周柴油预算参考 (L)</td><td class="cell-edit"><input type="number" step="any" min="0" data-ap="weekly_diesel_budget_liters" value="${p.weekly_diesel_budget_liters ?? 1200}"></td></tr>
       `;
     } else if (modName === 'daily') {
-      moduleFields = `
-        <label>目标调度日 (D1–D7)<select data-ap="day_index" data-type="int">${[0, 1, 2, 3, 4, 5, 6].map((d) => `<option value="${d}" ${Number(p.day_index) === d ? 'selected' : ''}>D${d + 1}</option>`).join('')}</select></label>
-        <label>衔接周前模式<select data-ap="parent_mode_id" data-nullable="1">${parentOpts}</select></label>
-        <label>SOC 走廊跟踪权重<input type="number" step="0.2" data-ap="guidance_soc_traj_weight" value="${p.guidance_soc_traj_weight ?? 1.2}"></label>
-        <label>周前储氢引导权重<input type="number" step="5" data-ap="guidance_h2_weight" value="${p.guidance_h2_weight ?? 72}"></label>
-        <label>负荷备用比<input type="number" step="0.01" data-ap="load_reserve_fraction" value="${p.load_reserve_fraction ?? 0.10}"></label>
-        <label>风电波动备用比<input type="number" step="0.01" data-ap="wind_reserve_fraction" value="${p.wind_reserve_fraction ?? 0.14}"></label>
-        <label>光伏波动备用比<input type="number" step="0.01" data-ap="pv_reserve_fraction" value="${p.pv_reserve_fraction ?? 0.10}"></label>
-        <label class="check-field"><input type="checkbox" data-ap="use_weekly_guidance" ${p.use_weekly_guidance !== false ? 'checked' : ''}> 承接周前衔接边界</label>
+      moduleRows = `
+        <tr><td>目标调度日 (D1–D7)</td><td class="cell-edit"><select data-ap="day_index" data-type="int">${[0, 1, 2, 3, 4, 5, 6].map((d) => `<option value="${d}" ${Number(p.day_index) === d ? 'selected' : ''}>D${d + 1}</option>`).join('')}</select></td></tr>
+        <tr><td>衔接周前模式</td><td class="cell-edit"><select data-ap="parent_mode_id" data-nullable="1">${parentOpts}</select></td></tr>
+        <tr><td>SOC 走廊跟踪权重</td><td class="cell-edit"><input type="number" step="any" min="0" data-ap="guidance_soc_traj_weight" value="${p.guidance_soc_traj_weight ?? 1.2}"></td></tr>
+        <tr><td>周前储氢引导权重</td><td class="cell-edit"><input type="number" step="any" min="0" data-ap="guidance_h2_weight" value="${p.guidance_h2_weight ?? 72}"></td></tr>
       `;
+      guidanceToggle = `<label class="toggle-chip ${p.use_weekly_guidance !== false ? 'is-on' : ''}"><input type="checkbox" data-ap="use_weekly_guidance" ${p.use_weekly_guidance !== false ? 'checked' : ''}>承接周前边界</label>`;
     } else {
-      moduleFields = `
-        <label>滚动方式<select data-ap="execution_mode"><option value="single" ${p.execution_mode === 'single' ? 'selected' : ''}>单步滚动（16→1）</option><option value="rolling_sim" ${p.execution_mode === 'rolling_sim' ? 'selected' : ''}>多步闭环仿真</option></select></label>
-        <label>衔接日前模式<select data-ap="parent_mode_id" data-nullable="1">${parentOpts}</select></label>
-        <label>起始步索引 (0~95)<input type="number" step="1" data-ap="start_step" data-type="int" value="${p.start_step ?? 0}"></label>
-        <label>闭环滚动步数<input type="number" step="1" data-ap="rolling_steps" data-type="int" value="${p.rolling_steps ?? 8}"></label>
-        <label>柴发基线偏离权重<input type="number" step="0.05" data-ap="baseline_deviation_weight" value="${p.baseline_deviation_weight ?? 0.30}"></label>
-        <label>SOC 轨迹跟踪权重<input type="number" step="0.2" data-ap="guidance_soc_traj_weight" value="${p.guidance_soc_traj_weight ?? 1.5}"></label>
-        <label>风电扰动 (-0.5~0.5)<input type="number" step="0.05" data-ap="wind_perturbation_pct" value="${p.wind_perturbation_pct ?? 0}"></label>
-        <label>光伏扰动 (-0.5~0.5)<input type="number" step="0.05" data-ap="pv_perturbation_pct" value="${p.pv_perturbation_pct ?? 0}"></label>
-        <label>负荷扰动 (-0.3~0.3)<input type="number" step="0.05" data-ap="demand_perturbation_pct" value="${p.demand_perturbation_pct ?? 0}"></label>
-        <label class="check-field"><input type="checkbox" data-ap="use_daily_guidance" ${p.use_daily_guidance !== false ? 'checked' : ''}> 承接日前衔接轨迹</label>
+      moduleRows = `
+        <tr><td>滚动方式</td><td class="cell-edit"><select data-ap="execution_mode"><option value="single" ${p.execution_mode === 'single' ? 'selected' : ''}>单步滚动 (16→1)</option><option value="rolling_sim" ${p.execution_mode === 'rolling_sim' ? 'selected' : ''}>多步闭环仿真</option></select></td></tr>
+        <tr><td>衔接日前模式</td><td class="cell-edit"><select data-ap="parent_mode_id" data-nullable="1">${parentOpts}</select></td></tr>
+        <tr><td>起始步索引 (0~95)</td><td class="cell-edit"><input type="number" step="1" min="0" max="95" data-ap="start_step" data-type="int" value="${p.start_step ?? 0}"></td></tr>
+        <tr><td>闭环滚动步数</td><td class="cell-edit"><input type="number" step="1" min="1" max="96" data-ap="rolling_steps" data-type="int" value="${p.rolling_steps ?? 8}"></td></tr>
+        <tr><td>柴发基线偏离权重</td><td class="cell-edit"><input type="number" step="any" min="0" data-ap="baseline_deviation_weight" value="${p.baseline_deviation_weight ?? 0.30}"></td></tr>
+        <tr><td>SOC 轨迹跟踪权重</td><td class="cell-edit"><input type="number" step="any" min="0" data-ap="guidance_soc_traj_weight" value="${p.guidance_soc_traj_weight ?? 1.5}"></td></tr>
+        <tr><td>风/光/荷扰动系数</td><td class="cell-edit"><div class="triple-edit"><input type="number" step="any" min="-0.5" max="0.5" title="风电扰动" data-ap="wind_perturbation_pct" value="${p.wind_perturbation_pct ?? 0}"><input type="number" step="any" min="-0.5" max="0.5" title="光伏扰动" data-ap="pv_perturbation_pct" value="${p.pv_perturbation_pct ?? 0}"><input type="number" step="any" min="-0.3" max="0.3" title="负荷扰动" data-ap="demand_perturbation_pct" value="${p.demand_perturbation_pct ?? 0}"></div></td></tr>
       `;
+      guidanceToggle = `<label class="toggle-chip ${p.use_daily_guidance !== false ? 'is-on' : ''}"><input type="checkbox" data-ap="use_daily_guidance" ${p.use_daily_guidance !== false ? 'checked' : ''}>承接日前轨迹</label>`;
     }
 
     main.innerHTML = `
-      <div class="panel">
-        <div class="panel-head">
-          <h2>${meta.title} · [${escHtml(mode.name)}] 算法参数与跨层衔接</h2>
-          <div class="inline-tools">
-            <button id="btn-save-algo" class="btn btn-xs">保存参数</button>
-            <button id="btn-run-one" class="btn btn-primary btn-xs">启动当前模式 MILP</button>
-            <button id="btn-run-all" class="btn btn-xs">批量运行全部模式</button>
-          </div>
+      <div class="run-action-bar">
+        <div class="inline-tools" style="min-width:0;flex:1">
+          <span id="live-conn-pill" class="live-pill"><i class="live-dot"></i>LIVE SSE</span>
+          <span id="run-live-txt" class="live-txt">就绪 · ${meta.title} [${escHtml(mode.name)}]</span>
+          <a href="${subUrl(modName, 'logs')}" class="btn btn-xs">日志台 ›</a>
         </div>
-        <div class="inline-live-bar">
-          <div class="inline-tools" style="min-width:0">
-            <span id="live-conn-pill" class="live-pill"><i class="live-dot"></i>LIVE SSE</span>
-            <span id="run-live-txt" class="live-txt">就绪 · 启动求解后实时显示 [1/6]~[6/6] 计算进度</span>
-          </div>
-          <a href="${subUrl(modName, 'logs')}" class="btn btn-xs">打开实时日志台 ›</a>
-        </div>
-        <div class="form-grid">
-          <label>MILP 求解器<select data-ap="solver">
-            <option value="highs" ${p.solver === 'highs' ? 'selected' : ''}>HiGHS</option>
-            <option value="cplex" ${p.solver === 'cplex' ? 'selected' : ''}>CPLEX</option>
-            <option value="cbc" ${p.solver === 'cbc' ? 'selected' : ''}>CBC</option>
-          </select></label>
-          <label>求解时限 (s)<input type="number" step="5" data-ap="time_limit_seconds" value="${p.time_limit_seconds ?? 30}"></label>
-          <label>MIP Gap<input type="number" step="0.005" data-ap="mip_gap" value="${p.mip_gap ?? 0.015}"></label>
-          <label>弃电惩罚 (¥/kWh)<input type="number" step="0.05" data-ap="curtailment_penalty" value="${p.curtailment_penalty ?? 0.7}"></label>
-          <label class="check-field"><input type="checkbox" data-ap="enable_hydrogen" ${p.enable_hydrogen !== false ? 'checked' : ''}> 启用氢能系统</label>
-          <label class="check-field"><input type="checkbox" data-ap="enable_battery" ${p.enable_battery !== false ? 'checked' : ''}> 启用电化学储能</label>
-          <label class="check-field"><input type="checkbox" data-ap="enable_flexible_loads" ${p.enable_flexible_loads !== false ? 'checked' : ''}> 启用柔性负荷</label>
-          ${moduleFields}
+        <div class="inline-tools">
+          <button id="btn-save-algo" class="btn btn-xs">保存配置</button>
+          <button id="btn-run-one" class="btn btn-primary btn-xs">启动当前模式 MILP</button>
+          <button id="btn-run-all" class="btn btn-xs">批量求解全部</button>
         </div>
       </div>
-      <div class="h-resizer" data-split-key="mod_${modName}_run" data-default-top="50"></div>
+
+      <div class="run-top-split">
+        <div class="panel run-cfg-panel">
+          <div class="run-toggle-bar">
+            <span class="mono-dim" style="margin-right:4px">启用子系统</span>
+            <label class="toggle-chip ${p.enable_hydrogen !== false ? 'is-on' : ''}"><input type="checkbox" data-ap="enable_hydrogen" ${p.enable_hydrogen !== false ? 'checked' : ''}>氢能系统</label>
+            <label class="toggle-chip ${p.enable_battery !== false ? 'is-on' : ''}"><input type="checkbox" data-ap="enable_battery" ${p.enable_battery !== false ? 'checked' : ''}>电化学储能</label>
+            <label class="toggle-chip ${p.enable_flexible_loads !== false ? 'is-on' : ''}"><input type="checkbox" data-ap="enable_flexible_loads" ${p.enable_flexible_loads !== false ? 'checked' : ''}>柔性负荷</label>
+            ${guidanceToggle}
+          </div>
+          <div class="run-kv-grid">
+            <div class="kv-card">
+              <div class="kv-head"><h2>求解器与跨层衔接</h2><span class="mono-dim">${meta.steps}×${meta.interval}m</span></div>
+              <div class="table-wrap">
+                <table class="data-table edit-table kv-table">
+                  <tbody>
+                    <tr><td>MILP 求解器</td><td class="cell-edit"><select data-ap="solver">
+                      <option value="highs" ${p.solver === 'highs' ? 'selected' : ''}>HiGHS</option>
+                      <option value="cplex" ${p.solver === 'cplex' ? 'selected' : ''}>CPLEX</option>
+                      <option value="cbc" ${p.solver === 'cbc' ? 'selected' : ''}>CBC</option>
+                    </select></td></tr>
+                    <tr><td>求解时限 (s)</td><td class="cell-edit"><input type="number" step="any" min="1" max="300" data-ap="time_limit_seconds" value="${p.time_limit_seconds ?? 30}"></td></tr>
+                    <tr><td>MIP Gap</td><td class="cell-edit"><input type="number" step="any" min="0" max="0.2" data-ap="mip_gap" value="${p.mip_gap ?? 0.015}"></td></tr>
+                    ${moduleRows}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="kv-card">
+              <div class="kv-head"><h2>孤岛安全边界</h2><span class="mono-dim">本模式独立存储</span></div>
+              <div class="table-wrap">
+                <table class="data-table edit-table kv-table">
+                  <tbody>
+                    <tr><td>运行模式</td><td class="cell-edit"><select id="sec-islanded">
+                      <option value="true" ${c.grid?.islanded !== false ? 'selected' : ''}>孤岛模式</option>
+                      <option value="false" ${c.grid?.islanded === false ? 'selected' : ''}>并网联络</option>
+                    </select></td></tr>
+                    <tr><td>负荷备用比</td><td class="cell-edit"><input id="sec-load-res" type="number" step="any" min="0" max="0.5" value="${loadResVal}"></td></tr>
+                    <tr><td>风电波动备用比</td><td class="cell-edit"><input id="sec-wind-res" type="number" step="any" min="0" max="0.5" value="${windResVal}"></td></tr>
+                    <tr><td>光伏波动备用比</td><td class="cell-edit"><input id="sec-pv-res" type="number" step="any" min="0" max="0.5" value="${pvResVal}"></td></tr>
+                    <tr><td>构网容量占比</td><td class="cell-edit"><input id="sec-gf-ratio" type="number" step="any" min="0" max="1" value="${gfRatioVal}"></td></tr>
+                    <tr><td>最小构网功率 (kW)</td><td class="cell-edit"><input id="sec-gf-kw" type="number" step="any" min="0" value="${sec.min_grid_forming_kw ?? 80}"></td></tr>
+                    <tr><td>弃电惩罚 (¥/kWh)</td><td class="cell-edit"><input id="sec-curt-pen" type="number" step="any" min="0" value="${curtPenVal}"></td></tr>
+                    <tr><td>失负荷惩罚 (¥/kWh)</td><td class="cell-edit"><input id="sec-ll-pen" type="number" step="any" min="0" value="${sec.lost_load_penalty ?? 20000}"></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="panel run-side-panel">
+          <div class="panel-head">
+            <div class="seg-group" id="run-side-seg">
+              <button class="seg ${st.runSideTab === 'runtime' ? 'active' : ''}" data-rstab="runtime">设备初态</button>
+              <button class="seg ${st.runSideTab === 'solvers' ? 'active' : ''}" data-rstab="solvers">求解器</button>
+            </div>
+            <button id="btn-sec-reset-rt" class="btn btn-danger btn-xs" ${st.runSideTab === 'runtime' ? '' : 'hidden'}>重置初态</button>
+          </div>
+          <div class="table-wrap" id="run-side-host"></div>
+        </aside>
+      </div>
+
+      <div class="h-resizer" data-split-key="mod_${modName}_run" data-default-top="56"></div>
+
       <div class="panel">
         <div class="panel-head">
-          <h2>计算模式结果矩阵（各模式模型/曲线/参数独立隔离）</h2>
+          <h2>计算模式结果矩阵</h2>
           <a href="${subUrl(modName, 'output')}" class="btn btn-xs">前往输出结果 ›</a>
         </div>
         <div class="table-wrap">
@@ -1309,6 +1360,62 @@
       </div>
     `;
 
+    $$('.toggle-chip input[type="checkbox"]').forEach((chk) => {
+      chk.onchange = () => chk.closest('.toggle-chip')?.classList.toggle('is-on', chk.checked);
+    });
+
+    let solversCache = null;
+    const renderSideTab = async () => {
+      const host = $('#run-side-host');
+      const rstBtn = $('#btn-sec-reset-rt');
+      if (rstBtn) rstBtn.hidden = st.runSideTab !== 'runtime';
+      if (st.runSideTab === 'runtime') {
+        if (rt) {
+          const rows = [`<tr><td>步索引</td><td>—</td><td class="num">${rt.step_index ?? 0}</td></tr>`];
+          Object.entries(rt.battery_soc || {}).forEach(([id, v]) => rows.push(`<tr><td>${escHtml(id)}</td><td><span class="pill pill-ok">SOC</span></td><td class="num">${(Number(v) * 100).toFixed(1)}%</td></tr>`));
+          Object.entries(rt.hydrogen_level_kg || {}).forEach(([id, v]) => rows.push(`<tr><td>${escHtml(id)}</td><td><span class="pill pill-info">H2</span></td><td class="num">${Number(v).toFixed(2)} kg</td></tr>`));
+          Object.entries(rt.generator_on || {}).forEach(([id, on]) => rows.push(`<tr><td>${escHtml(id)}</td><td><span class="pill ${on ? 'pill-warn' : 'pill-ok'}">${on ? 'ON' : 'OFF'}</span></td><td class="num">${Number(rt.generator_power_kw?.[id] || 0).toFixed(1)} kW</td></tr>`));
+          host.innerHTML = `<table class="data-table"><thead><tr><th>设备</th><th>项</th><th class="num">初值</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+        } else {
+          host.innerHTML = '<table class="data-table"><thead><tr><th>设备</th><th>项</th><th class="num">初值</th></tr></thead><tbody><tr><td colspan="3">—</td></tr></tbody></table>';
+        }
+      } else {
+        try {
+          if (!solversCache) solversCache = await api('/api/solver');
+          host.innerHTML = `<table class="data-table">
+            <thead><tr><th>求解器</th><th>状态</th><th>说明</th></tr></thead>
+            <tbody>${Object.entries(solversCache).map(([n, info]) => `<tr>
+              <td><strong>${n.toUpperCase()}</strong></td>
+              <td><span class="pill ${info.available ? 'pill-ok' : 'pill-danger'}">${info.available ? 'OK' : 'N/A'}</span></td>
+              <td class="mono-dim" title="${escHtml(info.executable || info.message)}">${escHtml(info.message)}</td>
+            </tr>`).join('')}</tbody></table>`;
+        } catch (_) {
+          host.innerHTML = '<div style="padding:12px;color:var(--text-secondary)">—</div>';
+        }
+      }
+    };
+
+    $$('#run-side-seg .seg').forEach((b) => {
+      b.onclick = () => {
+        st.runSideTab = b.dataset.rstab;
+        $$('#run-side-seg .seg').forEach((x) => x.classList.toggle('active', x === b));
+        renderSideTab();
+      };
+    });
+
+    $('#btn-sec-reset-rt').onclick = () => {
+      showModal({
+        title: `重置 ${meta.title} 初态`,
+        danger: true,
+        bodyHtml: `<div>确认仅重置 <strong>${meta.title} · ${escHtml(mode.name)}</strong> 的设备初始状态？其他模块与模式不受影响。</div>`,
+        onOk: async () => {
+          await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}/runtime-state/reset`, { method: 'POST' });
+          await selectMode(st.modeId);
+          toast('已重置本模式设备初态', 'ok');
+        },
+      });
+    };
+
     openLogStream((entry) => {
       const txt = $('#run-live-txt');
       if (txt) txt.textContent = `[${fmtTime(entry.created_at)}] ${entry.message}`;
@@ -1321,27 +1428,48 @@
       }
     });
 
-    const collectAlgoParams = () => {
-      const next = { ...p };
+    const collectPayload = () => {
+      const nextAlgo = { ...p };
       $$('[data-ap]').forEach((el) => {
         const key = el.dataset.ap;
-        if (el.type === 'checkbox') next[key] = el.checked;
-        else if (el.dataset.nullable) next[key] = el.value ? el.value : null;
-        else if (el.dataset.type === 'int') next[key] = parseInt(el.value, 10) || 0;
-        else if (el.type === 'number') next[key] = Number(el.value);
-        else next[key] = el.value;
+        if (el.type === 'checkbox') nextAlgo[key] = el.checked;
+        else if (el.dataset.nullable) nextAlgo[key] = el.value ? el.value : null;
+        else if (el.dataset.type === 'int') nextAlgo[key] = parseInt(el.value, 10) || 0;
+        else if (el.type === 'number') nextAlgo[key] = Number(el.value);
+        else nextAlgo[key] = el.value;
       });
-      return next;
+      const nextCase = JSON.parse(JSON.stringify(c));
+      if (!nextCase.grid) nextCase.grid = {};
+      if (!nextCase.security) nextCase.security = {};
+      nextCase.grid.islanded = $('#sec-islanded').value === 'true';
+      nextCase.security.load_reserve_fraction = Number($('#sec-load-res').value);
+      nextCase.security.wind_reserve_fraction = Number($('#sec-wind-res').value);
+      nextCase.security.pv_reserve_fraction = Number($('#sec-pv-res').value);
+      nextCase.security.min_grid_forming_ratio = Number($('#sec-gf-ratio').value);
+      nextCase.security.min_grid_forming_kw = Number($('#sec-gf-kw').value);
+      nextCase.security.renewable_curtailment_penalty = Number($('#sec-curt-pen').value);
+      nextCase.security.lost_load_penalty = Number($('#sec-ll-pen').value);
+
+      // 消除重复字段：统一将弃电惩罚与日前备用比同步到 algo_params
+      nextAlgo.curtailment_penalty = nextCase.security.renewable_curtailment_penalty;
+      if (modName === 'daily') {
+        nextAlgo.load_reserve_fraction = nextCase.security.load_reserve_fraction;
+        nextAlgo.wind_reserve_fraction = nextCase.security.wind_reserve_fraction;
+        nextAlgo.pv_reserve_fraction = nextCase.security.pv_reserve_fraction;
+        nextAlgo.min_grid_forming_ratio = nextCase.security.min_grid_forming_ratio;
+      }
+      return { algo_params: nextAlgo, case_data: nextCase };
     };
 
     $('#btn-save-algo').onclick = async () => {
       try {
         await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}`, {
           method: 'PUT',
-          body: JSON.stringify({ algo_params: collectAlgoParams() }),
+          body: JSON.stringify(collectPayload()),
         });
+        notifyParent('schedule:data-changed');
         await loadModes(st.modeId);
-        toast('算法参数已保存', 'ok');
+        toast(`已保存 [${meta.title} / ${mode.name}] 算法与安全配置`, 'ok');
       } catch (e) { toast(e.message, 'danger'); }
     };
 
@@ -1349,7 +1477,7 @@
       try {
         await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}`, {
           method: 'PUT',
-          body: JSON.stringify({ algo_params: collectAlgoParams() }),
+          body: JSON.stringify(collectPayload()),
         });
         const job = await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}/run-async`, { method: 'POST' });
         st.activeJobId = job.job_id;
@@ -1377,6 +1505,7 @@
     });
 
     window.ScheduleTheme?.initVerticalSplitters();
+    await renderSideTab();
   }
 
   /* ==================== 子页 3：输出结果（6电功率+储能SOC + 5氢能曲线 + 6核心电量/成本KPI + 衔接对照） ==================== */
@@ -1391,44 +1520,51 @@
     const cm = rec?.coordination_metrics || {};
     const totalLoadKwh = em ? (em.total_load_kwh > 0 ? em.total_load_kwh : (em.total_demand_kwh + em.total_flexible_load_kwh)) : 0;
 
-    const kpiHtml = rec && em
-      ? `<div class="kpi-strip">
-          <div class="kpi-item"><span>负荷电量</span><strong>${totalLoadKwh.toFixed(1)}</strong><small>kWh</small></div>
-          <div class="kpi-item"><span>新能源电量</span><strong>${em.total_renewable_used_kwh.toFixed(1)}</strong><small>kWh</small></div>
-          <div class="kpi-item"><span>柴发电量</span><strong>${em.diesel_generation_kwh.toFixed(1)}</strong><small>kWh</small></div>
-          <div class="kpi-item"><span>柴油消耗</span><strong>${rec.fuel_summary.total_liters.toFixed(2)}</strong><small>L</small></div>
-          <div class="kpi-item"><span>新能源弃电</span><strong>${em.total_renewable_curtailed_kwh.toFixed(1)}</strong><small>kWh</small></div>
-          <div class="kpi-item"><span>运行成本</span><strong>¥${Number(em.operating_cost_cny || 0).toFixed(1)}</strong></div>
-          ${cm.linked ? `<div class="kpi-item"><span>衔接${cm.parent_module === 'weekly' ? '周前' : '日前'}</span><span class="pill pill-info">SOC差 ${Number(cm.terminal_soc_err_pct || 0) >= 0 ? '+' : ''}${Number(cm.terminal_soc_err_pct || 0).toFixed(1)}%</span></div>` : ''}
-          <div class="kpi-item"><span>安全</span><span class="pill ${rec.security_report.passed ? 'pill-ok' : 'pill-danger'}">${rec.security_report.passed ? 'PASS' : 'ALERT'}</span></div>
-        </div>`
+    const kpiRailHtml = rec && em
+      ? `<aside class="output-kpi-rail" aria-label="核心运行指标">
+          <div class="kpi-rail-head"><h2>核心指标</h2></div>
+          <div class="kpi-rail-list">
+            <div class="kpi-rail-item"><span>负荷电量</span><div class="kpi-rail-val"><strong>${totalLoadKwh.toFixed(1)}</strong><small>kWh</small></div></div>
+            <div class="kpi-rail-item"><span>新能源电量</span><div class="kpi-rail-val"><strong>${em.total_renewable_used_kwh.toFixed(1)}</strong><small>kWh</small></div></div>
+            <div class="kpi-rail-item"><span>柴发电量</span><div class="kpi-rail-val"><strong>${em.diesel_generation_kwh.toFixed(1)}</strong><small>kWh</small></div></div>
+            <div class="kpi-rail-item"><span>柴油消耗</span><div class="kpi-rail-val"><strong>${rec.fuel_summary.total_liters.toFixed(2)}</strong><small>L</small></div></div>
+            <div class="kpi-rail-item"><span>新能源弃电</span><div class="kpi-rail-val"><strong>${em.total_renewable_curtailed_kwh.toFixed(1)}</strong><small>kWh</small></div></div>
+            <div class="kpi-rail-item"><span>运行成本</span><div class="kpi-rail-val"><strong>¥${Number(em.operating_cost_cny || 0).toFixed(1)}</strong></div></div>
+            ${cm.linked ? `<div class="kpi-rail-item"><span>衔接${cm.parent_module === 'weekly' ? '周前' : '日前'}</span><div class="kpi-rail-val"><span class="pill pill-info">SOC ${Number(cm.terminal_soc_err_pct || 0) >= 0 ? '+' : ''}${Number(cm.terminal_soc_err_pct || 0).toFixed(1)}%</span></div></div>` : ''}
+            <div class="kpi-rail-item"><span>安全校核</span><div class="kpi-rail-val"><span class="pill ${rec.security_report.passed ? 'pill-ok' : 'pill-danger'}">${rec.security_report.passed ? 'PASS' : 'ALERT'}</span></div></div>
+          </div>
+        </aside>`
       : '';
 
     main.innerHTML = `
-      ${kpiHtml}
-      <div class="panel" id="out-top-panel">
-        <div class="panel-head">
-          <div class="inline-tools">
-            <div class="seg-group" id="out-view-seg">
-              <button class="seg ${st.outputView === 'single' ? 'active' : ''}" data-ov="single">单模式输出结果</button>
-              <button class="seg ${st.outputView === 'compare' ? 'active' : ''}" data-ov="compare">多计算模式对比</button>
+      <div class="output-layout">
+        <div class="output-main-col">
+          <div class="panel" id="out-top-panel">
+            <div class="panel-head">
+              <div class="inline-tools">
+                <div class="seg-group" id="out-view-seg">
+                  <button class="seg ${st.outputView === 'single' ? 'active' : ''}" data-ov="single">单模式输出结果</button>
+                  <button class="seg ${st.outputView === 'compare' ? 'active' : ''}" data-ov="compare">多计算模式对比</button>
+                </div>
+                <div id="out-extra-tools" class="inline-tools"></div>
+              </div>
+              <div class="inline-tools">
+                <button id="btn-out-run" class="btn btn-primary btn-xs">重算当前模式</button>
+                <button id="btn-out-batch" class="btn btn-xs">批量求解全部模式</button>
+              </div>
             </div>
-            <div id="out-extra-tools" class="inline-tools"></div>
+            <div class="canvas-wrap"><canvas id="cv-output"></canvas></div>
           </div>
-          <div class="inline-tools">
-            <button id="btn-out-run" class="btn btn-primary btn-xs">重算当前模式</button>
-            <button id="btn-out-batch" class="btn btn-xs">批量求解全部模式</button>
+          <div class="h-resizer" data-split-key="mod_${modName}_output" data-default-top="56"></div>
+          <div class="panel" id="out-bot-panel">
+            <div class="panel-head">
+              <h2 id="out-tbl-title">调度明细</h2>
+              <div id="out-tbl-tools" class="inline-tools"></div>
+            </div>
+            <div class="table-wrap" id="out-tbl-host"></div>
           </div>
         </div>
-        <div class="canvas-wrap"><canvas id="cv-output"></canvas></div>
-      </div>
-      <div class="h-resizer" data-split-key="mod_${modName}_output" data-default-top="56"></div>
-      <div class="panel" id="out-bot-panel">
-        <div class="panel-head">
-          <h2 id="out-tbl-title">调度明细</h2>
-          <div id="out-tbl-tools" class="inline-tools"></div>
-        </div>
-        <div class="table-wrap" id="out-tbl-host"></div>
+        ${kpiRailHtml}
       </div>
     `;
 
@@ -1641,114 +1777,7 @@
     await drawOutput();
   }
 
-  /* ==================== 子页 2：安全与求解器（本模块当前模式独立安全边界 + 求解器状态 + 独立初态） ==================== */
-  async function renderSecurityPage() {
-    closeLogStream();
-    const main = $('#mod-main');
-    const mode = st.currentMode;
-    if (!mode) return;
-    const c = mode.case_data;
-    const sec = c.security || {};
-    const rt = mode.runtime_state;
-
-    main.innerHTML = `
-      <div class="panel">
-        <div class="panel-head">
-          <h2>${meta.title} · [${escHtml(mode.name)}] 独立安全边界与运行模式</h2>
-          <div class="inline-tools">
-            <button id="btn-sec-save" class="btn btn-primary btn-xs">保存本模式安全参数</button>
-          </div>
-        </div>
-        <div class="form-grid">
-          <label>运行模式<select id="sec-islanded">
-            <option value="true" ${c.grid?.islanded !== false ? 'selected' : ''}>孤岛模式</option>
-            <option value="false" ${c.grid?.islanded === false ? 'selected' : ''}>并网联络</option>
-          </select></label>
-          <label>负荷备用比<input id="sec-load-res" type="number" step="any" min="0" max="0.5" value="${sec.load_reserve_fraction ?? 0.10}"></label>
-          <label>风电波动备用比<input id="sec-wind-res" type="number" step="any" min="0" max="0.5" value="${sec.wind_reserve_fraction ?? 0.14}"></label>
-          <label>光伏波动备用比<input id="sec-pv-res" type="number" step="any" min="0" max="0.5" value="${sec.pv_reserve_fraction ?? 0.10}"></label>
-          <label>构网容量占比<input id="sec-gf-ratio" type="number" step="any" min="0" max="1" value="${sec.min_grid_forming_ratio ?? 0.35}"></label>
-          <label>最小构网功率 (kW)<input id="sec-gf-kw" type="number" step="any" min="0" value="${sec.min_grid_forming_kw ?? 80}"></label>
-          <label>弃电惩罚 (¥/kWh)<input id="sec-curt-pen" type="number" step="any" min="0" value="${sec.renewable_curtailment_penalty ?? 0.70}"></label>
-          <label>失负荷惩罚 (¥/kWh)<input id="sec-ll-pen" type="number" step="any" min="0" value="${sec.lost_load_penalty ?? 20000}"></label>
-        </div>
-      </div>
-      <div class="h-resizer" data-split-key="mod_${modName}_security" data-default-top="38"></div>
-      <div class="dg-split" style="flex:1;min-height:0;padding-top:0">
-        <div class="panel">
-          <div class="panel-head"><h2>严格 MILP 求解器状态</h2></div>
-          <div class="table-wrap" id="sec-solvers-host"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-head">
-            <h2>${meta.title} · 本模式独立设备初态</h2>
-            <button id="btn-sec-reset-rt" class="btn btn-danger btn-xs">重置本模式初态</button>
-          </div>
-          <div class="table-wrap" id="sec-rt-host"></div>
-        </div>
-      </div>
-    `;
-
-    try {
-      const solvers = await api('/api/solver');
-      $('#sec-solvers-host').innerHTML = `<table class="data-table">
-        <thead><tr><th>求解器</th><th>状态</th><th>接口</th><th>诊断</th></tr></thead>
-        <tbody>${Object.entries(solvers).map(([n, info]) => `<tr>
-          <td><strong>${n.toUpperCase()}</strong></td>
-          <td><span class="pill ${info.available ? 'pill-ok' : 'pill-danger'}">${info.available ? 'OK' : 'N/A'}</span></td>
-          <td class="mono-dim">${escHtml(info.executable || '—')}</td>
-          <td>${escHtml(info.message)}</td>
-        </tr>`).join('')}</tbody></table>`;
-    } catch (_) {
-      $('#sec-solvers-host').innerHTML = '<div style="padding:12px;color:var(--text-secondary)">—</div>';
-    }
-
-    if (rt) {
-      const rows = [`<tr><td>步索引</td><td>—</td><td class="num">${rt.step_index ?? 0}</td></tr>`];
-      Object.entries(rt.battery_soc || {}).forEach(([id, v]) => rows.push(`<tr><td>${escHtml(id)} SOC</td><td><span class="pill pill-ok">BESS</span></td><td class="num">${(Number(v) * 100).toFixed(2)}%</td></tr>`));
-      Object.entries(rt.hydrogen_level_kg || {}).forEach(([id, v]) => rows.push(`<tr><td>${escHtml(id)} H2</td><td><span class="pill pill-info">TANK</span></td><td class="num">${Number(v).toFixed(2)} kg</td></tr>`));
-      Object.entries(rt.generator_on || {}).forEach(([id, on]) => rows.push(`<tr><td>${escHtml(id)}</td><td><span class="pill ${on ? 'pill-warn' : 'pill-ok'}">${on ? 'ON' : 'OFF'}</span></td><td class="num">${Number(rt.generator_power_kw?.[id] || 0).toFixed(1)} kW</td></tr>`));
-      $('#sec-rt-host').innerHTML = `<table class="data-table"><thead><tr><th>设备</th><th>状态</th><th class="num">初态值</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
-    } else {
-      $('#sec-rt-host').innerHTML = '<table class="data-table"><thead><tr><th>设备</th><th>状态</th><th class="num">初态值</th></tr></thead><tbody><tr><td colspan="3">—</td></tr></tbody></table>';
-    }
-
-    $('#btn-sec-save').onclick = async () => {
-      try {
-        c.grid.islanded = $('#sec-islanded').value === 'true';
-        c.security.load_reserve_fraction = Number($('#sec-load-res').value);
-        c.security.wind_reserve_fraction = Number($('#sec-wind-res').value);
-        c.security.pv_reserve_fraction = Number($('#sec-pv-res').value);
-        c.security.min_grid_forming_ratio = Number($('#sec-gf-ratio').value);
-        c.security.min_grid_forming_kw = Number($('#sec-gf-kw').value);
-        c.security.renewable_curtailment_penalty = Number($('#sec-curt-pen').value);
-        c.security.lost_load_penalty = Number($('#sec-ll-pen').value);
-        await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}`, {
-          method: 'PUT',
-          body: JSON.stringify({ case_data: c }),
-        });
-        notifyParent('schedule:data-changed');
-        toast(`已保存 [${meta.title} / ${mode.name}] 独立安全参数`, 'ok');
-      } catch (e) { toast(e.message, 'danger'); }
-    };
-
-    $('#btn-sec-reset-rt').onclick = () => {
-      showModal({
-        title: `重置 ${meta.title} 初态`,
-        danger: true,
-        bodyHtml: `<div>确认仅重置 <strong>${meta.title} · ${escHtml(mode.name)}</strong> 的设备初始状态？其他模块与模式不受影响。</div>`,
-        onOk: async () => {
-          await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}/runtime-state/reset`, { method: 'POST' });
-          await selectMode(st.modeId);
-          toast('已重置本模式设备初态', 'ok');
-        },
-      });
-    };
-
-    window.ScheduleTheme?.initVerticalSplitters();
-  }
-
-  /* ==================== 子页 5：控制与日志（本模块独立发布/暂停/回退 + SSE 实时计算日志 + 历史运行记录） ==================== */
+  /* ==================== 子页 4：控制与日志（本模块独立发布/暂停/回退 + SSE 实时计算日志 + 历史运行记录） ==================== */
   async function renderLogsPage() {
     closeLogStream();
     const main = $('#mod-main');
@@ -1956,7 +1985,6 @@
 
   function renderPage() {
     if (pageName === 'input') renderInputPage();
-    else if (pageName === 'security') renderSecurityPage();
     else if (pageName === 'run') renderRunPage();
     else if (pageName === 'output') renderOutputPage();
     else renderLogsPage();

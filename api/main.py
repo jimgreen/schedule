@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .routes import router
@@ -52,9 +52,11 @@ def engineering_console():
 
 @app.get("/{module}/{subpage}", include_in_schema=False)
 def module_subpage(module: str, subpage: str):
-    """周前 / 日前 / 日内 3 模块 × 4 子目录独立子页面（input/run/output/logs）。"""
+    """周前 / 日前 / 日内 3 模块 × 4 子目录独立子页面（input/run/output/logs；security 自动跳转至 run）。"""
     if module not in VALID_MODULES or subpage not in VALID_SUBPAGES:
         raise HTTPException(status_code=404, detail=f"未知模块子页面: /{module}/{subpage}")
+    if subpage == "security":
+        return RedirectResponse(url=f"/{module}/run", status_code=307)
     page_path = WEB_DIR / module / subpage / "index.html"
     if not page_path.exists():
         raise HTTPException(status_code=404, detail=f"子页面文件缺失: {page_path}")

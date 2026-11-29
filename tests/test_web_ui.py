@@ -115,11 +115,11 @@ def test_console_exposes_fuel_curve_and_links_to_shared_layer():
     assert "initVerticalSplitters" in shared_js
 
 
-def test_15_module_subpages_editable_curve_and_css_vars():
+def test_12_module_subpages_editable_curve_and_css_vars():
     import re
 
     for module in ("weekly", "daily", "intraday"):
-        for subpage in ("input", "security", "run", "output", "logs"):
+        for subpage in ("input", "run", "output", "logs"):
             p = Path(f"web/{module}/{subpage}/index.html")
             assert p.exists(), f"缺少独立子页面文件: {p}"
             text = p.read_text(encoding="utf-8")
@@ -148,9 +148,10 @@ def test_15_module_subpages_editable_curve_and_css_vars():
         missing = used_vars - defined_vars
         assert not missing, f"{css_path} 引用了未定义的 CSS 变量: {sorted(missing)}"
 
-    # 门户侧栏具备三层各自独立的 5 个子页面入口（共 15 项）
+    # 门户侧栏具备三层各自独立的 4 个整合子页面入口（input/run/output/logs）
     portal_html = Path("web/portal/index.html").read_text(encoding="utf-8")
     for mod in ("weekly", "daily", "intraday"):
-        for sub in ("input", "security", "run", "output", "logs"):
+        for sub in ("input", "run", "output", "logs"):
             assert f"/{mod}/{sub}" in portal_html, f"门户侧栏缺少独立子页链接: /{mod}/{sub}"
+        assert f"/{mod}/security" not in portal_html, f"门户侧栏不应残留已合并项: /{mod}/security"
 

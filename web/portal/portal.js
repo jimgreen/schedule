@@ -26,7 +26,7 @@
       'home.couple_flow': '气象驱动多能流闭环（当前游标）',
       'home.wk_title': '周前统筹 · 168 × 1h', 'home.dy_title': '日前编排 · 96 × 15m', 'home.id_title': '日内滚动 · 16 × 15m → 1',
       'home.open_screen': '大屏', 'sub.input': '输入', 'sub.run': '算法', 'sub.output': '输出', 'sub.logs': '日志',
-      'tree.screen': '调度大屏', 'tree.input': '输入数据', 'tree.security': '安全与求解器', 'tree.run': '启动算法', 'tree.output': '输出结果', 'tree.logs': '控制与日志',
+      'tree.screen': '调度大屏', 'tree.input': '输入数据', 'tree.run': '算法与安全', 'tree.output': '输出结果', 'tree.logs': '控制与日志',
       'sec.pass': '安全通过', 'sec.warn': '存在告警',
       'sys.tier_cmp': '三层协同运行对比', 'sys.mix': '一次电源发电结构', 'sys.kpi_grid': '绿电消纳与减柴绩效', 'sys.topology': '秦岭站风-光-氢-储-柴-荷多能流拓扑',
       'sys.storage_sec': '氢储液位与孤岛安全裕度', 'sys.sec_bars': '安全边界余量', 'sys.unit_status': '当前步长机组出力与负载率', 'sys.trend': '全站源-氢-储-柴-荷联合运行曲线',
@@ -77,7 +77,7 @@
       'home.couple_flow': 'Weather-Driven Closed-Loop Energy Flow',
       'home.wk_title': 'Weekly · 168 × 1h', 'home.dy_title': 'Day-Ahead · 96 × 15m', 'home.id_title': 'Intraday · 16 × 15m → 1',
       'home.open_screen': 'Screen', 'sub.input': 'Input', 'sub.run': 'Run', 'sub.output': 'Output', 'sub.logs': 'Logs',
-      'tree.screen': 'Live Screen', 'tree.input': 'Input Data', 'tree.security': 'Security & Solver', 'tree.run': 'Run Solver', 'tree.output': 'Outputs', 'tree.logs': 'Control & Logs',
+      'tree.screen': 'Live Screen', 'tree.input': 'Input Data', 'tree.run': 'Solver & Security', 'tree.output': 'Outputs', 'tree.logs': 'Control & Logs',
       'sec.pass': 'PASS', 'sec.warn': 'ALERT',
       'sys.tier_cmp': '3-Tier Coordination', 'sys.mix': 'Primary Supply Mix', 'sys.kpi_grid': 'Green Utilization & Savings', 'sys.topology': 'Wind-PV-H2-BESS-Diesel-Load Live Topology',
       'sys.storage_sec': 'H2 / BESS & Islanded Security', 'sys.sec_bars': 'Security Margins', 'sys.unit_status': 'Step Output & Load Factor', 'sys.trend': 'Station Multi-Energy Curve',
@@ -127,7 +127,7 @@
       'home.couple_flow': 'Замкнутые потоки погода–энергия',
       'home.wk_title': 'Неделя · 168 × 1ч', 'home.dy_title': 'Сутки · 96 × 15м', 'home.id_title': 'Оператив. · 16 × 15м → 1',
       'home.open_screen': 'Экран', 'sub.input': 'Ввод', 'sub.run': 'Пуск', 'sub.output': 'Итог', 'sub.logs': 'Лог',
-      'tree.screen': 'Экран', 'tree.input': 'Входные данные', 'tree.security': 'Защита и MILP', 'tree.run': 'Запуск MILP', 'tree.output': 'Результаты', 'tree.logs': 'Управл. и журнал',
+      'tree.screen': 'Экран', 'tree.input': 'Входные данные', 'tree.run': 'Алгоритм и защита', 'tree.output': 'Результаты', 'tree.logs': 'Управл. и журнал',
       'sec.pass': 'НОРМА', 'sec.warn': 'ТРЕВОГА',
       'sys.tier_cmp': 'Сравнение 3 уровней', 'sys.mix': 'Структура генерации', 'sys.kpi_grid': 'ВИЭ и экономия топлива', 'sys.topology': 'Потоки мощности ВИЭ–H2–АКБ–ДГУ',
       'sys.storage_sec': 'Уровни H2/АКБ и защита', 'sys.sec_bars': 'Запасы надёжности', 'sys.unit_status': 'Мощность и загрузка узлов', 'sys.trend': 'Сводный график станции',
@@ -163,7 +163,7 @@
 
   function parseModuleHash(raw) {
     const m = /^mod:(weekly|daily|intraday)\/(input|security|run|output|logs)(?:\?(.*))?$/.exec(String(raw || ''));
-    return m ? { module: m[1], subpage: m[2], query: m[3] || '' } : null;
+    return m ? { module: m[1], subpage: m[2] === 'security' ? 'run' : m[2], query: m[3] || '' } : null;
   }
 
   function detectInitialView() {
@@ -1336,7 +1336,7 @@
     const m = /^\/(weekly|daily|intraday)\/(input|security|run|output|logs)(?:\?(.*))?$/.exec(href);
     if (!m) return;
     e.preventDefault();
-    openModuleSubpage(m[1], m[2], true, m[3] || '');
+    openModuleSubpage(m[1], m[2] === 'security' ? 'run' : m[2], true, m[3] || '');
   });
 
   // 监听内嵌子页导航变化与数据落库通知，实时同步左栏高亮与健康指标
