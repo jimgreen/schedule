@@ -147,12 +147,15 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
 }
 .sidebar-edge-trigger:hover > span { opacity: 0.95; height: 80px; width: 4px; }
 
+.portal-shell {
+  --sidebar-w: 204px;
+}
 .portal-sidebar {
   position: fixed;
   top: 46px;
   left: 0;
   bottom: 0;
-  width: 200px;
+  width: var(--sidebar-w);
   z-index: 50;
   background: color-mix(in srgb, var(--bg-surface-solid) 94%, transparent);
   border-right: 1px solid var(--border-strong);
@@ -166,11 +169,16 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   transform: translateX(calc(-100% - 10px));
   opacity: 0;
   pointer-events: none;
-  transition: transform 190ms var(--ease), opacity 160ms ease;
+  transition: transform 190ms var(--ease), opacity 160ms ease, width 200ms cubic-bezier(0.2, 0, 0, 1);
 }
 .portal-sidebar.is-open { transform: translateX(0); opacity: 1; pointer-events: auto; }
 
-.portal-shell.sidebar-docked:not(.sidebar-hidden) { grid-template-columns: 196px minmax(0, 1fr); }
+.portal-shell.sidebar-docked:not(.sidebar-hidden) {
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+}
+.portal-shell.sidebar-docked.sidebar-collapsed:not(.sidebar-hidden) {
+  --sidebar-w: 56px;
+}
 .portal-shell.sidebar-docked:not(.sidebar-hidden) .sidebar-edge-trigger { display: none; }
 .portal-shell.sidebar-docked:not(.sidebar-hidden) .portal-sidebar {
   position: relative;
@@ -185,15 +193,74 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   box-shadow: none;
 }
 
+/* ② 折叠式侧边栏（56px 紧凑图标轨，图标居中锁定、文本平滑渐隐） */
+.portal-shell.sidebar-collapsed .portal-sidebar {
+  padding: 10px 6px;
+  overflow: hidden;
+}
+.portal-shell.sidebar-collapsed .sidebar-mode-bar {
+  justify-content: center;
+}
+.portal-shell.sidebar-collapsed .sb-mode-seg {
+  display: none;
+}
+.portal-shell.sidebar-collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
+}
+.portal-shell.sidebar-collapsed .nav-label,
+.portal-shell.sidebar-collapsed .nav-caret {
+  opacity: 0;
+  width: 0;
+  overflow: hidden;
+  pointer-events: none;
+  display: none;
+}
+.portal-shell.sidebar-collapsed .nav-tree-children {
+  display: none;
+}
+.portal-shell.sidebar-collapsed .sidebar-resizer {
+  display: none;
+}
+
 .sidebar-mode-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-bottom: 6px;
   border-bottom: var(--border);
+  flex-shrink: 0;
 }
 
-.portal-nav { display: flex; flex-direction: column; gap: 3px; flex: 1; overflow: auto; }
+/* ① 滑动指示器（单一 GPU 合成滑块平滑追随激活项） */
+.portal-nav {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.nav-slide-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 28px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-soft);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 3;
+  transform: translate3d(0, 0, 0);
+  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1),
+              height 200ms cubic-bezier(0.2, 0, 0, 1),
+              opacity 140ms ease;
+}
+.nav-slide-indicator.is-ready { opacity: 1; }
+
 .nav-item {
   display: flex;
   align-items: center;
@@ -207,26 +274,41 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   cursor: pointer;
   text-align: left;
   white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease;
 }
 .nav-item:hover { background: var(--bg-hover); color: var(--text-primary); }
 .nav-item.active {
   background: var(--bg-selected);
   color: var(--text-primary);
   font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--accent);
+}
+.nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: opacity 150ms ease;
 }
 .nav-num {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
   font-size: var(--fs-meta);
+  font-weight: 700;
   background: var(--bg-subtle);
   color: var(--accent);
+  transition: background 150ms ease, color 150ms ease;
 }
+.nav-item.active .nav-num {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+/* ③ 手风琴菜单（grid-template-rows: 0fr -> 1fr 平滑展开/收起 + 箭头旋转） */
 .nav-tree-group {
   display: flex;
   flex-direction: column;
@@ -252,12 +334,25 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   align-items: center;
   justify-content: center;
   font-size: 11px;
-  transition: transform 160ms ease, color 140ms ease, background 140ms ease;
+  flex-shrink: 0;
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), color 140ms ease, background 140ms ease;
 }
 .nav-caret:hover { background: var(--bg-hover); color: var(--accent); }
 .nav-tree-group:not(.is-open) .nav-caret { transform: rotate(-90deg); }
 
 .nav-tree-children {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 210ms cubic-bezier(0.2, 0, 0, 1), opacity 170ms ease;
+}
+.nav-tree-group.is-open > .nav-tree-children {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.nav-tree-inner {
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -265,7 +360,94 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   padding-left: 10px;
   border-left: 1px dashed var(--border-strong);
 }
-.nav-tree-group:not(.is-open) .nav-tree-children { display: none; }
+
+/* ④ 浮出式菜单（折叠图标轨右侧固定浮层，脱离 overflow:hidden） */
+.sidebar-flyout {
+  position: fixed;
+  z-index: 98;
+  min-width: 176px;
+  padding: 6px;
+  border-radius: var(--radius-card);
+  background: var(--bg-surface-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.flyout-title {
+  padding: 4px 8px 6px;
+  margin-bottom: 2px;
+  border-bottom: var(--border);
+  font-size: var(--fs-h2);
+  font-weight: 700;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.flyout-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-ctl);
+  text-decoration: none;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+.flyout-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.flyout-item.active {
+  background: var(--bg-selected);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ⑤ 拖拽调整宽度手柄（隐形 6px 热区 + 2px 主题色高亮轨道） */
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 25;
+  touch-action: none;
+}
+.sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background 150ms ease;
+}
+.sidebar-resizer:hover::after,
+.sidebar-resizer.is-dragging::after {
+  background: var(--accent);
+}
+body.is-resizing-col {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+body.is-resizing-col .portal-sidebar {
+  transition: none !important;
+}
+body.is-resizing-col iframe {
+  pointer-events: none;
+}
 
 .nav-tree-leaf {
   position: relative;

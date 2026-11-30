@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="google" content="notranslate">
   <title>南极秦岭站高比例新能源微电网调度中心</title>
-  <link rel="stylesheet" href="/static/shared/ui-theme.css?v=20261129h">
-  <link rel="stylesheet" href="/static/portal/portal.css?v=20261129h">
+  <link rel="stylesheet" href="/static/shared/ui-theme.css?v=20261130a">
+  <link rel="stylesheet" href="/static/portal/portal.css?v=20261130a">
 </head>
 <body class="view-home">
   <!-- 全屏秦岭站实景底图与全息舷窗叠层 -->
@@ -70,59 +70,68 @@
 
     <aside class="portal-sidebar" id="portal-sidebar" aria-label="主导航">
       <div class="sidebar-mode-bar">
-        <div class="seg-group">
+        <div class="seg-group sb-mode-seg">
           <button type="button" class="seg active" data-sb-mode="floating" data-i18n="sb.floating">悬浮</button>
           <button type="button" class="seg" data-sb-mode="docked" data-i18n="sb.docked">固定</button>
         </div>
-        <button type="button" class="btn btn-xs" id="sidebar-hide-btn" title="收起导航">‹</button>
+        <button type="button" class="btn btn-xs sb-collapse-btn" id="sidebar-hide-btn" title="折叠/展开导航栏">‹</button>
       </div>
 
       <nav class="portal-nav" id="portal-nav">
-        <button type="button" class="nav-item active" data-view="home"><span class="nav-num">1</span><span data-i18n="nav.home">系统首页</span></button>
-        <button type="button" class="nav-item" data-view="system"><span class="nav-num">2</span><span data-i18n="nav.system">整站大屏</span></button>
+        <div class="nav-slide-indicator" id="nav-slide-indicator" aria-hidden="true"></div>
+        <button type="button" class="nav-item active" data-view="home"><span class="nav-num">1</span><span class="nav-label" data-i18n="nav.home">系统首页</span></button>
+        <button type="button" class="nav-item" data-view="system"><span class="nav-num">2</span><span class="nav-label" data-i18n="nav.system">整站大屏</span></button>
 
         <div class="nav-tree-group is-open" data-tree="weekly">
           <div class="nav-tree-head">
-            <button type="button" class="nav-item nav-tree-main" data-view="weekly"><span class="nav-num">3</span><span data-i18n="nav.weekly">周前计划</span></button>
-            <button type="button" class="nav-caret" data-tree-toggle="weekly" aria-label="展开或收起周前计划">▾</button>
+            <button type="button" class="nav-item nav-tree-main" data-view="weekly"><span class="nav-num">3</span><span class="nav-label" data-i18n="nav.weekly">周前计划</span></button>
+            <button type="button" class="nav-caret" data-tree-toggle="weekly" aria-expanded="true" aria-label="展开或收起周前计划">▾</button>
           </div>
           <div class="nav-tree-children">
-            <button type="button" class="nav-tree-leaf" data-view="weekly"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
-            <a class="nav-tree-leaf" href="/weekly/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
-            <a class="nav-tree-leaf" href="/weekly/run"><span class="leaf-dot"></span><span data-i18n="tree.run">算法与安全</span></a>
-            <a class="nav-tree-leaf" href="/weekly/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
-            <a class="nav-tree-leaf" href="/weekly/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">控制与日志</span></a>
+            <div class="nav-tree-inner">
+              <button type="button" class="nav-tree-leaf" data-view="weekly"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
+              <a class="nav-tree-leaf" href="/weekly/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
+              <a class="nav-tree-leaf" href="/weekly/run"><span class="leaf-dot"></span><span data-i18n="tree.run">算法与安全</span></a>
+              <a class="nav-tree-leaf" href="/weekly/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
+              <a class="nav-tree-leaf" href="/weekly/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">控制与日志</span></a>
+            </div>
           </div>
         </div>
 
-        <div class="nav-tree-group is-open" data-tree="daily">
+        <div class="nav-tree-group" data-tree="daily">
           <div class="nav-tree-head">
-            <button type="button" class="nav-item nav-tree-main" data-view="daily"><span class="nav-num">4</span><span data-i18n="nav.daily">日前计划</span></button>
-            <button type="button" class="nav-caret" data-tree-toggle="daily" aria-label="展开或收起日前计划">▾</button>
+            <button type="button" class="nav-item nav-tree-main" data-view="daily"><span class="nav-num">4</span><span class="nav-label" data-i18n="nav.daily">日前计划</span></button>
+            <button type="button" class="nav-caret" data-tree-toggle="daily" aria-expanded="false" aria-label="展开或收起日前计划">▾</button>
           </div>
           <div class="nav-tree-children">
-            <button type="button" class="nav-tree-leaf" data-view="daily"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
-            <a class="nav-tree-leaf" href="/daily/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
-            <a class="nav-tree-leaf" href="/daily/run"><span class="leaf-dot"></span><span data-i18n="tree.run">算法与安全</span></a>
-            <a class="nav-tree-leaf" href="/daily/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
-            <a class="nav-tree-leaf" href="/daily/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">控制与日志</span></a>
+            <div class="nav-tree-inner">
+              <button type="button" class="nav-tree-leaf" data-view="daily"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
+              <a class="nav-tree-leaf" href="/daily/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
+              <a class="nav-tree-leaf" href="/daily/run"><span class="leaf-dot"></span><span data-i18n="tree.run">算法与安全</span></a>
+              <a class="nav-tree-leaf" href="/daily/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
+              <a class="nav-tree-leaf" href="/daily/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">控制与日志</span></a>
+            </div>
           </div>
         </div>
 
-        <div class="nav-tree-group is-open" data-tree="intraday">
+        <div class="nav-tree-group" data-tree="intraday">
           <div class="nav-tree-head">
-            <button type="button" class="nav-item nav-tree-main" data-view="intraday"><span class="nav-num">5</span><span data-i18n="nav.intraday">日内滚动</span></button>
-            <button type="button" class="nav-caret" data-tree-toggle="intraday" aria-label="展开或收起日内滚动">▾</button>
+            <button type="button" class="nav-item nav-tree-main" data-view="intraday"><span class="nav-num">5</span><span class="nav-label" data-i18n="nav.intraday">日内滚动</span></button>
+            <button type="button" class="nav-caret" data-tree-toggle="intraday" aria-expanded="false" aria-label="展开或收起日内滚动">▾</button>
           </div>
           <div class="nav-tree-children">
-            <button type="button" class="nav-tree-leaf" data-view="intraday"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
-            <a class="nav-tree-leaf" href="/intraday/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
-            <a class="nav-tree-leaf" href="/intraday/run"><span class="leaf-dot"></span><span data-i18n="tree.run">算法与安全</span></a>
-            <a class="nav-tree-leaf" href="/intraday/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
-            <a class="nav-tree-leaf" href="/intraday/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">控制与日志</span></a>
+            <div class="nav-tree-inner">
+              <button type="button" class="nav-tree-leaf" data-view="intraday"><span class="leaf-dot"></span><span data-i18n="tree.screen">调度大屏</span></button>
+              <a class="nav-tree-leaf" href="/intraday/input"><span class="leaf-dot"></span><span data-i18n="tree.input">输入数据</span></a>
+              <a class="nav-tree-leaf" href="/intraday/run"><span class="leaf-dot"></span><span data-i18n="tree.run">算法与安全</span></a>
+              <a class="nav-tree-leaf" href="/intraday/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
+              <a class="nav-tree-leaf" href="/intraday/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">控制与日志</span></a>
+            </div>
           </div>
         </div>
       </nav>
+
+      <div class="sidebar-resizer" id="sidebar-resizer" title="拖拽调整宽度（双击恢复默认）" aria-hidden="true"></div>
     </aside>
 
     <main class="portal-main">
@@ -502,8 +511,11 @@
     </div>
   </div>
 
-  <script src="/static/shared/ui-i18n.js?v=20261129h"></script>
-  <script src="/static/shared/charts.js?v=20261129h"></script>
-  <script src="/static/portal/portal.js?v=20261129h"></script>
+  <!-- 折叠图标轨右侧浮出式菜单（脱离侧栏 overflow:hidden 防裁切） -->
+  <div id="sidebar-flyout" class="sidebar-flyout" hidden role="menu"></div>
+
+  <script src="/static/shared/ui-i18n.js?v=20261130a"></script>
+  <script src="/static/shared/charts.js?v=20261130a"></script>
+  <script src="/static/portal/portal.js?v=20261130a"></script>
 </body>
 </html>

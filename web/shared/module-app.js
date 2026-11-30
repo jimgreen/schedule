@@ -218,6 +218,7 @@
             <button id="btn-new-mode" class="btn btn-primary btn-xs" type="button" title="新增计算模式">+ 新增</button>
           </div>
           <div class="mode-list" id="mode-list"></div>
+          <div class="mode-rail-resizer" id="mode-rail-resizer" title="拖拽调整宽度（双击恢复默认）" aria-hidden="true"></div>
         </aside>
         <main class="mod-main" id="mod-main"></main>
       </div>
@@ -273,15 +274,55 @@
     });
 
     const railCollapsed = localStorage.getItem('qinling_mode_rail_collapsed') === '1';
-    $('#mod-workspace')?.classList.toggle('rail-collapsed', railCollapsed);
+    const ws = $('#mod-workspace');
+    const DEFAULT_RAIL_W = 208;
+    const savedW = Number(localStorage.getItem('qinling_mode_rail_w')) || DEFAULT_RAIL_W;
+    if (ws) {
+      ws.style.setProperty('--mode-rail-w', `${Math.min(340, Math.max(168, savedW))}px`);
+      ws.classList.toggle('rail-collapsed', railCollapsed);
+    }
     $('#btn-toggle-mode-rail').onclick = () => {
-      const ws = $('#mod-workspace');
       if (!ws) return;
       const next = !ws.classList.contains('rail-collapsed');
       ws.classList.toggle('rail-collapsed', next);
       localStorage.setItem('qinling_mode_rail_collapsed', next ? '1' : '0');
       requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     };
+
+    // ⑤ 计算模式左栏拖拽调整宽度（Pointer Events + 双击复位 + 持久化）
+    const railResizer = $('#mode-rail-resizer');
+    const railEl = $('#mode-rail');
+    if (railResizer && railEl && ws) {
+      railResizer.addEventListener('pointerdown', (e) => {
+        if (ws.classList.contains('rail-collapsed')) return;
+        e.preventDefault();
+        railResizer.setPointerCapture?.(e.pointerId);
+        railResizer.classList.add('is-dragging');
+        document.body.classList.add('is-resizing-col');
+        const startX = e.clientX;
+        const startW = railEl.getBoundingClientRect().width || DEFAULT_RAIL_W;
+        let lastW = startW;
+        const onMove = (ev) => {
+          lastW = Math.min(340, Math.max(168, Math.round(startW + (ev.clientX - startX))));
+          ws.style.setProperty('--mode-rail-w', `${lastW}px`);
+        };
+        const onUp = () => {
+          railResizer.classList.remove('is-dragging');
+          document.body.classList.remove('is-resizing-col');
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          localStorage.setItem('qinling_mode_rail_w', String(lastW));
+          requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+      railResizer.addEventListener('dblclick', () => {
+        ws.style.setProperty('--mode-rail-w', `${DEFAULT_RAIL_W}px`);
+        localStorage.setItem('qinling_mode_rail_w', String(DEFAULT_RAIL_W));
+        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+      });
+    }
     $('#btn-new-mode').onclick = () => openNewModeDialog();
   }
 
@@ -394,6 +435,60 @@
     });
   }
 
+  const MODE_ORDER_KEY = `qinling_mode_order_${modName}`;
+
+  function applySavedModeOrder(list) {
+    try {
+      const order = JSON.parse(localStorage.getItem(MODE_ORDER_KEY) || '[]');
+      if (!Array.isArray(order) || !order.length) return list;
+      const rank = new Map(order.map((id, i) => [id, i]));
+      return [...list].sort((a, b) => (rank.has(a.mode_id) ? rank.get(a.mode_id) : 9999) - (rank.has(b.mode_id) ? rank.get(b.mode_id) : 9999));
+    } catch (_) {
+      return list;
+    }
+  }
+
+  function saveModeOrder() {
+    try {
+      localStorage.setItem(MODE_ORDER_KEY, JSON.stringify(st.modes.map((m) => m.mode_id)));
+    } catch (_) {}
+  }
+
+  function syncModeIndicator(instant = false) {
+    const listEl = $('#mode-list');
+    const ind = $('#mode-slide-indicator');
+    if (!listEl || !ind) return;
+    const act = listEl.querySelector('.mode-item.active');
+    if (!act) {
+      ind.style.opacity = '0';
+      return;
+    }
+    const lr = listEl.getBoundingClientRect();
+    const ar = act.getBoundingClientRect();
+    const y = ar.top - lr.top + listEl.scrollTop;
+    if (instant) ind.style.transition = 'none';
+    ind.style.transform = `translate3d(0, ${Math.round(y)}px, 0)`;
+    ind.style.height = `${Math.round(ar.height)}px`;
+    ind.classList.add('is-ready');
+    if (instant) {
+      ind.getBoundingClientRect();
+      ind.style.transition = '';
+    }
+  }
+
+  function reorderModes(dragId, targetId, placeAfter) {
+    if (!dragId || !targetId || dragId === targetId) return;
+    const fromIdx = st.modes.findIndex((m) => m.mode_id === dragId);
+    const toIdx = st.modes.findIndex((m) => m.mode_id === targetId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = st.modes.splice(fromIdx, 1);
+    let insertIdx = st.modes.findIndex((m) => m.mode_id === targetId);
+    if (placeAfter) insertIdx += 1;
+    st.modes.splice(insertIdx, 0, moved);
+    saveModeOrder();
+    renderModeRail();
+  }
+
   function renderModeRail() {
     const listEl = $('#mode-list');
     const countEl = $('#mode-rail-count');
@@ -408,14 +503,15 @@
       return;
     }
     const canDel = st.modes.length > 1;
-    listEl.innerHTML = st.modes.map((m) => {
+    listEl.innerHTML = `<div class="mode-slide-indicator" id="mode-slide-indicator" aria-hidden="true"></div>` + st.modes.map((m) => {
       const isAct = m.mode_id === st.modeId;
       const lr = m.latest_run_summary;
       const dotCls = lr ? (lr.security_passed ? 'is-ok' : 'is-alert') : 'is-idle';
       const dotTip = lr ? (lr.security_passed ? '已求解 · PASS' : '已求解 · ALERT') : '尚未运行';
-      return `<div class="mode-item ${isAct ? 'active' : ''}" data-mode-item="${escHtml(m.mode_id)}" role="button" tabindex="0">
+      return `<div class="mode-item ${isAct ? 'active' : ''}" data-mode-item="${escHtml(m.mode_id)}" draggable="true" role="button" tabindex="0">
         <div class="mode-item-main">
           <div class="mode-item-top">
+            <span class="mode-drag-handle" title="拖拽排序（支持 Alt+↑/↓）" aria-hidden="true">⋮⋮</span>
             <i class="mode-dot ${dotCls}" title="${dotTip}"></i>
             <span class="mode-item-name" title="${escHtml(m.name)}（双击重命名）">${escHtml(m.name)}</span>
           </div>
@@ -430,23 +526,74 @@
       </div>`;
     }).join('');
 
+    let draggingId = null;
+    const clearDropMarks = () => {
+      listEl.querySelectorAll('.mode-item').forEach((n) => n.classList.remove('drop-before', 'drop-after'));
+    };
+
     listEl.querySelectorAll('.mode-item').forEach((el) => {
       const mid = el.dataset.modeItem;
       el.onclick = (e) => {
-        if (e.target.closest('.mode-item-acts')) return;
+        if (e.target.closest('.mode-item-acts') || e.target.closest('.mode-drag-handle')) return;
         if (mid && mid !== st.modeId) selectMode(mid);
       };
       el.ondblclick = (e) => {
-        if (e.target.closest('.mode-item-acts')) return;
+        if (e.target.closest('.mode-item-acts') || e.target.closest('.mode-drag-handle')) return;
         const m = st.modes.find((x) => x.mode_id === mid);
         if (m) openRenameModeDialog(m);
       };
       el.onkeydown = (e) => {
+        if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+          e.preventDefault();
+          const idx = st.modes.findIndex((m) => m.mode_id === mid);
+          const nextIdx = e.key === 'ArrowUp' ? idx - 1 : idx + 1;
+          if (idx >= 0 && nextIdx >= 0 && nextIdx < st.modes.length) {
+            const [item] = st.modes.splice(idx, 1);
+            st.modes.splice(nextIdx, 0, item);
+            saveModeOrder();
+            renderModeRail();
+            listEl.querySelector(`[data-mode-item="${mid}"]`)?.focus();
+          }
+          return;
+        }
         if ((e.key === 'Enter' || e.key === ' ') && mid && mid !== st.modeId) {
           e.preventDefault();
           selectMode(mid);
         }
       };
+
+      // ⑥ 拖拽排序（幽灵态 + 2px 主题色插入指示线 + 防按钮误触）
+      el.addEventListener('dragstart', (e) => {
+        if (e.target.closest('.mode-item-acts')) {
+          e.preventDefault();
+          return;
+        }
+        draggingId = mid;
+        el.classList.add('is-dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', mid);
+      });
+      el.addEventListener('dragend', () => {
+        draggingId = null;
+        el.classList.remove('is-dragging');
+        clearDropMarks();
+      });
+      el.addEventListener('dragover', (e) => {
+        if (!draggingId || draggingId === mid) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const r = el.getBoundingClientRect();
+        const after = e.clientY > r.top + r.height / 2;
+        clearDropMarks();
+        el.classList.add(after ? 'drop-after' : 'drop-before');
+      });
+      el.addEventListener('drop', (e) => {
+        if (!draggingId || draggingId === mid) return;
+        e.preventDefault();
+        const after = el.classList.contains('drop-after');
+        clearDropMarks();
+        reorderModes(draggingId, mid, after);
+      });
     });
 
     listEl.querySelectorAll('[data-mact]').forEach((btn) => {
@@ -462,6 +609,9 @@
         else if (act === 'delete') confirmDeleteMode(m);
       };
     });
+
+    listEl.onscroll = () => syncModeIndicator(true);
+    requestAnimationFrame(() => syncModeIndicator(false));
   }
 
   function syncModeLinks() {
@@ -479,7 +629,7 @@
     const reqs = [api(`/api/modules/${modName}/modes`)];
     if (meta.parent) reqs.push(api(`/api/modules/${meta.parent}/modes`).catch(() => ({ modes: [] })));
     const [data, pData] = await Promise.all(reqs);
-    st.modes = data.modes || [];
+    st.modes = applySavedModeOrder(data.modes || []);
     st.parentModes = pData?.modes || [];
     if (!st.modes.length) {
       st.modeId = '';

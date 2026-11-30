@@ -225,25 +225,86 @@
     $('#modal-confirm').onclick = async () => { close(); await onOk(); };
   }
 
-  /* ==================== SCADA 同款双模式侧栏（悬浮边缘呼出 / 内嵌固定） ==================== */
+  /* ==================== ① 滑动指示器 + ② 折叠图标轨 + ④ 浮出菜单 + ⑤ 拖拽调宽 ==================== */
+  function syncNavIndicator(instant = false) {
+    const nav = $('#portal-nav');
+    const ind = $('#nav-slide-indicator');
+    const shell = $('#portal-shell');
+    if (!nav || !ind) return;
+    const isCollapsed = shell?.classList.contains('sidebar-collapsed');
+    let target = !isCollapsed ? nav.querySelector('.nav-tree-leaf.active') : null;
+    if (!target || target.offsetParent === null) {
+      target = nav.querySelector('.nav-item.active');
+    }
+    if (!target || target.offsetParent === null) {
+      ind.style.opacity = '0';
+      return;
+    }
+    const navRect = nav.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    const y = tRect.top - navRect.top + nav.scrollTop;
+    if (instant) ind.style.transition = 'none';
+    ind.style.transform = `translate3d(0, ${Math.round(y)}px, 0)`;
+    ind.style.height = `${Math.max(18, Math.round(tRect.height))}px`;
+    ind.classList.add('is-ready');
+    if (instant) {
+      ind.getBoundingClientRect();
+      ind.style.transition = '';
+    }
+  }
+
   function initSidebar() {
     const shell = $('#portal-shell');
     const sb = $('#portal-sidebar');
     const trigger = $('#sidebar-edge-trigger');
     const hideBtn = $('#sidebar-hide-btn');
-    let prefs = { mode: 'floating', hidden: true };
+    const resizer = $('#sidebar-resizer');
+    const flyout = $('#sidebar-flyout');
+    const DEFAULT_W = 204;
+    let prefs = { mode: 'docked', hidden: false, collapsed: false, width: DEFAULT_W };
     try {
       const saved = JSON.parse(localStorage.getItem(SB_KEY) || 'null');
-      if (saved && (saved.mode === 'floating' || saved.mode === 'docked')) prefs = saved;
+      if (saved && (saved.mode === 'floating' || saved.mode === 'docked')) {
+        prefs = {
+          mode: saved.mode,
+          hidden: Boolean(saved.hidden),
+          collapsed: Boolean(saved.collapsed),
+          width: Math.min(340, Math.max(172, Number(saved.width) || DEFAULT_W)),
+        };
+      }
     } catch (_) {}
+
+    const applyWidth = (w) => {
+      const clamped = Math.min(340, Math.max(172, Math.round(w)));
+      prefs.width = clamped;
+      if (!prefs.collapsed) shell.style.setProperty('--sidebar-w', `${clamped}px`);
+    };
+
+    const hideFlyout = () => {
+      if (flyout) flyout.hidden = true;
+    };
 
     const sync = () => {
       localStorage.setItem(SB_KEY, JSON.stringify(prefs));
-      shell.classList.toggle('sidebar-docked', prefs.mode === 'docked');
-      shell.classList.toggle('sidebar-hidden', prefs.mode === 'docked' && prefs.hidden);
+      const isDocked = prefs.mode === 'docked';
+      const isCollapsed = isDocked && prefs.collapsed && !prefs.hidden;
+      shell.classList.toggle('sidebar-docked', isDocked);
+      shell.classList.toggle('sidebar-hidden', isDocked && prefs.hidden);
+      shell.classList.toggle('sidebar-collapsed', isCollapsed);
+      if (isCollapsed) shell.style.removeProperty('--sidebar-w');
+      else shell.style.setProperty('--sidebar-w', `${prefs.width || DEFAULT_W}px`);
+
       $$('[data-sb-mode]').forEach((b) => b.classList.toggle('active', b.dataset.sbMode === prefs.mode));
-      if (prefs.mode === 'docked') sb.classList.remove('is-open');
-      requestAnimationFrame(() => renderActiveView());
+      if (isDocked) sb.classList.remove('is-open');
+      if (hideBtn) {
+        hideBtn.textContent = isCollapsed ? '›' : '‹';
+        hideBtn.title = isCollapsed ? '展开导航栏' : (isDocked ? '折叠为图标轨' : '收起导航');
+      }
+      if (!isCollapsed) hideFlyout();
+      requestAnimationFrame(() => {
+        renderActiveView();
+        syncNavIndicator(false);
+      });
     };
 
     let closeTimer = null;
@@ -251,6 +312,7 @@
       if (prefs.mode === 'floating') {
         clearTimeout(closeTimer);
         sb.classList.add('is-open');
+        requestAnimationFrame(() => syncNavIndicator(true));
       } else if (prefs.hidden) {
         prefs.hidden = false;
         sync();
@@ -264,20 +326,132 @@
       b.onclick = () => {
         prefs.mode = b.dataset.sbMode;
         prefs.hidden = false;
+        if (prefs.mode === 'floating') prefs.collapsed = false;
         sync();
       };
     });
     hideBtn.onclick = () => {
-      if (prefs.mode === 'floating') sb.classList.remove('is-open');
-      else { prefs.hidden = true; sync(); }
+      if (prefs.mode === 'floating') {
+        sb.classList.remove('is-open');
+      } else {
+        prefs.collapsed = !prefs.collapsed;
+        prefs.hidden = false;
+        sync();
+      }
     };
+
+    // ⑤ 拖拽调整宽度（Pointer Events + 双击复位 + 持久化）
+    if (resizer) {
+      resizer.addEventListener('pointerdown', (e) => {
+        if (shell.classList.contains('sidebar-collapsed')) return;
+        e.preventDefault();
+        resizer.setPointerCapture?.(e.pointerId);
+        resizer.classList.add('is-dragging');
+        document.body.classList.add('is-resizing-col');
+        const startX = e.clientX;
+        const startW = sb.getBoundingClientRect().width || prefs.width || DEFAULT_W;
+        const onMove = (ev) => {
+          applyWidth(startW + (ev.clientX - startX));
+          syncNavIndicator(true);
+        };
+        const onUp = () => {
+          resizer.classList.remove('is-dragging');
+          document.body.classList.remove('is-resizing-col');
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          localStorage.setItem(SB_KEY, JSON.stringify(prefs));
+          requestAnimationFrame(() => {
+            renderActiveView();
+            syncNavIndicator(true);
+          });
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+      resizer.addEventListener('dblclick', () => {
+        if (shell.classList.contains('sidebar-collapsed')) return;
+        applyWidth(DEFAULT_W);
+        localStorage.setItem(SB_KEY, JSON.stringify(prefs));
+        requestAnimationFrame(() => {
+          renderActiveView();
+          syncNavIndicator(true);
+        });
+      });
+    }
+
+    // ④ 折叠图标轨右侧浮出式菜单（视口防溢出 + 150ms 延迟防抖关闭）
+    let flyTimer = null;
+    const cancelFlyClose = () => clearTimeout(flyTimer);
+    const scheduleFlyClose = () => {
+      clearTimeout(flyTimer);
+      flyTimer = setTimeout(hideFlyout, 150);
+    };
+
+    const showFlyoutFor = (navBtn) => {
+      if (!flyout || !shell.classList.contains('sidebar-collapsed')) return;
+      cancelFlyClose();
+      const view = navBtn.dataset.view;
+      const numTxt = navBtn.querySelector('.nav-num')?.textContent || '';
+      const lblTxt = navBtn.querySelector('.nav-label')?.textContent || view;
+      const group = navBtn.closest('.nav-tree-group');
+      let itemsHtml = '';
+      if (group) {
+        const leaves = [...group.querySelectorAll('.nav-tree-leaf')];
+        itemsHtml = leaves.map((leaf) => {
+          const isAct = leaf.classList.contains('active');
+          const txt = leaf.textContent.trim();
+          const href = leaf.getAttribute('href');
+          if (href) {
+            return `<a class="flyout-item ${isAct ? 'active' : ''}" href="${href}"><span class="leaf-dot"></span><span>${txt}</span></a>`;
+          }
+          return `<button type="button" class="flyout-item ${isAct ? 'active' : ''}" data-fly-view="${leaf.dataset.view}"><span class="leaf-dot"></span><span>${txt}</span></button>`;
+        }).join('');
+      } else {
+        const isAct = navBtn.classList.contains('active');
+        itemsHtml = `<button type="button" class="flyout-item ${isAct ? 'active' : ''}" data-fly-view="${view}"><span class="leaf-dot"></span><span>${lblTxt}</span></button>`;
+      }
+      flyout.innerHTML = `<div class="flyout-title"><span class="nav-num">${numTxt}</span><span>${lblTxt}</span></div>${itemsHtml}`;
+      flyout.hidden = false;
+      const r = navBtn.getBoundingClientRect();
+      const fh = flyout.offsetHeight;
+      const top = Math.min(window.innerHeight - fh - 8, Math.max(52, r.top));
+      const left = Math.min(window.innerWidth - flyout.offsetWidth - 8, r.right + 8);
+      flyout.style.top = `${top}px`;
+      flyout.style.left = `${left}px`;
+
+      flyout.querySelectorAll('[data-fly-view]').forEach((b) => {
+        b.onclick = () => {
+          hideFlyout();
+          switchView(b.dataset.flyView);
+        };
+      });
+      flyout.querySelectorAll('a.flyout-item').forEach((a) => {
+        a.addEventListener('click', () => hideFlyout());
+      });
+    };
+
+    $$('#portal-nav .nav-item').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => showFlyoutFor(btn));
+      btn.addEventListener('mouseleave', scheduleFlyClose);
+    });
+    if (flyout) {
+      flyout.addEventListener('mouseenter', cancelFlyClose);
+      flyout.addEventListener('mouseleave', scheduleFlyClose);
+    }
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideFlyout(); });
+    $('#portal-nav')?.addEventListener('scroll', () => syncNavIndicator(true));
+    if (window.ResizeObserver && $('#portal-nav')) {
+      new ResizeObserver(() => syncNavIndicator(true)).observe($('#portal-nav'));
+    }
+
     sync();
+    requestAnimationFrame(() => syncNavIndicator(true));
   }
 
-  /* ==================== 多级目录树展开/折叠持久化 ==================== */
+  /* ==================== ③ 平滑手风琴目录树展开/折叠持久化 ==================== */
   const TREE_KEY = 'schedule_portal_tree_v1';
   function initNavTree() {
-    let state = { weekly: true, daily: true, intraday: true };
+    let state = { weekly: true, daily: false, intraday: false };
     try {
       const saved = JSON.parse(localStorage.getItem(TREE_KEY) || 'null');
       if (saved && typeof saved === 'object') state = { ...state, ...saved };
@@ -287,15 +461,25 @@
       localStorage.setItem(TREE_KEY, JSON.stringify(state));
       $$('.nav-tree-group').forEach((grp) => {
         const key = grp.dataset.tree;
-        grp.classList.toggle('is-open', Boolean(state[key]));
+        const open = Boolean(state[key]);
+        grp.classList.toggle('is-open', open);
+        grp.querySelector('[data-tree-toggle]')?.setAttribute('aria-expanded', open ? 'true' : 'false');
       });
+      requestAnimationFrame(() => syncNavIndicator(false));
+      setTimeout(() => syncNavIndicator(false), 220);
     };
 
     $$('[data-tree-toggle]').forEach((btn) => {
       btn.onclick = (e) => {
         e.stopPropagation();
         const key = btn.dataset.treeToggle;
-        state[key] = !state[key];
+        const nextOpen = !state[key];
+        // 手风琴互斥展开（按住 Ctrl 时允许同时展开多项）
+        if (nextOpen && !e.ctrlKey) {
+          Object.keys(state).forEach((k) => { state[k] = k === key; });
+        } else {
+          state[key] = nextOpen;
+        }
         syncTree();
       };
     });
@@ -305,11 +489,14 @@
       btn.onclick = () => switchView(btn.dataset.view);
     });
 
-    // 切到周前/日前/日内时自动展开对应枝干
+    // 切到周前/日前/日内时手风琴自动展开对应枝干
     window._ensureTreeOpen = (view) => {
-      if (['weekly', 'daily', 'intraday'].includes(view) && !state[view]) {
-        state[view] = true;
-        syncTree();
+      if (['weekly', 'daily', 'intraday'].includes(view)) {
+        const changed = !state[view] || Object.keys(state).some((k) => k !== view && state[k]);
+        if (changed) {
+          Object.keys(state).forEach((k) => { state[k] = k === view; });
+          syncTree();
+        }
       }
     };
     syncTree();
@@ -323,6 +510,7 @@
       a.classList.toggle('active', a.getAttribute('href') === `/${mod}/${sub}`);
     });
     window._ensureTreeOpen?.(mod);
+    requestAnimationFrame(() => syncNavIndicator(false));
   }
 
   function openModuleSubpage(mod, sub, updateUrl = true, query = '') {
@@ -368,7 +556,10 @@
       if (window.location.pathname.startsWith('/screen')) window.history.replaceState(null, '', `/screen/${['system', 'weekly', 'daily', 'intraday'].includes(view) ? view : 'system'}`);
       else window.history.replaceState(null, '', target);
     }
-    requestAnimationFrame(() => renderActiveView());
+    requestAnimationFrame(() => {
+      renderActiveView();
+      syncNavIndicator(false);
+    });
   }
 
   function activePlan() {
@@ -1669,7 +1860,10 @@
   };
   document.addEventListener('fullscreenchange', () => {
     $('#btn-full').textContent = document.fullscreenElement ? t('act.exit_full') : t('act.fullscreen');
-    requestAnimationFrame(() => renderActiveView());
+    requestAnimationFrame(() => {
+      renderActiveView();
+      syncNavIndicator(false);
+    });
   });
 
   // 拦截门户内所有指向 15 个模块子页的链接：保留原始星舰顶栏与左栏目录树，原位切换内嵌工作区

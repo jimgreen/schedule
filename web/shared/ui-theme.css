@@ -16,6 +16,9 @@
   --fs-body: 12.5px;
   --fs-ctl: 12px;
   --fs-meta: 11px;
+  /* 侧边栏默认宽度基准变量 */
+  --sidebar-w: 204px;
+  --mode-rail-w: 208px;
   --bg-canvas: #F4F6F8;
   --bg-surface: #FFFFFF;
   --bg-surface-solid: #FFFFFF;

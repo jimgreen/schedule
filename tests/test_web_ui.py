@@ -129,8 +129,25 @@ def test_12_module_subpages_editable_curve_and_css_vars():
     assert Path("web/shared/module-page.css").exists()
     assert Path("web/shared/module-app.js").exists()
     mod_js = Path("web/shared/module-app.js").read_text(encoding="utf-8")
-    for marker in ("mode-rail", "renderModeRail", "openRenameModeDialog", 'data-mact="copy"', 'data-mact="delete"'):
+    for marker in (
+        "mode-rail",
+        "renderModeRail",
+        "openRenameModeDialog",
+        'data-mact="copy"',
+        'data-mact="delete"',
+        "mode-slide-indicator",
+        "mode-rail-resizer",
+        "mode-drag-handle",
+        "reorderModes",
+    ):
         assert marker in mod_js, f"module-app.js 缺少左侧计算模式栏功能: {marker}"
+
+    portal_html = Path("web/portal/index.html").read_text(encoding="utf-8")
+    portal_js = Path("web/portal/portal.js").read_text(encoding="utf-8")
+    for sb_marker in ("nav-slide-indicator", "sidebar-resizer", "sidebar-flyout", "nav-tree-inner"):
+        assert sb_marker in portal_html, f"门户侧边栏缺少高质感交互结构: {sb_marker}"
+    for js_marker in ("syncNavIndicator", "sidebar-collapsed", "showFlyoutFor"):
+        assert js_marker in portal_js, f"门户侧边栏缺少高质感交互逻辑: {js_marker}"
 
     charts_js = Path("web/shared/charts.js").read_text(encoding="utf-8")
     assert "drawEditableCurve" in charts_js
