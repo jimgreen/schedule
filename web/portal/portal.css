@@ -289,19 +289,29 @@ html[data-color-scheme="light"] .cockpit-backdrop { display: none; }
   transition: opacity 150ms ease;
 }
 .nav-num {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-mono);
-  font-size: var(--fs-meta);
-  font-weight: 700;
   background: var(--bg-subtle);
   color: var(--accent);
   transition: background 150ms ease, color 150ms ease;
+}
+.nav-num svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.portal-shell.sidebar-collapsed .nav-num {
+  width: 28px;
+  height: 28px;
+}
+.portal-shell.sidebar-collapsed .nav-num svg {
+  width: 16px;
+  height: 16px;
 }
 .nav-item.active .nav-num {
   background: var(--accent);

@@ -391,7 +391,7 @@
       if (!flyout || !shell.classList.contains('sidebar-collapsed')) return;
       cancelFlyClose();
       const view = navBtn.dataset.view;
-      const numTxt = navBtn.querySelector('.nav-num')?.textContent || '';
+      const iconHtml = navBtn.querySelector('.nav-num')?.innerHTML || '';
       const lblTxt = navBtn.querySelector('.nav-label')?.textContent || view;
       const group = navBtn.closest('.nav-tree-group');
       let itemsHtml = '';
@@ -410,7 +410,7 @@
         const isAct = navBtn.classList.contains('active');
         itemsHtml = `<button type="button" class="flyout-item ${isAct ? 'active' : ''}" data-fly-view="${view}"><span class="leaf-dot"></span><span>${lblTxt}</span></button>`;
       }
-      flyout.innerHTML = `<div class="flyout-title"><span class="nav-num">${numTxt}</span><span>${lblTxt}</span></div>${itemsHtml}`;
+      flyout.innerHTML = `<div class="flyout-title"><span class="nav-num">${iconHtml}</span><span>${lblTxt}</span></div>${itemsHtml}`;
       flyout.hidden = false;
       const r = navBtn.getBoundingClientRect();
       const fh = flyout.offsetHeight;
