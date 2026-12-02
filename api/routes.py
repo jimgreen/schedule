@@ -434,7 +434,8 @@ def dashboard_snapshot() -> dict:
                 status=m_run.status,
                 parent_plan_id=m_run.parent_run_id,
                 dispatch=m_run.dispatch,
-                executed_dispatch=m_run.executed_dispatch,
+                # 周前/日前在大屏快照中不再重复传输与 dispatch 相同的 executed_dispatch
+                executed_dispatch=m_run.executed_dispatch if kind_val == "hourly" else [],
                 fuel_summary=m_run.fuel_summary,
                 energy_metrics=m_run.energy_metrics,
                 security_report=m_run.security_report,
@@ -486,6 +487,75 @@ def dashboard_snapshot() -> dict:
         for k, v in ds_full.items()
     }
 
+    def _tier_eval_brief(mod_name: str) -> dict:
+        """汇总单层多模式最新有效求解的轻量评价摘要（零 dispatch 反序列化）。"""
+        modes = store.list_module_modes(mod_name)
+        valid_items: list[dict] = []
+        mode_briefs: list[dict] = []
+        for m in modes:
+            sm = store.latest_module_run_summary(mod_name, m.mode_id)
+            is_valid = bool(sm and sm.get("status") == "solved")
+            item = {
+                "mode_id": m.mode_id,
+                "name": m.name,
+                "status": sm.get("status") if sm else None,
+                "valid": is_valid,
+                "diesel_liters": round(float(sm.get("diesel_liters", 0.0)), 2) if is_valid else None,
+                "renewable_penetration_pct": round(float(sm.get("renewable_penetration_pct", 0.0)), 1) if is_valid else None,
+                "renewable_utilization_pct": round(float(sm.get("renewable_utilization_pct", 0.0)), 1) if is_valid else None,
+                "operating_cost_cny": round(float(sm.get("operating_cost_cny", 0.0)), 1) if is_valid else None,
+                "security_passed": bool(sm.get("security_passed")) if is_valid else None,
+                "coordination_linked": bool(sm.get("coordination_linked")) if is_valid else False,
+            }
+            mode_briefs.append(item)
+            if is_valid:
+                valid_items.append(item)
+
+        if not valid_items:
+            return {
+                "module": mod_name,
+                "total_count": len(modes),
+                "valid_count": 0,
+                "baseline_mode_id": None,
+                "baseline_mode_name": None,
+                "baseline_diesel_liters": None,
+                "best_diesel_mode_id": None,
+                "best_diesel_mode_name": None,
+                "best_diesel_liters": None,
+                "max_diesel_saving_liters": None,
+                "max_diesel_saving_pct": None,
+                "best_renewable_util_pct": None,
+                "lowest_cost_cny": None,
+                "modes": mode_briefs,
+            }
+
+        baseline = next((x for x in valid_items if "baseline" in x["mode_id"].lower()), None)
+        if baseline is None:
+            baseline = max(valid_items, key=lambda x: x["diesel_liters"])
+        best_diesel = min(valid_items, key=lambda x: x["diesel_liters"])
+        best_util = max(valid_items, key=lambda x: x["renewable_utilization_pct"])
+        lowest_cost = min(valid_items, key=lambda x: x["operating_cost_cny"])
+        base_l = float(baseline["diesel_liters"])
+        best_l = float(best_diesel["diesel_liters"])
+        save_l = round(base_l - best_l, 2)
+        save_pct = round(100.0 * save_l / base_l, 1) if base_l > 1e-6 else 0.0
+        return {
+            "module": mod_name,
+            "total_count": len(modes),
+            "valid_count": len(valid_items),
+            "baseline_mode_id": baseline["mode_id"],
+            "baseline_mode_name": baseline["name"],
+            "baseline_diesel_liters": base_l,
+            "best_diesel_mode_id": best_diesel["mode_id"],
+            "best_diesel_mode_name": best_diesel["name"],
+            "best_diesel_liters": best_l,
+            "max_diesel_saving_liters": save_l,
+            "max_diesel_saving_pct": save_pct,
+            "best_renewable_util_pct": best_util["renewable_utilization_pct"],
+            "lowest_cost_cny": lowest_cost["operating_cost_cny"],
+            "modes": mode_briefs,
+        }
+
     return {
         "station": case.station_name if case is not None else None,
         "case": case.model_dump(mode="json") if case is not None else None,
@@ -500,6 +570,11 @@ def dashboard_snapshot() -> dict:
             "weekly": w_plan.model_dump(mode="json") if w_plan else None,
             "daily": d_plan.model_dump(mode="json") if d_plan else None,
             "hourly": h_plan.model_dump(mode="json") if h_plan else None,
+        },
+        "evaluations": {
+            "weekly": _tier_eval_brief("weekly"),
+            "daily": _tier_eval_brief("daily"),
+            "intraday": _tier_eval_brief("intraday"),
         },
         "weather": {
             "weekly": _plan_weather("weekly", w_plan, 168, 60),
@@ -532,25 +607,25 @@ def list_module_modes(module: str) -> dict:
     modes = ensure_module_modes(store, mod)
     items = []
     for m in modes:
-        latest = store.latest_module_run(mod.value, m.mode_id)
+        latest = store.latest_module_run_summary(mod.value, m.mode_id)
         d = m.model_dump(mode="json")
         d["latest_run_summary"] = (
             {
-                "run_id": latest.run_id,
-                "parent_run_id": latest.parent_run_id,
-                "status": latest.status,
-                "total_load_kwh": latest.energy_metrics.total_load_kwh
-                or round(latest.energy_metrics.total_demand_kwh + latest.energy_metrics.total_flexible_load_kwh, 2),
-                "renewable_used_kwh": latest.energy_metrics.total_renewable_used_kwh,
-                "diesel_generation_kwh": latest.energy_metrics.diesel_generation_kwh,
-                "curtailment_kwh": latest.energy_metrics.total_renewable_curtailed_kwh,
-                "operating_cost_cny": latest.energy_metrics.operating_cost_cny,
-                "diesel_liters": latest.fuel_summary.total_liters,
-                "renewable_penetration_pct": latest.energy_metrics.renewable_penetration_pct,
-                "renewable_utilization_pct": latest.energy_metrics.renewable_utilization_pct,
-                "security_passed": latest.security_report.passed,
-                "elapsed_seconds": latest.elapsed_seconds,
-                "created_at": latest.created_at,
+                "run_id": latest["run_id"],
+                "parent_run_id": latest.get("parent_run_id"),
+                "status": latest["status"],
+                "total_load_kwh": latest.get("total_load_kwh", 0.0),
+                "renewable_used_kwh": latest.get("renewable_used_kwh", 0.0),
+                "diesel_generation_kwh": latest.get("diesel_generation_kwh", 0.0),
+                "curtailment_kwh": latest.get("curtailment_kwh", 0.0),
+                "operating_cost_cny": latest.get("operating_cost_cny", 0.0),
+                "diesel_liters": latest.get("diesel_liters", 0.0),
+                "renewable_penetration_pct": latest.get("renewable_penetration_pct", 0.0),
+                "renewable_utilization_pct": latest.get("renewable_utilization_pct", 0.0),
+                "security_passed": bool(latest.get("security_passed", False)),
+                "coordination_linked": bool(latest.get("coordination_linked", False)),
+                "elapsed_seconds": latest.get("elapsed_seconds", 0.0),
+                "created_at": latest.get("created_at"),
             }
             if latest
             else None
@@ -819,23 +894,49 @@ def module_control_action(module: str, action: str, mode_id: str | None = None) 
     return saved.model_dump(mode="json")
 
 
+def _prune_async_jobs() -> None:
+    """保留最近 200 条异步计算任务状态，防止内存长期增长。"""
+    if len(_async_jobs) <= 200:
+        return
+    finished = [jid for jid, info in _async_jobs.items() if info.get("status") != "running"]
+    for jid in finished[: max(0, len(_async_jobs) - 160)]:
+        _async_jobs.pop(jid, None)
+
+
 @router.get("/modules/{module}/runs")
-def get_module_runs(module: str, mode_id: str | None = None, limit: int = 30) -> dict:
+def get_module_runs(
+    module: str,
+    mode_id: str | None = None,
+    limit: int = 30,
+    include_dispatch: bool = False,
+) -> dict:
     mod = _parse_module(module)
-    runs = store.list_module_runs(mod.value, mode_id=mode_id, limit=max(1, min(limit, 100)))
-    return {"module": mod.value, "runs": [r.model_dump(mode="json") for r in runs]}
+    capped = max(1, min(limit, 100))
+    if include_dispatch:
+        runs = store.list_module_runs(mod.value, mode_id=mode_id, limit=capped)
+        return {"module": mod.value, "runs": [r.model_dump(mode="json") for r in runs]}
+    summaries = store.list_module_run_summaries(mod.value, mode_id=mode_id, limit=capped)
+    return {"module": mod.value, "runs": summaries}
 
 
 @router.post("/modules/{module}/modes/{mode_id}/run-async")
 def run_module_mode_async(module: str, mode_id: str) -> dict:
-    """后台异步启动指定模式 MILP 求解，立即返回 job_id，配合 SSE 日志流实时追踪计算过程。"""
+    """后台异步启动指定模式 MILP 求解（同模式并发防重入），配合 SSE 日志流实时追踪计算过程。"""
     mod = _parse_module(module)
     ensure_module_modes(store, mod)
     if store.get_module_mode(mod.value, mode_id) is None:
         raise HTTPException(status_code=404, detail=f"未找到计算模式: {mode_id}")
 
-    job_id = f"job-{mod.value}-{uuid.uuid4().hex[:8]}"
     with _async_jobs_lock:
+        for existing in _async_jobs.values():
+            if (
+                existing.get("module") == mod.value
+                and existing.get("mode_id") == mode_id
+                and existing.get("status") == "running"
+            ):
+                return {**existing, "deduplicated": True}
+        _prune_async_jobs()
+        job_id = f"job-{mod.value}-{uuid.uuid4().hex[:8]}"
         _async_jobs[job_id] = {
             "job_id": job_id,
             "module": mod.value,
@@ -847,14 +948,17 @@ def run_module_mode_async(module: str, mode_id: str) -> dict:
             "finished_at": None,
         }
 
+    active_store = store
+
     def _worker() -> None:
         try:
-            rec = execute_module_mode(store, mod, mode_id)
+            rec = execute_module_mode(active_store, mod, mode_id)
             with _async_jobs_lock:
                 _async_jobs[job_id].update(
                     {
                         "status": "completed",
                         "run_id": rec.run_id,
+                        "solve_status": rec.status,
                         "finished_at": _now(),
                     }
                 )
@@ -869,7 +973,89 @@ def run_module_mode_async(module: str, mode_id: str) -> dict:
                 )
 
     threading.Thread(target=_worker, name=job_id, daemon=True).start()
-    return _async_jobs[job_id]
+    return dict(_async_jobs[job_id])
+
+
+@router.post("/modules/{module}/batch-run-async")
+def batch_run_module_modes_async(module: str, req: BatchRunRequest) -> dict:
+    """后台异步串行批量求解多套计算模式，避免长时间同步 HTTP 阻塞并通过 SSE 推送进度。"""
+    mod = _parse_module(module)
+    modes = ensure_module_modes(store, mod)
+    target_ids = req.mode_ids if req.mode_ids else [m.mode_id for m in modes]
+
+    with _async_jobs_lock:
+        for existing in _async_jobs.values():
+            if (
+                existing.get("module") == mod.value
+                and existing.get("mode_id") == "__batch__"
+                and existing.get("status") == "running"
+            ):
+                return {**existing, "deduplicated": True}
+        _prune_async_jobs()
+        job_id = f"batch-{mod.value}-{uuid.uuid4().hex[:8]}"
+        _async_jobs[job_id] = {
+            "job_id": job_id,
+            "module": mod.value,
+            "mode_id": "__batch__",
+            "mode_ids": target_ids,
+            "total": len(target_ids),
+            "completed": 0,
+            "status": "running",
+            "run_ids": [],
+            "error": None,
+            "started_at": _now(),
+            "finished_at": None,
+        }
+
+    active_store = store
+
+    def _batch_worker() -> None:
+        run_ids: list[str] = []
+        try:
+            for idx, mid in enumerate(target_ids, 1):
+                active_store.add_module_log(
+                    ModuleLogEntry(
+                        module=mod,
+                        mode_id=mid,
+                        level="INFO",
+                        event="batch_progress",
+                        message=f"[批量 {idx}/{len(target_ids)}] 正在求解模式 {mid}…",
+                        created_at=_now(),
+                    )
+                )
+                rec = execute_module_mode(active_store, mod, mid)
+                run_ids.append(rec.run_id)
+                with _async_jobs_lock:
+                    _async_jobs[job_id]["completed"] = idx
+                    _async_jobs[job_id]["run_ids"] = list(run_ids)
+            active_store.add_module_log(
+                ModuleLogEntry(
+                    module=mod,
+                    mode_id="__batch__",
+                    level="INFO",
+                    event="batch_completed",
+                    message=f"[批量完成] 已求解全部 {len(target_ids)} 套模式，可直接查看多模式评价与对比",
+                    created_at=_now(),
+                )
+            )
+            with _async_jobs_lock:
+                _async_jobs[job_id].update({"status": "completed", "finished_at": _now()})
+        except Exception as exc:
+            active_store.add_module_log(
+                ModuleLogEntry(
+                    module=mod,
+                    mode_id="__batch__",
+                    level="ERROR",
+                    event="run_failed",
+                    message=f"批量求解中断: {exc}",
+                    created_at=_now(),
+                )
+            )
+            with _async_jobs_lock:
+                _async_jobs[job_id].update({"status": "failed", "error": str(exc), "finished_at": _now()})
+
+    threading.Thread(target=_batch_worker, name=job_id, daemon=True).start()
+    return dict(_async_jobs[job_id])
 
 
 @router.get("/modules/{module}/jobs/{job_id}")

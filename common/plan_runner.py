@@ -520,7 +520,8 @@ class PlanRunner:
                 f"[5/6] 求解器返回: {report.termination} ({report.elapsed_seconds:.2f}s) | 目标函数 {obj_txt}",
             )
         dispatch = self._extract_dispatch(model, gen_map=gen_map, bat_map=bat_map) if solved else []
-        executed = dispatch[: self.horizon.execute_steps] if (self.horizon.execute_steps and dispatch) else dispatch
+        # 仅对含首步滚动执行窗口（如日内 execute_steps=1）的场景填充 executed_dispatch，避免周前/日前整表翻倍冗余存盘
+        executed = dispatch[: self.horizon.execute_steps] if (self.horizon.execute_steps and dispatch) else []
         fuel_summary = self._fuel_summary_from_dispatch(dispatch) if solved else FuelSummary(
             total_liters=0.0,
             interval_liters=[0.0] * self.horizon.steps,
@@ -536,9 +537,10 @@ class PlanRunner:
         )
 
         terminal_state: RuntimeState | None = None
-        if executed:
-            ref_row = executed[-1]
-            next_idx = window_start_step + len(executed)
+        ref_slice = executed if executed else dispatch
+        if ref_slice:
+            ref_row = ref_slice[-1]
+            next_idx = window_start_step + len(ref_slice)
             terminal_state = state_from_dispatch_row(ref_row, self.case, previous_state=runtime_state, step_index=next_idx)
 
         return PlanResult(

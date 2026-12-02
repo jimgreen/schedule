@@ -163,7 +163,8 @@ CREATE TABLE IF NOT EXISTS module_runs (
     status TEXT NOT NULL,
     total_liters REAL NOT NULL,
     created_at TEXT NOT NULL,
-    payload TEXT NOT NULL
+    payload TEXT NOT NULL,
+    summary_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_module_runs_lookup ON module_runs(module, mode_id, created_at DESC);
 CREATE TABLE IF NOT EXISTS module_logs (
@@ -208,11 +209,13 @@ class ScheduleStore:
         connection = sqlite3.connect(self.db_path, timeout=30, check_same_thread=False)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute("PRAGMA busy_timeout = 30000")
         return connection
 
     def _initialize(self) -> None:
         with self._lock, self._connect() as connection:
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = NORMAL")
             connection.executescript(SCHEMA_SQL)
             # 兼容既有数据库升级补齐 control_state 新列
             cols = {row["name"] for row in connection.execute("PRAGMA table_info(control_state)").fetchall()}
@@ -220,6 +223,10 @@ class ScheduleStore:
                 connection.execute("ALTER TABLE control_state ADD COLUMN active_weekly_plan_id TEXT")
             if "active_daily_plan_id" not in cols:
                 connection.execute("ALTER TABLE control_state ADD COLUMN active_daily_plan_id TEXT")
+            # 兼容既有数据库升级补齐 module_runs 轻量摘要列（避免列表查询反复反序列化 600KB dispatch）
+            mr_cols = {row["name"] for row in connection.execute("PRAGMA table_info(module_runs)").fetchall()}
+            if "summary_json" not in mr_cols:
+                connection.execute("ALTER TABLE module_runs ADD COLUMN summary_json TEXT")
             # 兼容既有数据库升级补齐 schedule_dispatch_intervals 新列
             iv_cols = {row["name"] for row in connection.execute("PRAGMA table_info(schedule_dispatch_intervals)").fetchall()}
             for col_name in ("renewable_kw", "h2_level_pct", "h2_produced_kg", "h2_consumed_kg"):
@@ -525,11 +532,49 @@ class ScheduleStore:
             connection.commit()
             return cur.rowcount > 0
 
+    @staticmethod
+    def _build_run_summary_dict(record: ModuleRunRecord) -> dict:
+        em = record.energy_metrics
+        total_load = em.total_load_kwh if em.total_load_kwh > 0 else round(em.total_demand_kwh + em.total_flexible_load_kwh, 2)
+        cm = record.coordination_metrics or {}
+        return {
+            "run_id": record.run_id,
+            "module": record.module.value,
+            "mode_id": record.mode_id,
+            "mode_name": record.mode_name,
+            "parent_run_id": record.parent_run_id,
+            "parent_module": record.parent_module,
+            "status": record.status,
+            "solver": record.solver,
+            "objective": record.objective,
+            "mip_gap": record.mip_gap,
+            "elapsed_seconds": record.elapsed_seconds,
+            "horizon_steps": record.horizon_steps,
+            "interval_minutes": record.interval_minutes,
+            "total_load_kwh": total_load,
+            "renewable_used_kwh": em.total_renewable_used_kwh,
+            "diesel_generation_kwh": em.diesel_generation_kwh,
+            "curtailment_kwh": em.total_renewable_curtailed_kwh,
+            "operating_cost_cny": em.operating_cost_cny,
+            "diesel_liters": record.fuel_summary.total_liters,
+            "renewable_penetration_pct": em.renewable_penetration_pct,
+            "renewable_utilization_pct": em.renewable_utilization_pct,
+            "security_passed": record.security_report.passed,
+            "security_violations": record.security_report.violations[:4],
+            "coordination_linked": bool(cm.get("linked")),
+            "coordination_soc_err_pct": cm.get("terminal_soc_err_pct", 0.0),
+            "fuel_summary": {"total_liters": record.fuel_summary.total_liters},
+            "energy_metrics": em.model_dump(mode="json"),
+            "security_report": record.security_report.model_dump(mode="json"),
+            "created_at": record.created_at,
+        }
+
     def save_module_run(self, record: ModuleRunRecord) -> None:
+        summary_str = json.dumps(self._build_run_summary_dict(record), ensure_ascii=False)
         with self._lock, self._connect() as connection:
             connection.execute(
-                """INSERT OR REPLACE INTO module_runs(run_id,module,mode_id,status,total_liters,created_at,payload)
-                VALUES(?,?,?,?,?,?,?)""",
+                """INSERT OR REPLACE INTO module_runs(run_id,module,mode_id,status,total_liters,created_at,payload,summary_json)
+                VALUES(?,?,?,?,?,?,?,?)""",
                 (
                     record.run_id,
                     record.module.value,
@@ -538,6 +583,7 @@ class ScheduleStore:
                     record.fuel_summary.total_liters,
                     record.created_at,
                     record.model_dump_json(),
+                    summary_str,
                 ),
             )
             self._write_dispatch_intervals(
@@ -558,6 +604,17 @@ class ScheduleStore:
                     updated_at=excluded.updated_at""",
                 (record.module.value, record.mode_id, record.run_id, record.created_at),
             )
+            # 滚动清理：每模块每模式仅保留最近 60 次历史运行，防止长期 7×24 运行数据库无限膨胀
+            old_rows = connection.execute(
+                """SELECT run_id FROM module_runs
+                WHERE module=? AND mode_id=?
+                ORDER BY created_at DESC LIMIT -1 OFFSET 60""",
+                (record.module.value, record.mode_id),
+            ).fetchall()
+            if old_rows:
+                old_ids = [(r["run_id"],) for r in old_rows]
+                connection.executemany("DELETE FROM module_runs WHERE run_id=?", old_ids)
+                connection.executemany("DELETE FROM schedule_dispatch_intervals WHERE plan_id=?", old_ids)
             connection.commit()
 
     def get_module_control(self, module: str) -> ModuleControlState:
@@ -609,6 +666,60 @@ class ScheduleStore:
                 ).fetchone()
             return None if row is None else ModuleRunRecord.model_validate_json(row["payload"])
 
+    def latest_module_run_summary(self, module: str, mode_id: str | None = None) -> dict | None:
+        """零 dispatch 反序列化读取最新运行轻量摘要，兼容历史旧行并自动回填 summary_json。"""
+        with self._lock, self._connect() as connection:
+            if mode_id:
+                row = connection.execute(
+                    "SELECT run_id, summary_json, payload FROM module_runs WHERE module=? AND mode_id=? ORDER BY created_at DESC LIMIT 1",
+                    (module, mode_id),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    "SELECT run_id, summary_json, payload FROM module_runs WHERE module=? ORDER BY created_at DESC LIMIT 1",
+                    (module,),
+                ).fetchone()
+            if row is None:
+                return None
+            if row["summary_json"]:
+                return json.loads(row["summary_json"])
+            rec = ModuleRunRecord.model_validate_json(row["payload"])
+            summary = self._build_run_summary_dict(rec)
+            connection.execute(
+                "UPDATE module_runs SET summary_json=? WHERE run_id=?",
+                (json.dumps(summary, ensure_ascii=False), row["run_id"]),
+            )
+            connection.commit()
+            return summary
+
+    def list_module_run_summaries(self, module: str, mode_id: str | None = None, limit: int = 30) -> list[dict]:
+        """批量读取历史运行轻量摘要，免去传输与反序列化数 MB 逐时明细。"""
+        with self._lock, self._connect() as connection:
+            if mode_id:
+                rows = connection.execute(
+                    "SELECT run_id, summary_json, payload FROM module_runs WHERE module=? AND mode_id=? ORDER BY created_at DESC LIMIT ?",
+                    (module, mode_id, limit),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT run_id, summary_json, payload FROM module_runs WHERE module=? ORDER BY created_at DESC LIMIT ?",
+                    (module, limit),
+                ).fetchall()
+            result: list[dict] = []
+            backfills: list[tuple[str, str]] = []
+            for row in rows:
+                if row["summary_json"]:
+                    result.append(json.loads(row["summary_json"]))
+                else:
+                    rec = ModuleRunRecord.model_validate_json(row["payload"])
+                    summary = self._build_run_summary_dict(rec)
+                    result.append(summary)
+                    backfills.append((json.dumps(summary, ensure_ascii=False), row["run_id"]))
+            if backfills:
+                connection.executemany("UPDATE module_runs SET summary_json=? WHERE run_id=?", backfills)
+                connection.commit()
+            return result
+
     def list_module_runs(self, module: str, mode_id: str | None = None, limit: int = 30) -> list[ModuleRunRecord]:
         with self._lock, self._connect() as connection:
             if mode_id:
@@ -640,6 +751,14 @@ class ScheduleStore:
                 (entry.module.value, entry.mode_id, entry.run_id, entry.level, entry.event, entry.message, entry.created_at),
             )
             new_id = int(cur.lastrowid or 0)
+            # 周期性滚动清理日志（每模块保留最近 2500 条），避免长期运行单表膨胀
+            if new_id % 100 == 0:
+                connection.execute(
+                    """DELETE FROM module_logs WHERE module=? AND id NOT IN (
+                        SELECT id FROM module_logs WHERE module=? ORDER BY id DESC LIMIT 2500
+                    )""",
+                    (entry.module.value, entry.module.value),
+                )
             connection.commit()
         stored = entry.model_copy(update={"id": new_id})
         payload = stored.model_dump(mode="json")

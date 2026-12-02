@@ -868,19 +868,23 @@
           return `<tr><td>${t(`tier.${k}`)}</td><td>—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>—</td></tr>`;
         }
         const m = p.energy_metrics || {};
-        const ok = p.security_report?.passed !== false;
+        const isSolved = p.status === 'solved';
+        const ok = isSolved && p.security_report?.passed !== false;
+        const statusPill = !isSolved
+          ? `<span class="pill pill-info" title="${p.status}">NOT SOLVED</span>`
+          : `<span class="pill ${ok ? 'pill-ok' : 'pill-danger'}">${ok ? t('sec.pass') : t('sec.warn')}</span>`;
         return `<tr>
           <td>${t(`tier.${k}`)}</td>
           <td class="meta-text">${p.plan_id}</td>
-          <td class="num">${(m.total_demand_kwh + m.total_flexible_load_kwh).toFixed(1)}</td>
-          <td class="num">${m.total_renewable_used_kwh.toFixed(1)}</td>
-          <td class="num">${m.total_renewable_curtailed_kwh.toFixed(1)}</td>
-          <td class="num">${m.hydrogen_produced_kg.toFixed(2)}</td>
-          <td class="num">${m.fuel_cell_generation_kwh.toFixed(1)}</td>
-          <td class="num">${p.fuel_summary.total_liters.toFixed(2)}</td>
-          <td class="num">${m.estimated_diesel_saved_liters.toFixed(1)}</td>
-          <td class="num">${m.carbon_reduced_kg.toFixed(1)}</td>
-          <td><span class="pill ${ok ? 'pill-ok' : 'pill-danger'}">${ok ? t('sec.pass') : t('sec.warn')}</span></td>
+          <td class="num">${isSolved ? (m.total_demand_kwh + m.total_flexible_load_kwh).toFixed(1) : '—'}</td>
+          <td class="num">${isSolved ? m.total_renewable_used_kwh.toFixed(1) : '—'}</td>
+          <td class="num">${isSolved ? m.total_renewable_curtailed_kwh.toFixed(1) : '—'}</td>
+          <td class="num">${isSolved ? m.hydrogen_produced_kg.toFixed(2) : '—'}</td>
+          <td class="num">${isSolved ? m.fuel_cell_generation_kwh.toFixed(1) : '—'}</td>
+          <td class="num">${isSolved ? p.fuel_summary.total_liters.toFixed(2) : '—'}</td>
+          <td class="num">${isSolved ? m.estimated_diesel_saved_liters.toFixed(1) : '—'}</td>
+          <td class="num">${isSolved ? m.carbon_reduced_kg.toFixed(1) : '—'}</td>
+          <td>${statusPill}</td>
         </tr>`;
       })
       .join('');

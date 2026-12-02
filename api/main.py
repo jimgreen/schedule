@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -11,7 +12,8 @@ from common.manual_export import MANUAL_HTML_PATH, ensure_manual_pdf
 from .routes import router
 
 
-app = FastAPI(title="南极秦岭站高比例新能源微电网 MILP 调度平台", version="2.3.0")
+app = FastAPI(title="南极秦岭站高比例新能源微电网 MILP 调度平台", version="2.4.0")
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.include_router(router)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 if WEB_DIR.exists():

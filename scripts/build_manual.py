@@ -911,20 +911,20 @@ def build_manual_html() -> str:
           <p>周前、日前、日内三层各有独立的计算模式、安全边界、启停发布开关和运行日志，互不打架；需要联合运行点一下「三层联动」就能从上到下自动衔接。</p>
         </div>
         <div class="feat-card">
-          <strong>2. 严格 MILP 求解，绝不糊弄</strong>
-          <p>柴油机按真实分段油耗曲线算账，计入最小开停时间和储能日循环上限；求解器（HiGHS/CPLEX/CBC）不可用就直接报错，绝不偷偷降级凑数。</p>
+          <strong>2. 严格 MILP 提速求解，绝不糊弄</strong>
+          <p>柴油机按真实分段油耗曲线算账，计入最小开停时间和储能日循环上限；通过同构机组无损聚合、两阶段零失荷优先与未收敛 <code>NOT SOLVED</code> 拦截，又快又稳，绝不偷偷降级凑数。</p>
         </div>
         <div class="feat-card">
           <strong>3. 像画图一样改曲线，表格直接嵌着填</strong>
-          <p>预测曲线按住鼠标就能连续拖，也支持 Excel/CSV 整表导入；参数表所有输入框无缝嵌在格子里，支持小数编辑，不套一层层乱框框。</p>
+          <p>预测曲线按住鼠标就能连续拖，也支持 Excel/CSV 整表导入与 CSV/PNG 导出；参数表所有输入框无缝嵌在格子里并实时校验合法性，支持 <code>Ctrl+S</code> 保存与未保存防丢提醒。</p>
         </div>
         <div class="feat-card">
           <strong>4. 算到哪一步，网页实时看直播</strong>
-          <p>点启动求解后不用干等转圈，页面通过 SSE 长连接把 [1/6]~[6/6] 建模、求解、安全校核和落库日志毫秒级滚出来。</p>
+          <p>单模式与批量全部求解均为后台异步防连点执行，顶部带实时进度条与计时，并通过 SSE 长连接把 [1/6]~[6/6] 建模、求解、安全校核和落库日志毫秒级滚出来。</p>
         </div>
         <div class="feat-card">
-          <strong>5. 高密度工程台，不废话、不空荡</strong>
-          <p>首页双分页全宽看曲线和拓扑，三大屏配分日日历、24h 热力图、液位舱和弧形表盘，把 80% 以上屏幕面积留给有用的数据和图形。</p>
+          <strong>5. 高密度工程台 + 全站评价对比联动</strong>
+          <p>首页双分页展开曲线和拓扑，整站与三大屏直接透出多模式评价摘要与一键对比入口，配合分日日历、24h 热力图、液位舱、柱状总览与 GZip 极速加载，把 80% 以上屏幕面积留给图形与数据。</p>
         </div>
         <div class="feat-card">
           <strong>6. 顺手的现代交互体验</strong>
@@ -992,8 +992,8 @@ def build_manual_html() -> str:
         </li>
       </ul>
       <div class="callout is-warn">
-        <strong>为什么求解器不可用时直接报错，而不凑合算一个结果？</strong>
-        本平台支持 <code>HiGHS</code>（默认内置，推荐使用）、<code>CPLEX</code> 和 <code>CBC</code> 三种严格 MILP 求解器。如果选了本机没装的求解器，接口直接返回 422 告诉你缺什么，绝不把 0-1 启停整数变量偷偷松弛成小数去糊弄出假方案。
+        <strong>为什么求解器不可用或超时无解时直接拦截，而不凑合算一个结果？</strong>
+        本平台支持 <code>HiGHS</code>（默认内置，推荐使用）、<code>CPLEX</code> 和 <code>CBC</code> 三种严格 MILP 求解器，并通过<strong>同构电池/柴发无损聚合与精确拆解</strong>、<strong>两阶段零失荷优先求解</strong>及<strong>惰性电池防环流复检</strong>大幅提升求解速度。如果选了本机没装的求解器，接口直接返回 422；若极端工况超时未收敛，系统明确标记 <code>NOT SOLVED</code> 并拦截伪零方案落库，绝不把 0-1 启停整数变量偷偷松弛成小数去糊弄出假方案。
       </div>
 
       <!-- 第 4 章 -->
@@ -1036,17 +1036,17 @@ def build_manual_html() -> str:
       </ul>
 
       <h3 id="sec5-2">5.2 系统首页（通栏双分页主视窗 + 实时遥测舱 + 三层瀑布卡）</h3>
-      <p>首页就是值班总览台：顶部一行看绿电渗透、消纳率、烧油量和气象三要素，还能切周前/日前/日内时间轴来拖动回放；中间用<strong>通栏双分页</strong>把“时空走廊曲线”和“多能流闭环拓扑+右侧遥测舱”彻底展开；下面 3 张卡片同步盯住周前、日前、日内三层，底下按钮一步跳到各子页。</p>
+      <p>首页就是值班总览台：顶部一行看绿电渗透、消纳率、烧油量和气象三要素，还能切周前/日前/日内时间轴来拖动回放（切离视图或隐藏浏览器标签页时自动暂停回放省电）；中间用<strong>通栏双分页</strong>把“时空走廊曲线”和“多能流闭环拓扑+右侧遥测舱”彻底展开；下面 3 张瀑布卡片同步盯住周前、日前、日内三层（显式标注 <code>← L1 / ← L2</code> 跨层衔接状态），底下按钮一步跳到各子页或直接进入「对比」评价视图。</p>
       {figs["home_corr"]}
       {figs["home_topo"]}
 
       <h3 id="sec5-3">5.3 整站 / 周前 / 日前 / 日内四大调度大屏</h3>
-      <p>四个大屏各有侧重，告别千篇一律的 4 块黑框折线图：</p>
+      <p>四个大屏各有侧重，告别千篇一律的 4 块黑框折线图，并全部与后台多模式评价结果实时联动：</p>
       <ul>
-        <li><strong>整站大屏</strong>：看站区整体能量流拓扑、一次电源占比环图、减柴减碳绩效、氢储安全余量与机组实时出力。</li>
-        <li><strong>周前调度大屏</strong>：顶上 6 个大号焦点指标槽醒目突出 7 天核心账本；左上双分页切看功率平衡和跨日储氢/SOC 大循环；右上看发电结构环图、双弧表和氢罐/电池液位舱；左下是 <strong>D1–D7 7 天能源日历</strong>（也能一键切回柱状图）；右下看 168 小时机组启停甘特图和累计油耗。</li>
-        <li><strong>日前调度大屏</strong>：顶栏直接切 D1–D7 目标日；左上双分页看 24 小时功率平衡和分级负荷响应；右上看渗透/消纳/零柴三弧表 + 引导跟踪条 + 油耗曲线；左下看 96 点旋转备用走廊；右下 <strong>24 小时热力矩阵</strong>一眼看出全天各时段谁在主力供电。</li>
-        <li><strong>日内滚动大屏</strong>：顶栏可随时调 <code>4/8/16</code> 滚动步数和 <code>-30%~+15%</code> 风速扰动；左上双分页看滚动窗口（高亮 T0）和实时 SOC/储氢；右上 <strong>T0 精确下发定值表</strong>带条形负载条；左下看扰动吸收分解；右下看构网占比、备用覆盖弧表和实时能量舱。</li>
+        <li><strong>整站大屏</strong>：左上支持 <code>三层汇总 / 多模式评价</code> 紧凑切换，既看周前/日前/日内单条计划，也能一眼对比三层最优节油方案、有效模式数与节油率并直达对比页；右侧同步呈现多能流拓扑、一次电源占比环图、减柴减碳绩效、氢储安全余量与机组实时出力。</li>
+        <li><strong>周前调度大屏</strong>：顶上 6 个大号焦点指标槽醒目突出 7 天核心账本，右侧顶栏自带紧凑「评价对比」实数直达按钮；左上双分页切看功率平衡和跨日储氢/SOC 大循环；右上看发电结构环图、双弧表和氢罐/电池液位舱；左下是 <strong>D1–D7 7 天能源日历</strong>（也能一键切回柱状图）；右下看 168 小时机组启停甘特图和累计油耗。</li>
+        <li><strong>日前调度大屏</strong>：顶栏直接切 D1–D7 目标日并直达日前「评价对比」；左上双分页看 24 小时功率平衡和分级负荷响应；右上看渗透/消纳/零柴三弧表 + 引导跟踪条 + 油耗曲线；左下看 96 点旋转备用走廊；右下 <strong>24 小时热力矩阵</strong>一眼看出全天各时段谁在主力供电。</li>
+        <li><strong>日内滚动大屏</strong>：顶栏可随时调 <code>4/8/16</code> 滚动步数、<code>-30%~+15%</code> 风速扰动并直达日内「评价对比」；左上双分页看滚动窗口（高亮 T0）和实时 SOC/储氢；右上 <strong>T0 精确下发定值表</strong>带条形负载条；左下看扰动吸收分解；右下看构网占比、备用覆盖弧表和实时能量舱。</li>
       </ul>
       {figs["system"]}
       {figs["weekly"]}
@@ -1054,7 +1054,7 @@ def build_manual_html() -> str:
       {figs["intraday"]}
 
       <h3 id="sec5-4">5.4 左侧「计算模式」管理栏（周前 / 日前 / 日内全部子页通用）</h3>
-      <p>只要进入任一模块的「输入数据 / 算法与安全 / 输出结果 / 控制与日志」，工作区最左边都会常驻「计算模式」侧栏（嫌占地方点顶部 <code>☰ 模式</code> 一键收起）：</p>
+      <p>只要进入任一模块的「输入数据 / 算法与安全 / 输出结果 / 控制与日志」，工作区最左边都会常驻「计算模式」侧栏（嫌占地方点顶部 <code>☰ 模式</code> 一键收起），每条模式下方直接附带最新跑分摘要（柴油 L、渗透率与状态徽标），不用逐个点开就能比对：</p>
       <ul>
         <li><strong>新增（<code>+ 新增</code>）</strong>：起个新名字、选一套模版克隆出全新隔离方案；</li>
         <li><strong>复制（<code>⧉</code>）</strong>：对着某套现有方案直接拷一份「副本」，最适合做对照实验；</li>
@@ -1065,15 +1065,15 @@ def build_manual_html() -> str:
       </ul>
 
       <h3 id="sec5-5">5.5 子页 1：输入数据（拖拽改曲线 + 全设备建模 + CSV 导入导出）</h3>
-      <p>想改风光荷预测？直接在曲线上选好 <code>风电 / 光伏 / 负荷</code>，按住鼠标左键顺手一拖就行，还能选单点还是柔和 <code>±2/±4</code> 刷宽，配合 <code>-10% / +10% / 平滑 / 撤销</code> 和 CSV 批量导入导出。下面分页表囊括预测明细、柴发与分段油耗曲线、储能参数（含日动作次数）、氢能参数（含效率与最小开机时间），日内模块还多一个「日内实时初态」标签。</p>
+      <p>想改风光荷预测？直接在曲线上选好 <code>风电 / 光伏 / 负荷</code>，按住鼠标左键顺手一拖就行，还能选单点还是柔和 <code>±2/±4</code> 刷宽，配合 <code>-10% / +10% / 平滑 / 撤销</code> 和 CSV 批量导入导出。下面分页表囊括预测明细、柴发与分段油耗曲线、储能参数（含日动作次数）、氢能参数（含效率与最小开机时间），日内模块还多一个「日内实时初态」标签；表格支持首列吸左与实时非法值内嵌红框校验，修改后保存按钮显示未保存圆点，支持 <code>Ctrl+S</code> 快捷保存且切模式前自动弹窗防丢。</p>
       {figs["input"]}
 
       <h3 id="sec5-6">5.6 子页 2：算法与安全工作台</h3>
-      <p>原先分开的两个页面已经合二为一、去掉全部重复项：最上面一条放 LIVE SSE 实时进度和「保存配置 / 启动当前模式 MILP / 批量求解全部」；中间左侧顶部用胶囊开关控制氢能/储能/柔性负荷/承接上级，下面两张紧凑表整齐分列「求解器与跨层衔接」和「孤岛安全边界」；中间右侧可切看本模式设备初态（支持单独重置）和本机求解器诊断；最下面直接列本模块全部计算模式的跑分结果矩阵。</p>
+      <p>原先分开的两个页面已经合二为一、去掉全部重复项：最上面一条放 <code>3px</code> 实时求解进度条、LIVE SSE 日志播报和防连点旋转态按钮「保存配置 (<code>Ctrl+S</code>) / 启动当前模式 MILP (<code>Ctrl+Enter</code>) / 后台异步批量求解全部」；中间左侧顶部用胶囊开关控制氢能/储能/柔性负荷/承接上级，下面两张紧凑表整齐分列「求解器与跨层衔接」和「孤岛安全边界」；中间右侧可切看本模式设备初态（支持单独重置）和本机求解器诊断；最下面升级为<strong>「计算模式结果与评价矩阵」</strong>，同表列出各模式的渗透/消纳 (%)、相对基准节油 ΔL (%)、弃电、成本、耗时与 <code>PASS / ALERT / NOT SOLVED</code> 状态，并附带直达「多模式评价对比」与单模式「结果」按钮。</p>
       {figs["run"]}
 
       <h3 id="sec5-7">5.7 子页 3：输出结果与多模式对比评价</h3>
-      <p>单模式视图把运行评价栏竖排放在最右侧（集中展示总负荷/柔性负荷、新能源渗透率与消纳率、柴油消耗、弃电、零柴油占比、运行成本、跨层衔接 MAE/末态偏差与安全校核 PASS/ALERT），中间完整呈现「电功率/柔性/储能 SOC」与「氢能运行曲线」双轴图及 16 列分步明细表；切到「多模式对比与评价」即可自由切换评价基准模式与曲线指标（含柔性负荷、弃电与累计油耗），右栏自动给出最优节油、最高消纳与最低成本综合评价结论。</p>
+      <p>单模式视图把运行评价栏竖排放在最右侧（集中展示总负荷/柔性负荷、新能源渗透率与消纳率、柴油消耗、弃电、零柴油占比、运行成本、跨层衔接 MAE/末态偏差与安全校核 <code>PASS/ALERT</code>），中间完整呈现「电功率/柔性/储能 SOC」与「氢能运行曲线」双轴图及 16 列分步明细表——主图默认精选 5 条核心曲线保持清爽，<strong>点击顶部图例可随时显隐叠加</strong>（如柔性负荷、电池净出力、弃电），周前模块支持 <code>全周 / D1–D2 / D3–D4 / D5–D7</code> 一键时段缩放，工具栏支持一键导出分步 <code>CSV</code> 与高清 <code>PNG</code> 图表；切到「多模式对比与评价」即可在<strong>「时序曲线 / 柱状总览」</strong>两种视图间切换，自由选定评价基准模式与曲线指标，右栏自动给出最优节油、最高消纳与最低成本综合评价结论。</p>
       {figs["output"]}
       {figs["compare"]}
 
@@ -1209,10 +1209,11 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
         <table>
           <thead><tr><th>分组</th><th>接口路径</th><th>用途说明</th></tr></thead>
           <tbody>
-            <tr><td>状态与快照</td><td><span class="pill pill-get">GET</span> <code>/api/health</code> · <code>/api/solver</code> · <code>/api/dashboard/snapshot</code></td><td>查服务健康、本机求解器清单与全站大屏最新汇总数据</td></tr>
+            <tr><td>状态与快照</td><td><span class="pill pill-get">GET</span> <code>/api/health</code> · <code>/api/solver</code> · <code>/api/dashboard/snapshot</code></td><td>查服务健康、求解器清单与全站大屏聚合快照（含三层 <code>evaluations</code> 评价摘要，默认开启 GZip 压缩）</td></tr>
             <tr><td>求解执行</td><td><span class="pill pill-post">POST</span> <code>/api/cascade/solve</code> · <code>/api/intraday-plan/simulate</code></td><td>一键三层联动求解、日内多步闭环滚动仿真</td></tr>
-            <tr><td>计算模式</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span>/<span class="pill pill-put">PUT</span>/<span class="pill pill-del">DEL</span> <code>/api/modules/{{module}}/modes[/{{mode_id}}]</code></td><td>查询、新增/复制、改名/改曲线/改安全参数、删除与 <code>/reset</code> 重置</td></tr>
-            <tr><td>模式求解对比</td><td><span class="pill pill-post">POST</span> <code>.../run</code> · <code>.../run-async</code> · <code>.../batch-run</code> · <code>.../compare</code></td><td>同步求解、异步启动、批量跑全部模式与多模式横向对比</td></tr>
+            <tr><td>计算模式</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span>/<span class="pill pill-put">PUT</span>/<span class="pill pill-del">DEL</span> <code>/api/modules/{{module}}/modes[/{{mode_id}}]</code></td><td>查询（含轻量跑分摘要）、新增/复制、改名/改曲线/改安全参数、删除与 <code>/reset</code> 重置</td></tr>
+            <tr><td>模式求解对比</td><td><span class="pill pill-post">POST</span> <code>.../run</code> · <code>.../run-async</code> · <code>.../batch-run-async</code> · <code>.../compare</code></td><td>同步求解、异步启动（防并发重入）、后台异步批量求解全部模式与多模式横向对比</td></tr>
+            <tr><td>运行历史</td><td><span class="pill pill-get">GET</span> <code>/api/modules/{{module}}/runs[?include_dispatch=true]</code></td><td>默认返回轻量运行摘要（体积极速瘦身 99%+），按需开启 <code>include_dispatch=true</code> 获取逐时全量明细</td></tr>
             <tr><td>独立控制与日志</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/modules/{{module}}/control[/{{action}}]</code> · <code>.../logs/stream</code></td><td>按模块独立暂停/恢复/发布/回退，以及 SSE 实时日志推送流</td></tr>
             <tr><td>RTDB 数据源</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/datasources/status</code> · <code>/sync-model</code> · <code>/api/rtdb/table/{{table}}</code></td><td>五库诊断、同步模型/预测、直接读写 RTDB 原生表</td></tr>
           </tbody>
@@ -1251,7 +1252,7 @@ python -m uvicorn api.main:app --host 0.0.0.0 --port 8000</code></pre>
         <li><strong>算得真、守得住</strong>：柴油机分段油耗、储能日循环次数、氢能电-氢-电互斥与最小开机时间、孤岛动态备用和构网占比全部按严格 MILP 建模并带独立后验校核，结果经得起工程推敲，不靠假数据、不靠松弛凑数。</li>
         <li><strong>分得清、接得上</strong>：周前、日前、日内三层在存储、安全边界、计算模式和启停发布控制上彻底分开，互不干扰；同时通过跨层储氢/SOC 引导与「三层联动」把长、中、短三个时间尺度串成一条顺畅的运行链。</li>
         <li><strong>看得明白、改得顺手</strong>：砍掉了零散重复的旧界面，首页双分页把时空走廊和实时拓扑遥测舱全展开，三大屏用分日日历、24h 热力图、液位舱和弧表替代单调折线；子页里用左侧模式栏 + 鼠标拖曲线 + 无框表格 + SSE 实时日志，让调参对比和排查故障都省心省力。</li>
-        <li><strong>留得下、交得出去</strong>：全部数据严格走五大 RTDB/SQLite 真实库并输出标准宽表；配套 20+ 项自动化回归测试，以及这份内嵌 43 张实景截图、支持 HTML/PDF 双格式一键下载的离线说明书，方便团队交接、培训和长期维护。</li>
+        <li><strong>留得下、交得出去</strong>：全部数据严格走五大 RTDB/SQLite 真实库并输出标准宽表（含 GZip 压缩与历史滚动清理保障 7×24 长期稳定）；配套 41 项全量自动化回归测试，以及这份内嵌 43 张实景截图、支持 HTML/PDF 双格式一键下载的 A4 离线说明书，方便团队交接、培训和长期维护。</li>
       </ol>
       <div class="callout is-ok">
         <strong>后续值得继续打磨的方向</strong>

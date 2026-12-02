@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="google" content="notranslate">
   <title>南极秦岭站高比例新能源微电网调度中心</title>
-  <link rel="stylesheet" href="/static/shared/ui-theme.css?v=20261202a">
-  <link rel="stylesheet" href="/static/portal/portal.css?v=20261202a">
+  <link rel="stylesheet" href="/static/shared/ui-theme.css?v=20261202c">
+  <link rel="stylesheet" href="/static/portal/portal.css?v=20261202c">
 </head>
 <body class="view-home">
   <!-- 全屏秦岭站实景底图与全息舷窗叠层 -->
@@ -240,6 +240,7 @@
               <a href="/weekly/input" class="btn btn-xs link-btn" data-i18n="sub.input">输入</a>
               <a href="/weekly/run" class="btn btn-xs link-btn" data-i18n="sub.run">算法</a>
               <a href="/weekly/output" class="btn btn-xs link-btn" data-i18n="sub.output">输出</a>
+              <a href="/weekly/output?view=compare" class="btn btn-xs link-btn" data-i18n="sub.compare">对比</a>
               <a href="/weekly/logs" class="btn btn-xs link-btn" data-i18n="sub.logs">日志</a>
             </div>
           </div>
@@ -262,6 +263,7 @@
               <a href="/daily/input" class="btn btn-xs link-btn" data-i18n="sub.input">输入</a>
               <a href="/daily/run" class="btn btn-xs link-btn" data-i18n="sub.run">算法</a>
               <a href="/daily/output" class="btn btn-xs link-btn" data-i18n="sub.output">输出</a>
+              <a href="/daily/output?view=compare" class="btn btn-xs link-btn" data-i18n="sub.compare">对比</a>
               <a href="/daily/logs" class="btn btn-xs link-btn" data-i18n="sub.logs">日志</a>
             </div>
           </div>
@@ -284,6 +286,7 @@
               <a href="/intraday/input" class="btn btn-xs link-btn" data-i18n="sub.input">输入</a>
               <a href="/intraday/run" class="btn btn-xs link-btn" data-i18n="sub.run">算法</a>
               <a href="/intraday/output" class="btn btn-xs link-btn" data-i18n="sub.output">输出</a>
+              <a href="/intraday/output?view=compare" class="btn btn-xs link-btn" data-i18n="sub.compare">对比</a>
               <a href="/intraday/logs" class="btn btn-xs link-btn" data-i18n="sub.logs">日志</a>
             </div>
           </div>
@@ -295,11 +298,23 @@
         <div class="polar-banner" id="sys-polar-banner"></div>
         <div class="sys-top-grid">
           <div class="sc-panel polar-glass sys-side-panel">
-            <div class="panel-head"><h2 data-i18n="sys.tier_cmp">三层协同运行对比</h2><span id="sys-plan-tag" class="mono-dim">—</span></div>
-            <div class="table-wrap compact-tbl">
+            <div class="panel-head">
+              <div class="seg-group" id="sys-tier-seg">
+                <button type="button" class="seg active" data-sttab="tier" data-i18n="sys.tab_tier">三层汇总</button>
+                <button type="button" class="seg" data-sttab="eval" data-i18n="sys.tab_eval">多模式评价</button>
+              </div>
+              <span id="sys-plan-tag" class="mono-dim">—</span>
+            </div>
+            <div class="table-wrap compact-tbl" id="sys-tier-wrap">
               <table class="data-table">
                 <thead><tr><th data-i18n="col.tier">层级</th><th class="num" data-i18n="col.pen">渗透(%)</th><th class="num" data-i18n="col.util">消纳(%)</th><th class="num" data-i18n="col.diesel">柴油(L)</th><th data-i18n="col.sec">安全</th></tr></thead>
                 <tbody id="sys-tier-tbody"></tbody>
+              </table>
+            </div>
+            <div class="table-wrap compact-tbl" id="sys-eval-wrap" hidden>
+              <table class="data-table">
+                <thead><tr><th data-i18n="col.tier">层级</th><th class="num" data-i18n="col.valid">有效</th><th data-i18n="col.best_mode">最优方案</th><th class="num" data-i18n="col.saving">节油</th><th></th></tr></thead>
+                <tbody id="sys-eval-tbody"></tbody>
               </table>
             </div>
             <div class="panel-subhead" data-i18n="sys.mix">一次电源发电结构</div>
@@ -349,6 +364,7 @@
         <div class="tier-focus-bar" id="wk-polar-banner">
           <div class="tf-slots" id="wk-kpi-slots"></div>
           <div class="tf-actions">
+            <a id="wk-cmp-link" href="/weekly/output?view=compare" class="btn btn-sm link-btn eval-cmp-btn" data-i18n="act.eval_cmp">评价对比</a>
             <span id="wk-regime-pill" class="polar-pulse is-polar">—</span>
             <button id="wk-solve-btn" class="btn btn-primary btn-sm" data-i18n="act.solve_weekly">求解周前</button>
           </div>
@@ -403,6 +419,7 @@
         <div class="tier-focus-bar" id="dy-polar-banner">
           <div class="tf-slots" id="dy-kpi-slots"></div>
           <div class="tf-actions">
+            <a id="dy-cmp-link" href="/daily/output?view=compare" class="btn btn-sm link-btn eval-cmp-btn" data-i18n="act.eval_cmp">评价对比</a>
             <select id="dy-day-sel" class="ctl-select ctl-xs" title="目标调度日">
               <option value="0">D1</option><option value="1">D2</option><option value="2">D3</option>
               <option value="3">D4</option><option value="4">D5</option><option value="5">D6</option><option value="6">D7</option>
@@ -458,6 +475,7 @@
         <div class="tier-focus-bar" id="id-polar-banner">
           <div class="tf-slots" id="id-kpi-slots"></div>
           <div class="tf-actions">
+            <a id="id-cmp-link" href="/intraday/output?view=compare" class="btn btn-sm link-btn eval-cmp-btn" data-i18n="act.eval_cmp">评价对比</a>
             <select id="id-roll-steps" class="ctl-select ctl-xs" title="闭环步数"><option value="4">4×15m</option><option value="8" selected>8×15m</option><option value="16">16×15m</option></select>
             <select id="id-wind-delta" class="ctl-select ctl-xs" title="风速扰动"><option value="0">Wind 0%</option><option value="-0.15">Wind -15%</option><option value="-0.30">Wind -30%</option><option value="0.15">Wind +15%</option></select>
             <span id="id-regime-pill" class="polar-pulse is-polar">—</span>
@@ -530,8 +548,8 @@
   <!-- 折叠图标轨右侧浮出式菜单（脱离侧栏 overflow:hidden 防裁切） -->
   <div id="sidebar-flyout" class="sidebar-flyout" hidden role="menu"></div>
 
-  <script src="/static/shared/ui-i18n.js?v=20261202a"></script>
-  <script src="/static/shared/charts.js?v=20261202a"></script>
-  <script src="/static/portal/portal.js?v=20261202a"></script>
+  <script src="/static/shared/ui-i18n.js?v=20261202c"></script>
+  <script src="/static/shared/charts.js?v=20261202c"></script>
+  <script src="/static/portal/portal.js?v=20261202c"></script>
 </body>
 </html>

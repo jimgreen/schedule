@@ -26,10 +26,10 @@
       'home.couple_flow': '气象驱动多能流闭环（当前游标）',
       'home.couple_metrics': '气象—多能实时耦合量化',
       'home.wk_title': '周前统筹 · 168 × 1h', 'home.dy_title': '日前编排 · 96 × 15m', 'home.id_title': '日内滚动 · 16 × 15m → 1',
-      'home.open_screen': '大屏', 'sub.input': '输入', 'sub.run': '算法', 'sub.output': '输出', 'sub.logs': '日志',
+      'home.open_screen': '大屏', 'sub.input': '输入', 'sub.run': '算法', 'sub.output': '输出', 'sub.compare': '对比', 'sub.logs': '日志',
       'tree.screen': '调度大屏', 'tree.input': '输入数据', 'tree.run': '算法与安全', 'tree.output': '输出结果', 'tree.logs': '控制与日志',
-      'sec.pass': '安全通过', 'sec.warn': '存在告警',
-      'sys.tier_cmp': '三层协同运行对比', 'sys.mix': '一次电源发电结构', 'sys.kpi_grid': '绿电消纳与减柴绩效', 'sys.topology': '秦岭站风-光-氢-储-柴-荷多能流拓扑',
+      'sec.pass': '安全通过', 'sec.warn': '存在告警', 'act.eval_cmp': '评价对比',
+      'sys.tier_cmp': '三层协同运行对比', 'sys.tab_tier': '三层汇总', 'sys.tab_eval': '多模式评价', 'sys.mix': '一次电源发电结构', 'sys.kpi_grid': '绿电消纳与减柴绩效', 'sys.topology': '秦岭站风-光-氢-储-柴-荷多能流拓扑',
       'sys.storage_sec': '氢储液位与孤岛安全裕度', 'sys.sec_bars': '安全边界余量', 'sys.unit_status': '当前步长机组出力与负载率', 'sys.trend': '全站源-氢-储-柴-荷联合运行曲线',
       'm.ren_used': '绿电消纳', 'm.curtail': '弃风弃光', 'm.h2_prod': '绿电制氢',
       'wk.balance': '7日（168 × 1h）全景风光氢储柴功率平衡', 'wk.daily_bars': 'D1–D7 分日绿电 / 制氢 / 柴油对比',
@@ -41,6 +41,7 @@
       'panel.fuel_curve': '油耗曲线', 'panel.diesel_list': '柴油发电机组与多能设备参数', 'panel.fuel_curve_title': '分段线性油耗曲线 (kW / L·h⁻¹)',
       'panel.solvers': '严格 MILP 求解器状态', 'panel.runtime': '实时设备状态快照', 'panel.audit': '调度操作与柴油消耗量统计审计',
       'col.tier': '层级', 'col.pen': '渗透(%)', 'col.util': '消纳(%)', 'col.diesel': '柴油(L)', 'col.sec': '安全',
+      'col.valid': '有效', 'col.best_mode': '最优方案', 'col.saving': '节油',
       'col.device': '设备', 'col.state': '状态', 'col.setpoint': '下发定值', 'col.type': '类型', 'col.min_p': '最小(kW)',
       'col.max_p': '最大(kW)', 'col.cap_param': '容量/油价', 'col.eff_param': '效率/系数', 'col.power_kw': '出力(kW)',
       'col.lph': '油耗(L/h)', 'col.sfc': '比油耗', 'col.solver': '求解器', 'col.backend': '接口', 'col.detail': '详情',
@@ -78,10 +79,10 @@
       'home.couple_flow': 'Weather-Driven Closed-Loop Energy Flow',
       'home.couple_metrics': 'Live Weather–Energy Coupling',
       'home.wk_title': 'Weekly · 168 × 1h', 'home.dy_title': 'Day-Ahead · 96 × 15m', 'home.id_title': 'Intraday · 16 × 15m → 1',
-      'home.open_screen': 'Screen', 'sub.input': 'Input', 'sub.run': 'Run', 'sub.output': 'Output', 'sub.logs': 'Logs',
+      'home.open_screen': 'Screen', 'sub.input': 'Input', 'sub.run': 'Run', 'sub.output': 'Output', 'sub.compare': 'Compare', 'sub.logs': 'Logs',
       'tree.screen': 'Live Screen', 'tree.input': 'Input Data', 'tree.run': 'Solver & Security', 'tree.output': 'Outputs', 'tree.logs': 'Control & Logs',
-      'sec.pass': 'PASS', 'sec.warn': 'ALERT',
-      'sys.tier_cmp': '3-Tier Coordination', 'sys.mix': 'Primary Supply Mix', 'sys.kpi_grid': 'Green Utilization & Savings', 'sys.topology': 'Wind-PV-H2-BESS-Diesel-Load Live Topology',
+      'sec.pass': 'PASS', 'sec.warn': 'ALERT', 'act.eval_cmp': 'Compare',
+      'sys.tier_cmp': '3-Tier Coordination', 'sys.tab_tier': '3-Tier', 'sys.tab_eval': 'Mode Eval', 'sys.mix': 'Primary Supply Mix', 'sys.kpi_grid': 'Green Utilization & Savings', 'sys.topology': 'Wind-PV-H2-BESS-Diesel-Load Live Topology',
       'sys.storage_sec': 'H2 / BESS & Islanded Security', 'sys.sec_bars': 'Security Margins', 'sys.unit_status': 'Step Output & Load Factor', 'sys.trend': 'Station Multi-Energy Curve',
       'm.ren_used': 'Green Used', 'm.curtail': 'Curtailment', 'm.h2_prod': 'H2 Produced',
       'wk.balance': '7-Day (168×1h) Power Balance', 'wk.daily_bars': 'D1–D7 Green / H2 / Diesel Breakdown',
@@ -93,6 +94,7 @@
       'panel.fuel_curve': 'Fuel Curve', 'panel.diesel_list': 'Diesel & Multi-Energy Assets', 'panel.fuel_curve_title': 'Piecewise Linear Fuel Curve (kW / L·h⁻¹)',
       'panel.solvers': 'Strict MILP Solvers', 'panel.runtime': 'Live Runtime State', 'panel.audit': 'Control & Fuel Audit Log',
       'col.tier': 'Tier', 'col.pen': 'Green(%)', 'col.util': 'Util(%)', 'col.diesel': 'Fuel(L)', 'col.sec': 'Sec',
+      'col.valid': 'Valid', 'col.best_mode': 'Best Mode', 'col.saving': 'Save',
       'col.device': 'Asset', 'col.state': 'State', 'col.setpoint': 'Setpoint', 'col.type': 'Type', 'col.min_p': 'Min(kW)',
       'col.max_p': 'Max(kW)', 'col.cap_param': 'Cap/Price', 'col.eff_param': 'Eff/Coef', 'col.power_kw': 'Power',
       'col.lph': 'Fuel(L/h)', 'col.sfc': 'SFC', 'col.solver': 'Solver', 'col.backend': 'Backend', 'col.detail': 'Detail',
@@ -129,10 +131,10 @@
       'home.couple_flow': 'Замкнутые потоки погода–энергия',
       'home.couple_metrics': 'Количественная связь погода–энергия',
       'home.wk_title': 'Неделя · 168 × 1ч', 'home.dy_title': 'Сутки · 96 × 15м', 'home.id_title': 'Оператив. · 16 × 15м → 1',
-      'home.open_screen': 'Экран', 'sub.input': 'Ввод', 'sub.run': 'Пуск', 'sub.output': 'Итог', 'sub.logs': 'Лог',
+      'home.open_screen': 'Экран', 'sub.input': 'Ввод', 'sub.run': 'Пуск', 'sub.output': 'Итог', 'sub.compare': 'Сравн.', 'sub.logs': 'Лог',
       'tree.screen': 'Экран', 'tree.input': 'Входные данные', 'tree.run': 'Алгоритм и защита', 'tree.output': 'Результаты', 'tree.logs': 'Управл. и журнал',
-      'sec.pass': 'НОРМА', 'sec.warn': 'ТРЕВОГА',
-      'sys.tier_cmp': 'Сравнение 3 уровней', 'sys.mix': 'Структура генерации', 'sys.kpi_grid': 'ВИЭ и экономия топлива', 'sys.topology': 'Потоки мощности ВИЭ–H2–АКБ–ДГУ',
+      'sec.pass': 'НОРМА', 'sec.warn': 'ТРЕВОГА', 'act.eval_cmp': 'Сравнение',
+      'sys.tier_cmp': 'Сравнение 3 уровней', 'sys.tab_tier': '3 уровня', 'sys.tab_eval': 'Оценка', 'sys.mix': 'Структура генерации', 'sys.kpi_grid': 'ВИЭ и экономия топлива', 'sys.topology': 'Потоки мощности ВИЭ–H2–АКБ–ДГУ',
       'sys.storage_sec': 'Уровни H2/АКБ и защита', 'sys.sec_bars': 'Запасы надёжности', 'sys.unit_status': 'Мощность и загрузка узлов', 'sys.trend': 'Сводный график станции',
       'm.ren_used': 'Освоено ВИЭ', 'm.curtail': 'Ограничение', 'm.h2_prod': 'Выраб. H2',
       'wk.balance': 'Баланс 7 сут. (168×1ч)', 'wk.daily_bars': 'Дни D1–D7: ВИЭ / H2 / Дизель',
@@ -144,6 +146,7 @@
       'panel.fuel_curve': 'Кривая топлива', 'panel.diesel_list': 'Оборудование и параметры', 'panel.fuel_curve_title': 'Кусочно-линейный расход (кВт / л·ч⁻¹)',
       'panel.solvers': 'Решатели MILP', 'panel.runtime': 'Текущее состояние', 'panel.audit': 'Журнал операций и расхода топлива',
       'col.tier': 'Уровень', 'col.pen': 'ВИЭ(%)', 'col.util': 'Осв.(%)', 'col.diesel': 'Диз.(л)', 'col.sec': 'Защ.',
+      'col.valid': 'Валид.', 'col.best_mode': 'Лучший', 'col.saving': 'Экон.',
       'col.device': 'Узел', 'col.state': 'Статус', 'col.setpoint': 'Уставка', 'col.type': 'Тип', 'col.min_p': 'Мин',
       'col.max_p': 'Макс', 'col.cap_param': 'Ёмк./Цена', 'col.eff_param': 'КПД', 'col.power_kw': 'Мощн.',
       'col.lph': 'Расход', 'col.sfc': 'Уд.', 'col.solver': 'Решатель', 'col.backend': 'Интерфейс', 'col.detail': 'Детали',
@@ -185,6 +188,7 @@
     src: 'weekly',
     homeTab: 'corridor',
     homeFocus: 'all',
+    sysTierTab: 'tier',
     wkTopTab: 'balance',
     wkCalView: 'cards',
     dyTopTab: 'balance',
@@ -205,6 +209,9 @@
   }
 
   function pal() { return window.ScheduleTheme.readChartPalette(); }
+  function escHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
   function toast(msg, type = 'info') { window.ScheduleTheme?.showToast(msg, type); }
 
   async function api(url, opts = {}) {
@@ -513,7 +520,29 @@
     requestAnimationFrame(() => syncNavIndicator(false));
   }
 
+  function stopPlayback() {
+    if (!st.playing && !st.playTimer) return;
+    st.playing = false;
+    if (st.playTimer) { clearInterval(st.playTimer); st.playTimer = null; }
+    const pb = $('#home-play-btn');
+    if (pb) pb.textContent = '▶';
+  }
+
+  async function withBusyBtn(btn, fn) {
+    if (!btn) return fn();
+    if (btn.classList.contains('is-busy')) return;
+    btn.classList.add('is-busy');
+    btn.disabled = true;
+    try {
+      return await fn();
+    } finally {
+      btn.classList.remove('is-busy');
+      btn.disabled = false;
+    }
+  }
+
   function openModuleSubpage(mod, sub, updateUrl = true, query = '') {
+    stopPlayback();
     st.view = 'module';
     st.modRoute = { module: mod, subpage: sub, query: query || '' };
     document.body.classList.remove('view-home');
@@ -543,6 +572,7 @@
       return;
     }
     if (!VALID_VIEWS.includes(view) || view === 'module') view = 'home';
+    if (view !== 'home' && view !== 'system') stopPlayback();
     st.view = view;
     st.modRoute = null;
     document.body.classList.toggle('view-home', view === 'home');
@@ -717,7 +747,10 @@
       const m = dy.energy_metrics, s = C.rowsMetrics(dy.dispatch);
       const endSoc = s.soc.length ? s.soc[s.soc.length - 1] : null;
       const gH2 = dy.guidance?.terminal_h2_kg?.h2_sys1;
-      $('#tc-dy-guide').textContent = gH2 ? `跟踪周前H2 ${Number(gH2).toFixed(0)}kg` : (endSoc !== null ? `末态SOC ${endSoc.toFixed(0)}%` : '—');
+      const linkPrefix = dy.parent_plan_id ? '← L1 · ' : '';
+      $('#tc-dy-guide').textContent = gH2
+        ? `${linkPrefix}H2 ${Number(gH2).toFixed(0)}kg`
+        : (endSoc !== null ? `${linkPrefix}SOC ${endSoc.toFixed(0)}%` : (linkPrefix || '—'));
       fillKpis('tc-dy-kpis', [
         [t('kpi.pen'), `${m.renewable_penetration_pct.toFixed(1)}%`, P.wind],
         [t('kpi.util'), `${m.renewable_utilization_pct.toFixed(1)}%`, P.ok],
@@ -747,7 +780,7 @@
       const m = hr.energy_metrics, s = C.rowsMetrics(hr.dispatch);
       const secOk = hr.security_report?.passed !== false;
       const resSlack = Number(hr.security_report?.min_reserve_slack_kw || 0);
-      $('#tc-id-guide').textContent = `执行T0 · 备用+${resSlack.toFixed(0)}kW`;
+      $('#tc-id-guide').textContent = `${hr.parent_plan_id ? '← L2 · ' : ''}T0 · 备用+${resSlack.toFixed(0)}kW`;
       fillKpis('tc-id-kpis', [
         [t('kpi.pen'), `${m.renewable_penetration_pct.toFixed(1)}%`, P.wind],
         [t('kpi.diesel'), `${hr.fuel_summary.total_liters.toFixed(1)}L`, P.diesel],
@@ -1081,10 +1114,42 @@
       .map((k) => {
         const p = plans[k];
         if (!p) return `<tr><td>${t(`tier.${k}`)}</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>—</td></tr>`;
+        const isSolved = p.status === 'solved';
+        if (!isSolved) {
+          return `<tr><td>${t(`tier.${k}`)}</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td><span class="pill pill-muted" title="${escHtml(p.status)}">FAIL</span></td></tr>`;
+        }
         const ok = p.security_report?.passed !== false;
         return `<tr><td>${t(`tier.${k}`)}</td><td class="num">${p.energy_metrics.renewable_penetration_pct.toFixed(1)}</td><td class="num">${p.energy_metrics.renewable_utilization_pct.toFixed(1)}</td><td class="num">${p.fuel_summary.total_liters.toFixed(1)}</td><td><span class="pill ${ok ? 'pill-ok' : 'pill-danger'}">${ok ? 'OK' : '!'}</span></td></tr>`;
       })
       .join('');
+
+    const evals = st.snapshot?.evaluations || {};
+    const evalRows = [
+      ['weekly', 'weekly'],
+      ['daily', 'daily'],
+      ['hourly', 'intraday'],
+    ].map(([tierKey, modKey]) => {
+      const ev = evals[modKey];
+      if (!ev || !ev.valid_count) {
+        return `<tr><td>${t(`tier.${tierKey}`)}</td><td class="num">0/${ev?.total_count ?? 0}</td><td>—</td><td class="num">—</td><td><a class="sys-eval-link" href="/${modKey}/output?view=compare">${t('sub.compare')} ›</a></td></tr>`;
+      }
+      const savePct = Number(ev.max_diesel_saving_pct || 0);
+      const saveStr = savePct > 0.05
+        ? `<span style="color:var(--ok);font-weight:600">-${savePct.toFixed(1)}%</span>`
+        : `${Number(ev.best_diesel_liters || 0).toFixed(1)}L`;
+      const tip = `${ev.best_diesel_mode_name || '—'} · ${Number(ev.best_diesel_liters || 0).toFixed(1)}L · 消纳 ${Number(ev.best_renewable_util_pct || 0).toFixed(1)}%`;
+      return `<tr>
+        <td>${t(`tier.${tierKey}`)}</td>
+        <td class="num">${ev.valid_count}/${ev.total_count}</td>
+        <td title="${escHtml(tip)}"><span class="sys-best-name">${escHtml(ev.best_diesel_mode_name || '—')}</span></td>
+        <td class="num" title="${escHtml(tip)}">${saveStr}</td>
+        <td><a class="sys-eval-link" href="/${modKey}/output?view=compare">${t('sub.compare')} ›</a></td>
+      </tr>`;
+    }).join('');
+    const evalTbody = $('#sys-eval-tbody');
+    if (evalTbody) evalTbody.innerHTML = evalRows;
+    if ($('#sys-tier-wrap')) $('#sys-tier-wrap').hidden = st.sysTierTab !== 'tier';
+    if ($('#sys-eval-wrap')) $('#sys-eval-wrap').hidden = st.sysTierTab !== 'eval';
 
     const slider = $('#sys-step-slider');
     slider.max = Math.max(0, rows.length - 1);
@@ -1365,7 +1430,24 @@
     </div>${axis}`;
   }
 
+  function updateTierEvalLink(elId, modKey) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const ev = st.snapshot?.evaluations?.[modKey];
+    const baseLbl = t('act.eval_cmp');
+    if (!ev || !ev.valid_count) {
+      el.textContent = `${baseLbl} 0/${ev?.total_count ?? 0}`;
+      el.title = baseLbl;
+      return;
+    }
+    const savePct = Number(ev.max_diesel_saving_pct || 0);
+    const tail = savePct > 0.05 ? `-${savePct.toFixed(1)}%` : `${Number(ev.best_diesel_liters || 0).toFixed(0)}L`;
+    el.textContent = `${baseLbl} ${ev.valid_count}/${ev.total_count} · ${tail}`;
+    el.title = `${ev.best_diesel_mode_name || ''} | ${Number(ev.best_diesel_liters || 0).toFixed(1)}L | 相对基准节油 ${Number(ev.max_diesel_saving_liters || 0).toFixed(1)}L (${savePct.toFixed(1)}%) | 最高消纳 ${Number(ev.best_renewable_util_pct || 0).toFixed(1)}%`;
+  }
+
   function renderWeeklyView() {
+    updateTierEvalLink('wk-cmp-link', 'weekly');
     const plan = st.snapshot?.plans?.weekly, weather = st.snapshot?.weather?.weekly;
     const rows = plan?.dispatch || [], P = pal(), C = window.ScheduleCharts;
     $('#wk-meta').textContent = plan ? `${plan.plan_id} · ${rows.length}×${plan.interval_minutes}m` : '—';
@@ -1471,6 +1553,7 @@
   }
 
   function renderDailyView() {
+    updateTierEvalLink('dy-cmp-link', 'daily');
     const plan = st.snapshot?.plans?.daily, weather = st.snapshot?.weather?.daily;
     const rows = plan?.dispatch || [], P = pal(), C = window.ScheduleCharts;
     $('#dy-meta').textContent = plan ? `${plan.plan_id}${plan.parent_plan_id ? ` ← ${plan.parent_plan_id}` : ''}` : '—';
@@ -1565,6 +1648,7 @@
   }
 
   function renderIntradayView() {
+    updateTierEvalLink('id-cmp-link', 'intraday');
     const hourly = st.snapshot?.plans?.hourly, weather = st.snapshot?.weather?.hourly;
     const sim = st.rollingSim, P = pal(), C = window.ScheduleCharts;
     let rows = [], splitIdx = 0, hlIdx = 0;
@@ -1746,6 +1830,16 @@
     };
   });
 
+  // 整站左上「三层汇总 / 多模式评价」切换
+  $$('#sys-tier-seg .seg').forEach((b) => {
+    b.onclick = () => {
+      st.sysTierTab = b.dataset.sttab || 'tier';
+      $$('#sys-tier-seg .seg').forEach((x) => x.classList.toggle('active', x === b));
+      if ($('#sys-tier-wrap')) $('#sys-tier-wrap').hidden = st.sysTierTab !== 'tier';
+      if ($('#sys-eval-wrap')) $('#sys-eval-wrap').hidden = st.sysTierTab !== 'eval';
+    };
+  });
+
   // 周前 / 日前 / 日内大屏内部分页切换
   $$('#wk-top-tabs .panel-tab').forEach((b) => {
     b.onclick = () => {
@@ -1802,7 +1896,7 @@
     loadSnapshot().then(() => toast(t('toast.done', { name: t('act.refresh') }), 'ok')).catch((e) => toast(e.message, 'danger'));
   };
 
-  $('#btn-cascade').onclick = async () => {
+  $('#btn-cascade').onclick = () => withBusyBtn($('#btn-cascade'), async () => {
     try {
       toast(t('toast.solving', { name: t('act.cascade') }));
       await api('/api/cascade/solve', { method: 'POST', body: JSON.stringify(solverBody({ day_index: Number($('#dy-day-sel').value) || 0 })) });
@@ -1810,27 +1904,27 @@
       await loadSnapshot();
       toast(t('toast.done', { name: t('act.cascade') }), 'ok');
     } catch (e) { toast(e.message, 'danger'); }
-  };
+  });
 
-  $('#wk-solve-btn').onclick = async () => {
+  $('#wk-solve-btn').onclick = () => withBusyBtn($('#wk-solve-btn'), async () => {
     try {
       toast(t('toast.solving', { name: t('tier.weekly') }));
       await api('/api/weekly-plan/solve', { method: 'POST', body: JSON.stringify(solverBody()) });
       await loadSnapshot();
       toast(t('toast.done', { name: t('tier.weekly') }), 'ok');
     } catch (e) { toast(e.message, 'danger'); }
-  };
+  });
 
-  $('#dy-solve-btn').onclick = async () => {
+  $('#dy-solve-btn').onclick = () => withBusyBtn($('#dy-solve-btn'), async () => {
     try {
       toast(t('toast.solving', { name: t('tier.daily') }));
       await api('/api/daily-plan/solve', { method: 'POST', body: JSON.stringify(solverBody({ day_index: Number($('#dy-day-sel').value) || 0 })) });
       await loadSnapshot();
       toast(t('toast.done', { name: t('tier.daily') }), 'ok');
     } catch (e) { toast(e.message, 'danger'); }
-  };
+  });
 
-  $('#id-step-btn').onclick = async () => {
+  $('#id-step-btn').onclick = () => withBusyBtn($('#id-step-btn'), async () => {
     try {
       toast(t('toast.solving', { name: t('tier.hourly') }));
       await api('/api/hourly-plan/solve', { method: 'POST', body: JSON.stringify(solverBody({ use_runtime_state: true })) });
@@ -1838,9 +1932,9 @@
       await loadSnapshot();
       toast(t('toast.done', { name: t('tier.hourly') }), 'ok');
     } catch (e) { toast(e.message, 'danger'); }
-  };
+  });
 
-  $('#id-sim-btn').onclick = async () => {
+  $('#id-sim-btn').onclick = () => withBusyBtn($('#id-sim-btn'), async () => {
     try {
       toast(t('toast.solving', { name: t('act.sim_rolling') }));
       st.rollingSim = await api('/api/intraday-plan/simulate', {
@@ -1850,7 +1944,11 @@
       await loadSnapshot();
       toast(t('toast.done', { name: t('act.sim_rolling') }), 'ok');
     } catch (e) { toast(e.message, 'danger'); }
-  };
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopPlayback();
+  });
 
   // 全局资产/安全/控制已拆分下沉至周前、日前、日内独立子页面
 

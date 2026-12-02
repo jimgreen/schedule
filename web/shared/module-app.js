@@ -57,7 +57,7 @@
 
   function subUrl(mod, sub, extra = '') {
     const qs = new URLSearchParams(extra);
-    if (st.modeId && mod === modName) qs.set('mode', st.modeId);
+    if (st.modeId && mod === modName && !qs.has('mode')) qs.set('mode', st.modeId);
     if (isEmbed) qs.set('embed', '1');
     const qStr = qs.toString();
     return `/${mod}/${sub}${qStr ? `?${qStr}` : ''}`;
@@ -86,9 +86,12 @@
     outputChartTab: 'power',
     showParentRef: true,
     compareMetric: 'diesel_kw',
+    compareChartMode: 'line', // 'line' | 'bar'
     compareSelected: [],
     compareBaseline: '',
     compareData: null,
+    weeklyZoom: 'all', // 'all' | 'd12' | 'd34' | 'd57'
+    dirty: false,
     outPage: 0,
     pageSize: 20,
     logModeFilter: '',
@@ -102,11 +105,128 @@
     activeJobId: null,
   };
 
+  let activeRedraw = null;
+  let solveTimerHandle = null;
+  let solveStartMs = 0;
+
+  function tr(key) {
+    return window.ScheduleTheme?.mt?.(key, st.lang) || key;
+  }
+
   function labelOf(obj) {
     if (st.lang === 'en-US') return obj.en;
     if (st.lang === 'ru-RU') return obj.ru;
     return obj.zh || obj.title;
   }
+
+  function markDirty(flag = true) {
+    st.dirty = Boolean(flag);
+    const saveBtn = $('#btn-save-input') || $('#btn-save-algo');
+    if (saveBtn) {
+      let dot = saveBtn.querySelector('.dirty-dot');
+      if (st.dirty && !dot) {
+        dot = document.createElement('span');
+        dot.className = 'dirty-dot';
+        saveBtn.appendChild(dot);
+      } else if (!st.dirty && dot) {
+        dot.remove();
+      }
+    }
+  }
+
+  function confirmDiscardIfDirty(onProceed) {
+    if (!st.dirty) {
+      onProceed();
+      return;
+    }
+    showModal({
+      title: tr('dirty.title'),
+      danger: true,
+      bodyHtml: `<div>${escHtml(tr('dirty.body'))}</div>`,
+      onOk: () => {
+        markDirty(false);
+        onProceed();
+      },
+    });
+  }
+
+  async function withBusy(btn, fn) {
+    if (!btn) return fn();
+    if (btn.classList.contains('is-busy')) {
+      toast(tr('toast.busy'), 'warn');
+      return;
+    }
+    btn.classList.add('is-busy');
+    btn.disabled = true;
+    try {
+      return await fn();
+    } finally {
+      btn.classList.remove('is-busy');
+      btn.disabled = false;
+    }
+  }
+
+  function setSolveProgress(pct, active = true) {
+    const track = $('#solve-progress-track');
+    const bar = $('#solve-progress-bar');
+    if (!track || !bar) return;
+    track.classList.toggle('is-active', active);
+    bar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    if (active && !solveTimerHandle) {
+      solveStartMs = Date.now();
+      solveTimerHandle = setInterval(() => {
+        const el = $('#solve-elapsed-pill');
+        if (!el) return;
+        const sec = Math.floor((Date.now() - solveStartMs) / 1000);
+        const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+        const ss = String(sec % 60).padStart(2, '0');
+        el.textContent = `${mm}:${ss}`;
+        el.hidden = false;
+      }, 500);
+    } else if (!active && solveTimerHandle) {
+      clearInterval(solveTimerHandle);
+      solveTimerHandle = null;
+      const el = $('#solve-elapsed-pill');
+      if (el) el.hidden = true;
+    }
+  }
+
+  function progressFromLogMessage(msg) {
+    const m = /\[(\d+)\/(\d+)\]/.exec(String(msg || ''));
+    if (m) return Math.round((Number(m[1]) / Math.max(1, Number(m[2]))) * 100);
+    const bm = /\[批量\s*(\d+)\/(\d+)\]/.exec(String(msg || ''));
+    if (bm) return Math.max(8, Math.round(((Number(bm[1]) - 0.5) / Math.max(1, Number(bm[2]))) * 100));
+    return null;
+  }
+
+  // 全局唯一防抖 resize 监听器（彻底消除切模式/重渲染导致的监听器重复叠加与内存泄露）
+  let resizeRaf = 0;
+  window.addEventListener('resize', () => {
+    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      if (typeof activeRedraw === 'function') activeRedraw();
+    });
+  });
+
+  // 表单页快捷键：Ctrl+S 保存当前配置，Ctrl+Enter 触发当前页求解
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const key = e.key.toLowerCase();
+    if (key === 's') {
+      const saveBtn = $('#btn-save-input') || $('#btn-save-algo');
+      if (saveBtn) {
+        e.preventDefault();
+        saveBtn.click();
+      }
+    } else if (e.key === 'Enter') {
+      const runBtn = $('#btn-run-one') || $('#btn-out-run') || $('#btn-log-run');
+      if (runBtn) {
+        e.preventDefault();
+        runBtn.click();
+      }
+    }
+  });
 
   function pal() { return window.ScheduleTheme.readChartPalette(); }
   function toast(msg, type = 'info') { window.ScheduleTheme?.showToast(msg, type); }
@@ -511,15 +631,20 @@
       const lr = m.latest_run_summary;
       const lrSolved = lr && lr.status === 'solved';
       const dotCls = lr ? (lrSolved && lr.security_passed ? 'is-ok' : 'is-alert') : 'is-idle';
-      const dotTip = lr ? (!lrSolved ? '求解未收敛 (NOT SOLVED)' : (lr.security_passed ? '已求解 · PASS' : '已求解 · ALERT')) : '尚未运行';
+      const dotTip = lr ? (!lrSolved ? 'NOT SOLVED' : (lr.security_passed ? 'PASS' : 'ALERT')) : tr('rail.idle');
+      const metaSummary = lr
+        ? (!lrSolved
+          ? `NOT SOLVED · ${Number(lr.elapsed_seconds || 0).toFixed(1)}s`
+          : `${Number(lr.diesel_liters || 0).toFixed(1)}L · ${Number(lr.renewable_utilization_pct || 0).toFixed(0)}%${lr.coordination_linked ? ' · ⇄' : ''}`)
+        : tr('rail.idle');
       return `<div class="mode-item ${isAct ? 'active' : ''}" data-mode-item="${escHtml(m.mode_id)}" draggable="true" role="button" tabindex="0">
         <div class="mode-item-main">
           <div class="mode-item-top">
             <span class="mode-drag-handle" title="拖拽排序（支持 Alt+↑/↓）" aria-hidden="true">⋮⋮</span>
             <i class="mode-dot ${dotCls}" title="${dotTip}"></i>
-            <span class="mode-item-name" title="${escHtml(m.name)}（双击重命名）">${escHtml(m.name)}</span>
+            <span class="mode-item-name" title="${escHtml(m.name)} [${escHtml(m.mode_id)}]">${escHtml(m.name)}</span>
           </div>
-          <div class="mode-item-id mono-dim" title="${escHtml(m.mode_id)}">${escHtml(m.mode_id)}</div>
+          <div class="mode-item-meta" title="${escHtml(m.mode_id)}">${escHtml(metaSummary)}</div>
         </div>
         <div class="mode-item-acts">
           <button type="button" class="mode-act-btn" data-mact="rename" data-mid="${escHtml(m.mode_id)}" title="重命名">✎</button>
@@ -539,7 +664,7 @@
       const mid = el.dataset.modeItem;
       el.onclick = (e) => {
         if (e.target.closest('.mode-item-acts') || e.target.closest('.mode-drag-handle')) return;
-        if (mid && mid !== st.modeId) selectMode(mid);
+        if (mid && mid !== st.modeId) confirmDiscardIfDirty(() => selectMode(mid));
       };
       el.ondblclick = (e) => {
         if (e.target.closest('.mode-item-acts') || e.target.closest('.mode-drag-handle')) return;
@@ -785,6 +910,7 @@
   }
 
   async function selectMode(modeId) {
+    markDirty(false);
     st.modeId = modeId;
     syncModeLinks();
     renderModeRail();
@@ -1447,19 +1573,66 @@
         toast(hit.length ? `已从预测库同步：${hit.join(' / ')}` : '预测库未就绪，保持当前曲线', hit.length ? 'ok' : 'warn');
       } catch (e) { toast(e.message, 'danger'); }
     };
-    $('#btn-save-input').onclick = async () => {
+    const validateInputParameters = () => {
+      let invalidCount = 0;
+      $$('#in-bot-host input, #in-bot-host select').forEach((el) => el.classList.remove('ctl-invalid'));
+      (c.generators || []).forEach((g, idx) => {
+        if (Number(g.min_power_kw) > Number(g.max_power_kw)) {
+          invalidCount++;
+          $(`[data-dg-idx="${idx}"][data-dg-f="min_power_kw"]`)?.classList.add('ctl-invalid');
+          $(`[data-dg-idx="${idx}"][data-dg-f="max_power_kw"]`)?.classList.add('ctl-invalid');
+        }
+        const pts = g.fuel_curve || [];
+        for (let k = 1; k < pts.length; k++) {
+          if (Number(pts[k].power_kw) <= Number(pts[k - 1].power_kw)) {
+            invalidCount++;
+            $(`[data-fc-idx="${k}"][data-fc-f="power_kw"]`)?.classList.add('ctl-invalid');
+          }
+        }
+      });
+      (c.batteries || []).forEach((b, idx) => {
+        if (Number(b.min_soc) >= Number(b.max_soc) || Number(b.initial_soc) < Number(b.min_soc) || Number(b.initial_soc) > Number(b.max_soc)) {
+          invalidCount++;
+          $(`[data-bat-idx="${idx}"][data-bat-f="min_soc"]`)?.classList.add('ctl-invalid');
+          $(`[data-bat-idx="${idx}"][data-bat-f="max_soc"]`)?.classList.add('ctl-invalid');
+          $(`[data-bat-idx="${idx}"][data-bat-f="initial_soc"]`)?.classList.add('ctl-invalid');
+        }
+      });
+      (c.hydrogen_systems || []).forEach((h, idx) => {
+        if (Number(h.tank?.min_level_fraction) >= Number(h.tank?.max_level_fraction)) {
+          invalidCount++;
+          $(`[data-h2-idx="${idx}"][data-h2-f="tank.min_level_fraction"]`)?.classList.add('ctl-invalid');
+          $(`[data-h2-idx="${idx}"][data-h2-f="tank.max_level_fraction"]`)?.classList.add('ctl-invalid');
+        }
+      });
+      return invalidCount === 0;
+    };
+
+    $('#mod-main').addEventListener('input', () => {
+      markDirty(true);
+      validateInputParameters();
+    });
+    $('#cv-edit')?.addEventListener('pointerup', () => markDirty(true));
+
+    $('#btn-save-input').onclick = () => withBusy($('#btn-save-input'), async () => {
+      if (!validateInputParameters()) {
+        toast(tr('valid.err'), 'danger');
+        return;
+      }
       try {
         (c.generators || []).forEach(alignGeneratorFuelCurve);
         await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}`, {
           method: 'PUT',
           body: JSON.stringify({ case_data: mode.case_data, input_forecast: fc, runtime_state: mode.runtime_state }),
         });
-        toast(`模式 [${mode.name}] 输入曲线与全量设备参数已写入 schedule.db`, 'ok');
+        markDirty(false);
+        notifyParent('schedule:data-changed');
+        toast(`模式 [${mode.name}] ${tr('dirty.save_ok')}`, 'ok');
       } catch (e) { toast(e.message, 'danger'); }
-    };
+    });
 
+    activeRedraw = () => { drawCurve(); drawFuelCurvePreview(); };
     window.ScheduleTheme?.initVerticalSplitters(() => { drawCurve(); drawFuelCurvePreview(); });
-    window.addEventListener('resize', () => requestAnimationFrame(() => { drawCurve(); drawFuelCurvePreview(); }));
     renderBottomTable();
     requestAnimationFrame(drawCurve);
   }
@@ -1522,14 +1695,16 @@
         <div class="inline-tools" style="min-width:0;flex:1">
           <span id="live-conn-pill" class="live-pill"><i class="live-dot"></i>LIVE SSE</span>
           <span id="run-live-txt" class="live-txt">就绪 · ${meta.title} [${escHtml(mode.name)}]</span>
+          <span id="solve-elapsed-pill" class="pill pill-info" hidden>00:00</span>
           <a href="${subUrl(modName, 'logs')}" class="btn btn-xs">日志台 ›</a>
         </div>
         <div class="inline-tools">
-          <button id="btn-save-algo" class="btn btn-xs">保存配置</button>
-          <button id="btn-run-one" class="btn btn-primary btn-xs">启动当前模式 MILP</button>
-          <button id="btn-run-all" class="btn btn-xs">批量求解全部</button>
+          <button id="btn-save-algo" class="btn btn-xs">${escHtml(tr('btn.save'))}</button>
+          <button id="btn-run-one" class="btn btn-primary btn-xs">${escHtml(tr('btn.run_one'))}</button>
+          <button id="btn-run-all" class="btn btn-xs">${escHtml(tr('btn.run_all'))}</button>
         </div>
       </div>
+      <div id="solve-progress-track" class="solve-progress-track" style="margin-bottom:6px"><div id="solve-progress-bar" class="solve-progress-bar"></div></div>
 
       <div class="run-top-split">
         <div class="panel run-cfg-panel">
@@ -1597,35 +1772,70 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h2>计算模式结果矩阵</h2>
-          <a href="${subUrl(modName, 'output')}" class="btn btn-xs">前往输出结果 ›</a>
+          <h2>计算模式结果与评价矩阵</h2>
+          <div class="inline-tools">
+            <a href="${subUrl(modName, 'output', 'view=compare')}" class="btn btn-primary btn-xs">多模式评价对比 ›</a>
+            <a href="${subUrl(modName, 'output')}" class="btn btn-xs">输出结果 ›</a>
+          </div>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
               <tr>
-                <th>模式名称</th><th>衔接上级</th><th class="num">负荷 (kWh)</th><th class="num">新能源 (kWh)</th>
-                <th class="num">柴发 (kWh)</th><th class="num">柴油 (L)</th><th class="num">弃电 (kWh)</th>
-                <th class="num">运行成本 (¥)</th><th class="num">耗时 (s)</th><th>安全</th><th>操作</th>
+                <th>模式名称</th><th>衔接上级</th><th class="num">渗透 / 消纳 (%)</th><th class="num">负荷 (kWh)</th>
+                <th class="num">新能源 (kWh)</th><th class="num">柴油 (L)</th><th class="num">相对基准 ΔL</th>
+                <th class="num">弃电 (kWh)</th><th class="num">成本 (¥)</th><th class="num">耗时 (s)</th><th>状态</th><th>操作</th>
               </tr>
             </thead>
             <tbody>
-              ${st.modes.map((m) => {
-                const lr = m.latest_run_summary;
-                return `<tr class="${m.mode_id === st.modeId ? 'selected' : ''}">
-                  <td><strong>${escHtml(m.name)}</strong></td>
-                  <td class="mono-dim">${lr?.parent_run_id ? lr.parent_run_id.slice(0, 14) : '—'}</td>
-                  <td class="num">${lr ? Number(lr.total_load_kwh || 0).toFixed(1) : '—'}</td>
-                  <td class="num">${lr ? Number(lr.renewable_used_kwh || 0).toFixed(1) : '—'}</td>
-                  <td class="num">${lr ? Number(lr.diesel_generation_kwh || 0).toFixed(1) : '—'}</td>
-                  <td class="num">${lr ? Number(lr.diesel_liters || 0).toFixed(2) : '—'}</td>
-                  <td class="num">${lr ? Number(lr.curtailment_kwh || 0).toFixed(1) : '—'}</td>
-                  <td class="num">${lr ? Number(lr.operating_cost_cny || 0).toFixed(1) : '—'}</td>
-                  <td class="num">${lr ? Number(lr.elapsed_seconds || 0).toFixed(2) : '—'}</td>
-                  <td>${lr ? `<span class="pill ${lr.security_passed ? 'pill-ok' : 'pill-danger'}">${lr.security_passed ? 'PASS' : 'ALERT'}</span>` : '—'}</td>
-                  <td><button class="btn btn-xs" data-pick-mode="${m.mode_id}">切换</button> <button class="btn btn-primary btn-xs" data-quick-run="${m.mode_id}">运行</button></td>
-                </tr>`;
-              }).join('')}
+              ${(() => {
+                const solvedModes = st.modes.filter((m) => m.latest_run_summary?.status === 'solved');
+                const baseMode = solvedModes.find((m) => String(m.mode_id || '').toLowerCase().includes('baseline')) || solvedModes[0] || null;
+                const baseLiters = baseMode ? Number(baseMode.latest_run_summary?.diesel_liters || 0) : null;
+                return st.modes.map((m) => {
+                  const lr = m.latest_run_summary;
+                  const isSolved = Boolean(lr && lr.status === 'solved');
+                  const fuelL = isSolved ? Number(lr.diesel_liters || 0) : null;
+                  let deltaHtml = '—';
+                  if (isSolved && baseMode && baseLiters !== null) {
+                    if (m.mode_id === baseMode.mode_id) {
+                      deltaHtml = '<span class="pill pill-info">基准</span>';
+                    } else {
+                      const dL = fuelL - baseLiters;
+                      const dPct = baseLiters > 1e-6 ? (100 * dL / baseLiters) : 0;
+                      const cls = dL < -0.05 ? 'var(--ok)' : (dL > 0.05 ? 'var(--danger)' : 'var(--text-secondary)');
+                      const sign = dL > 0 ? '+' : '';
+                      deltaHtml = `<span style="color:${cls};font-weight:600">${sign}${dL.toFixed(1)} (${sign}${dPct.toFixed(1)}%)</span>`;
+                    }
+                  }
+                  const statusPill = !lr
+                    ? '—'
+                    : (!isSolved
+                      ? `<span class="pill pill-muted" title="${escHtml(lr.status || 'not_solved')}">NOT SOLVED</span>`
+                      : `<span class="pill ${lr.security_passed ? 'pill-ok' : 'pill-danger'}">${lr.security_passed ? 'PASS' : 'ALERT'}</span>`);
+                  const penUtil = isSolved
+                    ? `${Number(lr.renewable_penetration_pct || 0).toFixed(1)} / ${Number(lr.renewable_utilization_pct || 0).toFixed(1)}`
+                    : '—';
+                  return `<tr class="${m.mode_id === st.modeId ? 'selected' : ''}${lr && !isSolved ? ' is-unsolved-row' : ''}">
+                    <td><strong>${escHtml(m.name)}</strong></td>
+                    <td class="mono-dim">${isSolved && lr.parent_run_id ? escHtml(lr.parent_run_id.slice(0, 14)) : '—'}</td>
+                    <td class="num">${penUtil}</td>
+                    <td class="num">${isSolved ? Number(lr.total_load_kwh || 0).toFixed(1) : '—'}</td>
+                    <td class="num">${isSolved ? Number(lr.renewable_used_kwh || 0).toFixed(1) : '—'}</td>
+                    <td class="num">${isSolved ? fuelL.toFixed(2) : '—'}</td>
+                    <td class="num">${deltaHtml}</td>
+                    <td class="num">${isSolved ? Number(lr.curtailment_kwh || 0).toFixed(1) : '—'}</td>
+                    <td class="num">${isSolved ? Number(lr.operating_cost_cny || 0).toFixed(1) : '—'}</td>
+                    <td class="num">${lr ? Number(lr.elapsed_seconds || 0).toFixed(2) : '—'}</td>
+                    <td>${statusPill}</td>
+                    <td>
+                      <button class="btn btn-xs" data-pick-mode="${m.mode_id}">切换</button>
+                      <button class="btn btn-primary btn-xs" data-quick-run="${m.mode_id}">运行</button>
+                      <a href="${subUrl(modName, 'output', `mode=${encodeURIComponent(m.mode_id)}`)}" class="btn btn-xs">结果</a>
+                    </td>
+                  </tr>`;
+                }).join('');
+              })()}
             </tbody>
           </table>
         </div>
@@ -1691,16 +1901,28 @@
     openLogStream((entry) => {
       const txt = $('#run-live-txt');
       if (txt) txt.textContent = `[${fmtTime(entry.created_at)}] ${entry.message}`;
-      if (entry.event === 'run_completed' && entry.mode_id === st.modeId) {
+      const pct = progressFromLogMessage(entry.message);
+      if (pct !== null) setSolveProgress(pct, true);
+      if (entry.event === 'batch_completed') {
+        setSolveProgress(100, false);
+        toast('批量求解完成，正在打开对比评价视图', 'ok');
+        notifyParent('schedule:data-changed');
+        window.location.href = subUrl(modName, 'output', 'view=compare');
+      } else if (entry.event === 'run_completed' && entry.mode_id === st.modeId) {
+        setSolveProgress(100, false);
         const isErr = entry.level === 'ERROR';
         const isWarn = entry.level === 'WARN';
         toast(isErr ? '求解未收敛，已拦截空解写入' : (isWarn ? '计算完成（存在安全告警）' : 'MILP 计算完成，已更新结果'), isErr ? 'danger' : (isWarn ? 'warn' : 'ok'));
         notifyParent('schedule:data-changed');
         loadModes(st.modeId);
-      } else if (entry.event === 'run_failed' && entry.mode_id === st.modeId) {
+      } else if (entry.event === 'run_failed' && (entry.mode_id === st.modeId || entry.mode_id === '__batch__')) {
+        setSolveProgress(0, false);
         toast(entry.message, 'danger');
       }
     });
+
+    $('#mod-main').addEventListener('change', () => markDirty(true));
+    $('#mod-main').addEventListener('input', () => markDirty(true));
 
     const collectPayload = () => {
       const nextAlgo = { ...p };
@@ -1735,49 +1957,66 @@
       return { algo_params: nextAlgo, case_data: nextCase };
     };
 
-    $('#btn-save-algo').onclick = async () => {
+    $('#btn-save-algo').onclick = () => withBusy($('#btn-save-algo'), async () => {
       try {
         await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}`, {
           method: 'PUT',
           body: JSON.stringify(collectPayload()),
         });
+        markDirty(false);
         notifyParent('schedule:data-changed');
         await loadModes(st.modeId);
-        toast(`已保存 [${meta.title} / ${mode.name}] 算法与安全配置`, 'ok');
+        toast(`已保存 [${meta.title} / ${mode.name}]`, 'ok');
       } catch (e) { toast(e.message, 'danger'); }
-    };
+    });
 
-    $('#btn-run-one').onclick = async () => {
+    $('#btn-run-one').onclick = () => withBusy($('#btn-run-one'), async () => {
       try {
         await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}`, {
           method: 'PUT',
           body: JSON.stringify(collectPayload()),
         });
+        markDirty(false);
+        setSolveProgress(12, true);
         const job = await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}/run-async`, { method: 'POST' });
         st.activeJobId = job.job_id;
-        toast(`已启动 [${mode.name}] 实时计算 (${job.job_id})`);
-      } catch (e) { toast(e.message, 'danger'); }
-    };
-
-    $('#btn-run-all').onclick = async () => {
-      try {
-        toast(`正在批量运行 ${st.modes.length} 套独立计算模式…`);
-        await api(`/api/modules/${modName}/batch-run`, { method: 'POST', body: JSON.stringify({ mode_ids: st.modes.map((m) => m.mode_id) }) });
-        window.location.href = subUrl(modName, 'output', 'view=compare');
-      } catch (e) { toast(e.message, 'danger'); }
-    };
-
-    $$('[data-pick-mode]').forEach((b) => { b.onclick = () => selectMode(b.dataset.pickMode); });
-    $$('[data-quick-run]').forEach((b) => {
-      b.onclick = async () => {
-        try {
-          const mid = b.dataset.quickRun;
-          await api(`/api/modules/${modName}/modes/${encodeURIComponent(mid)}/run-async`, { method: 'POST' });
-          toast(`已启动模式 ${mid} 异步求解`);
-        } catch (e) { toast(e.message, 'danger'); }
-      };
+        toast(job.deduplicated ? tr('toast.busy') : `已启动 [${mode.name}] 实时计算 (${job.job_id})`, job.deduplicated ? 'warn' : 'info');
+      } catch (e) {
+        setSolveProgress(0, false);
+        toast(e.message, 'danger');
+      }
     });
 
+    $('#btn-run-all').onclick = () => withBusy($('#btn-run-all'), async () => {
+      try {
+        setSolveProgress(10, true);
+        const job = await api(`/api/modules/${modName}/batch-run-async`, {
+          method: 'POST',
+          body: JSON.stringify({ mode_ids: st.modes.map((m) => m.mode_id) }),
+        });
+        toast(job.deduplicated ? tr('toast.busy') : tr('toast.batch_started'), job.deduplicated ? 'warn' : 'info');
+      } catch (e) {
+        setSolveProgress(0, false);
+        toast(e.message, 'danger');
+      }
+    });
+
+    $$('[data-pick-mode]').forEach((b) => { b.onclick = () => confirmDiscardIfDirty(() => selectMode(b.dataset.pickMode)); });
+    $$('[data-quick-run]').forEach((b) => {
+      b.onclick = () => withBusy(b, async () => {
+        try {
+          const mid = b.dataset.quickRun;
+          setSolveProgress(12, true);
+          const job = await api(`/api/modules/${modName}/modes/${encodeURIComponent(mid)}/run-async`, { method: 'POST' });
+          toast(job.deduplicated ? tr('toast.busy') : `已启动模式 ${mid} 异步求解`, job.deduplicated ? 'warn' : 'info');
+        } catch (e) {
+          setSolveProgress(0, false);
+          toast(e.message, 'danger');
+        }
+      });
+    });
+
+    activeRedraw = null;
     window.ScheduleTheme?.initVerticalSplitters();
     await renderSideTab();
   }
@@ -1797,16 +2036,16 @@
 
     const buildSingleRailHtml = () => {
       if (!rec) {
-        return `<div class="kpi-rail-head"><h2>运行评价</h2><span class="pill">未运行</span></div>
-          <div class="kpi-rail-list"><div class="kpi-rail-item"><span>状态</span><div class="kpi-rail-val"><strong>—</strong></div></div></div>`;
+        return `<div class="kpi-rail-head"><h2>${escHtml(tr('out.eval_single'))}</h2><span class="pill">${escHtml(tr('rail.idle'))}</span></div>
+          <div class="kpi-rail-list"><div class="kpi-rail-item"><span>${escHtml(tr('col.status'))}</span><div class="kpi-rail-val"><strong>—</strong></div></div></div>`;
       }
       if (!isSolved) {
         const viols = rec.security_report?.violations || [];
-        return `<div class="kpi-rail-head"><h2>运行评价</h2><span class="pill pill-danger">NOT SOLVED</span></div>
+        return `<div class="kpi-rail-head"><h2>${escHtml(tr('out.eval_single'))}</h2><span class="pill pill-danger">NOT SOLVED</span></div>
           <div class="kpi-rail-list">
-            <div class="kpi-rail-item is-danger"><span>求解状态</span><div class="kpi-rail-val"><strong>${escHtml(rec.status)}</strong><small>${Number(rec.elapsed_seconds || 0).toFixed(1)}s</small></div></div>
-            <div class="kpi-rail-item"><span>求解器</span><div class="kpi-rail-val"><strong>${escHtml((rec.solver || 'highs').toUpperCase())}</strong></div></div>
-            ${viols.length ? `<div class="kpi-rail-item is-danger"><span>校核提示</span><div class="kpi-rail-viol">${escHtml(viols[0])}</div></div>` : ''}
+            <div class="kpi-rail-item is-danger"><span>${escHtml(tr('col.status'))}</span><div class="kpi-rail-val"><strong>${escHtml(rec.status)}</strong><small>${Number(rec.elapsed_seconds || 0).toFixed(1)}s</small></div></div>
+            <div class="kpi-rail-item"><span>Solver</span><div class="kpi-rail-val"><strong>${escHtml((rec.solver || 'highs').toUpperCase())}</strong></div></div>
+            ${viols.length ? `<div class="kpi-rail-item is-danger"><span>ALERT</span><div class="kpi-rail-viol">${escHtml(viols[0])}</div></div>` : ''}
           </div>`;
       }
       const secPass = Boolean(rec.security_report?.passed);
@@ -1815,20 +2054,20 @@
       const renPen = Number(em?.renewable_penetration_pct || 0);
       const renUtil = Number(em?.renewable_utilization_pct || 0);
       const zeroRatio = Number(em?.zero_diesel_ratio_pct || 0);
-      const coordLabel = cm.parent_module === 'weekly' ? '周前' : '日前';
+      const coordLabel = cm.parent_module === 'weekly' ? 'L1' : 'L2';
       const socErr = Number(cm.terminal_soc_err_pct || 0);
       const h2Err = Number(cm.terminal_h2_err_kg || 0);
       const dgMae = Number(cm.diesel_mae_kw || 0);
-      return `<div class="kpi-rail-head"><h2>运行评价</h2><span class="pill ${secPass ? 'pill-ok' : 'pill-danger'}" title="${escHtml(secViols.join('；'))}">${secPass ? 'PASS' : `ALERT(${secViols.length})`}</span></div>
+      return `<div class="kpi-rail-head"><h2>${escHtml(tr('out.eval_single'))}</h2><span class="pill ${secPass ? 'pill-ok' : 'pill-danger'}" title="${escHtml(secViols.join('；'))}">${secPass ? 'PASS' : `ALERT(${secViols.length})`}</span></div>
         <div class="kpi-rail-list">
-          <div class="kpi-rail-item"><span>负荷 / 柔性</span><div class="kpi-rail-val"><strong>${totalLoadKwh.toFixed(1)}</strong><small>/ ${flexKwh.toFixed(0)} kWh</small></div></div>
-          <div class="kpi-rail-item"><span>新能源电量</span><div class="kpi-rail-val"><strong>${em.total_renewable_used_kwh.toFixed(1)}</strong><small>kWh</small></div></div>
-          <div class="kpi-rail-item is-accent"><span>渗透 / 消纳</span><div class="kpi-rail-val"><strong>${renPen.toFixed(1)}%</strong><small>/ ${renUtil.toFixed(1)}%</small></div></div>
-          <div class="kpi-rail-item"><span>柴发 / 柴油</span><div class="kpi-rail-val"><strong>${rec.fuel_summary.total_liters.toFixed(2)}</strong><small>L (${em.diesel_generation_kwh.toFixed(0)}kWh)</small></div></div>
-          <div class="kpi-rail-item"><span>弃电 / 零柴</span><div class="kpi-rail-val"><strong>${em.total_renewable_curtailed_kwh.toFixed(1)}</strong><small>kWh · ${zeroRatio.toFixed(0)}%</small></div></div>
-          <div class="kpi-rail-item"><span>运行成本</span><div class="kpi-rail-val"><strong>¥${Number(em.operating_cost_cny || 0).toFixed(1)}</strong><small>${Number(rec.elapsed_seconds || 0).toFixed(1)}s</small></div></div>
-          ${cm.linked ? `<div class="kpi-rail-item"><span>衔接${coordLabel} <span class="pill pill-info">MAE ${dgMae.toFixed(1)}kW</span></span><div class="kpi-rail-val"><strong>SOC ${socErr >= 0 ? '+' : ''}${socErr.toFixed(1)}%</strong><small>H₂ ${h2Err >= 0 ? '+' : ''}${h2Err.toFixed(1)}kg</small></div></div>` : ''}
-          ${!secPass && secViols.length ? `<div class="kpi-rail-item is-danger"><span>安全告警</span><div class="kpi-rail-viol">${escHtml(secViols[0])}</div></div>` : ''}
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.load_flex'))}</span><div class="kpi-rail-val"><strong>${totalLoadKwh.toFixed(1)}</strong><small>/ ${flexKwh.toFixed(0)} kWh</small></div></div>
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.ren_kwh'))}</span><div class="kpi-rail-val"><strong>${em.total_renewable_used_kwh.toFixed(1)}</strong><small>kWh</small></div></div>
+          <div class="kpi-rail-item is-accent"><span>${escHtml(tr('kpi.pen_util'))}</span><div class="kpi-rail-val"><strong>${renPen.toFixed(1)}%</strong><small>/ ${renUtil.toFixed(1)}%</small></div></div>
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.diesel'))}</span><div class="kpi-rail-val"><strong>${rec.fuel_summary.total_liters.toFixed(2)}</strong><small>L (${em.diesel_generation_kwh.toFixed(0)}kWh)</small></div></div>
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.curt_zero'))}</span><div class="kpi-rail-val"><strong>${em.total_renewable_curtailed_kwh.toFixed(1)}</strong><small>kWh · ${zeroRatio.toFixed(0)}%</small></div></div>
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.cost'))}</span><div class="kpi-rail-val"><strong>¥${Number(em.operating_cost_cny || 0).toFixed(1)}</strong><small>${Number(rec.elapsed_seconds || 0).toFixed(1)}s</small></div></div>
+          ${cm.linked ? `<div class="kpi-rail-item"><span>← ${coordLabel} <span class="pill pill-info">MAE ${dgMae.toFixed(1)}kW</span></span><div class="kpi-rail-val"><strong>SOC ${socErr >= 0 ? '+' : ''}${socErr.toFixed(1)}%</strong><small>H₂ ${h2Err >= 0 ? '+' : ''}${h2Err.toFixed(1)}kg</small></div></div>` : ''}
+          ${!secPass && secViols.length ? `<div class="kpi-rail-item is-danger"><span>ALERT</span><div class="kpi-rail-viol">${escHtml(secViols[0])}</div></div>` : ''}
         </div>`;
     };
 
@@ -1837,20 +2076,20 @@
       const validCnt = Number(sum.valid_count || 0);
       const totalCnt = Number(sum.total_count || 0);
       if (!validCnt) {
-        return `<div class="kpi-rail-head"><h2>综合评价</h2><span class="pill pill-danger">0 / ${totalCnt}</span></div>
-          <div class="kpi-rail-list"><div class="kpi-rail-item"><span>有效对比模式</span><div class="kpi-rail-val"><strong>—</strong></div></div></div>`;
+        return `<div class="kpi-rail-head"><h2>${escHtml(tr('out.eval_compare'))}</h2><span class="pill pill-danger">0 / ${totalCnt}</span></div>
+          <div class="kpi-rail-list"><div class="kpi-rail-item"><span>${escHtml(tr('col.status'))}</span><div class="kpi-rail-val"><strong>—</strong></div></div></div>`;
       }
       const saveL = Number(sum.max_diesel_saving_liters || 0);
       const savePct = Number(sum.max_diesel_saving_pct || 0);
-      return `<div class="kpi-rail-head"><h2>综合评价</h2><span class="pill pill-ok">${validCnt} / ${totalCnt} 有效</span></div>
+      return `<div class="kpi-rail-head"><h2>${escHtml(tr('out.eval_compare'))}</h2><span class="pill pill-ok">${validCnt} / ${totalCnt}</span></div>
         <div class="kpi-rail-list">
-          <div class="kpi-rail-item is-accent"><span>最优节油模式</span><div class="kpi-rail-val"><strong class="kpi-rail-mode" title="${escHtml(sum.best_diesel_mode_name)}">${escHtml(sum.best_diesel_mode_name)}</strong></div></div>
-          <div class="kpi-rail-item"><span>最低柴油消耗</span><div class="kpi-rail-val"><strong>${Number(sum.best_diesel_liters || 0).toFixed(2)}</strong><small>L</small></div></div>
-          <div class="kpi-rail-item"><span>相对基准节油</span><div class="kpi-rail-val"><strong class="${saveL > 0.05 ? 'delta-good' : ''}">-${saveL.toFixed(2)}</strong><small>L (${savePct.toFixed(1)}%)</small></div></div>
-          <div class="kpi-rail-item"><span>最高消纳模式</span><div class="kpi-rail-val"><strong class="kpi-rail-mode" title="${escHtml(sum.best_renewable_mode_name)}">${escHtml(sum.best_renewable_mode_name)}</strong></div></div>
-          <div class="kpi-rail-item"><span>消纳 / 渗透</span><div class="kpi-rail-val"><strong>${Number(sum.best_renewable_util_pct || 0).toFixed(1)}%</strong><small>/ ${Number(sum.best_renewable_pen_pct || 0).toFixed(1)}%</small></div></div>
-          <div class="kpi-rail-item"><span>最低运行成本</span><div class="kpi-rail-val"><strong>¥${Number(sum.lowest_cost_cny || 0).toFixed(1)}</strong></div></div>
-          <div class="kpi-rail-item"><span>对比基准</span><div class="kpi-rail-val"><strong class="kpi-rail-mode" title="${escHtml(sum.baseline_mode_name)}">${escHtml(sum.baseline_mode_name || '—')}</strong></div></div>
+          <div class="kpi-rail-item is-accent"><span>${escHtml(tr('kpi.best_diesel'))}</span><div class="kpi-rail-val"><strong class="kpi-rail-mode" title="${escHtml(sum.best_diesel_mode_name)}">${escHtml(sum.best_diesel_mode_name)}</strong></div></div>
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.min_diesel'))}</span><div class="kpi-rail-val"><strong>${Number(sum.best_diesel_liters || 0).toFixed(2)}</strong><small>L</small></div></div>
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.save_vs_base'))}</span><div class="kpi-rail-val"><strong class="${saveL > 0.05 ? 'delta-good' : ''}">-${saveL.toFixed(2)}</strong><small>L (${savePct.toFixed(1)}%)</small></div></div>
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.best_ren'))}</span><div class="kpi-rail-val"><strong class="kpi-rail-mode" title="${escHtml(sum.best_renewable_mode_name)}">${escHtml(sum.best_renewable_mode_name)}</strong></div></div>
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.pen_util'))}</span><div class="kpi-rail-val"><strong>${Number(sum.best_renewable_util_pct || 0).toFixed(1)}%</strong><small>/ ${Number(sum.best_renewable_pen_pct || 0).toFixed(1)}%</small></div></div>
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.min_cost'))}</span><div class="kpi-rail-val"><strong>¥${Number(sum.lowest_cost_cny || 0).toFixed(1)}</strong></div></div>
+          <div class="kpi-rail-item"><span>${escHtml(tr('kpi.baseline'))}</span><div class="kpi-rail-val"><strong class="kpi-rail-mode" title="${escHtml(sum.baseline_mode_name)}">${escHtml(sum.baseline_mode_name || '—')}</strong></div></div>
         </div>`;
     };
 
@@ -1861,42 +2100,87 @@
             <div class="panel-head">
               <div class="inline-tools">
                 <div class="seg-group" id="out-view-seg">
-                  <button class="seg ${st.outputView === 'single' ? 'active' : ''}" data-ov="single">单模式输出结果</button>
-                  <button class="seg ${st.outputView === 'compare' ? 'active' : ''}" data-ov="compare">多模式对比与评价</button>
+                  <button class="seg ${st.outputView === 'single' ? 'active' : ''}" data-ov="single">${escHtml(tr('out.single'))}</button>
+                  <button class="seg ${st.outputView === 'compare' ? 'active' : ''}" data-ov="compare">${escHtml(tr('out.compare'))}</button>
                 </div>
                 <div id="out-extra-tools" class="inline-tools"></div>
               </div>
               <div class="inline-tools">
-                <button id="btn-out-run" class="btn btn-primary btn-xs">重算当前模式</button>
-                <button id="btn-out-batch" class="btn btn-xs">批量求解全部模式</button>
+                <span id="solve-elapsed-pill" class="pill pill-info" hidden>00:00</span>
+                <button id="btn-out-png" class="btn btn-xs" title="${escHtml(tr('btn.png'))}">PNG</button>
+                <button id="btn-out-run" class="btn btn-primary btn-xs">${escHtml(tr('btn.rerun'))}</button>
+                <button id="btn-out-batch" class="btn btn-xs">${escHtml(tr('btn.run_all'))}</button>
               </div>
             </div>
+            <div id="solve-progress-track" class="solve-progress-track"><div id="solve-progress-bar" class="solve-progress-bar"></div></div>
             <div class="canvas-wrap"><canvas id="cv-output"></canvas></div>
           </div>
           <div class="h-resizer" data-split-key="mod_${modName}_output" data-default-top="56"></div>
           <div class="panel" id="out-bot-panel">
             <div class="panel-head">
-              <h2 id="out-tbl-title">调度明细</h2>
+              <h2 id="out-tbl-title">${escHtml(tr('out.detail'))}</h2>
               <div id="out-tbl-tools" class="inline-tools"></div>
             </div>
             <div class="table-wrap" id="out-tbl-host"></div>
           </div>
         </div>
-        <aside class="output-kpi-rail" id="out-kpi-rail" aria-label="核心运行与评价指标">${buildSingleRailHtml()}</aside>
+        <aside class="output-kpi-rail" id="out-kpi-rail" aria-label="${escHtml(tr('out.eval_single'))}">${buildSingleRailHtml()}</aside>
       </div>
     `;
+
+    const exportDispatchCsv = () => {
+      if (!isSolved || !rec?.dispatch?.length) return;
+      const dtH = rec.interval_minutes > 0 ? rec.interval_minutes / 60 : 1;
+      const header = 'step,total_load_kw,flex_kw,wind_kw,pv_kw,renewable_kw,diesel_kw,battery_net_kw,soc_pct,electrolyzer_kw,h2_prod_kg_h,fuel_cell_kw,h2_cons_kg_h,h2_level_kg,curtailment_kw,fuel_lph';
+      const lines = [header];
+      rec.dispatch.forEach((r) => {
+        const flKw = Object.values(r.flexible_loads || {}).reduce((a, v) => a + Number(v || 0), 0);
+        const load = Number(r.demand_kw || 0) + flKw;
+        const w = Number(r.renewables?.wind || 0), pv = Number(r.renewables?.pv || 0);
+        const ren = r.renewable_total_kw !== undefined ? Number(r.renewable_total_kw) : (w + pv);
+        const curt = Object.values(r.renewable_curtailment || {}).reduce((a, v) => a + Number(v || 0), 0);
+        const dg = Object.values(r.generators || {}).reduce((a, g) => a + Number(g.power_kw || 0), 0);
+        const lph = Object.values(r.generators || {}).reduce((a, g) => a + Number(g.fuel_lph || 0), 0);
+        const bats = Object.values(r.batteries || {});
+        const batNet = bats.reduce((a, b) => a + Number(b.discharge_kw || 0) - Number(b.charge_kw || 0), 0);
+        const socPct = r.battery_soc_weighted_pct !== undefined ? Number(r.battery_soc_weighted_pct) : (bats.length ? bats.reduce((a, b) => a + Number(b.soc_pct || 0), 0) / bats.length : 0);
+        const h2s = Object.values(r.hydrogen || {});
+        const ely = h2s.reduce((a, h) => a + Number(h.electrolyzer_kw || 0), 0);
+        const fc = h2s.reduce((a, h) => a + Number(h.fuel_cell_kw || 0), 0);
+        const prodR = h2s.reduce((a, h) => a + Number(h.h2_prod_rate_kg_h ?? (Number(h.h2_produced_kg || 0) / dtH)), 0);
+        const consR = h2s.reduce((a, h) => a + Number(h.h2_cons_rate_kg_h ?? (Number(h.h2_consumed_kg || 0) / dtH)), 0);
+        const h2Kg = h2s[0] ? Number(h2s[0].level_kg) : 0;
+        lines.push([r.step, load.toFixed(2), flKw.toFixed(2), w.toFixed(2), pv.toFixed(2), ren.toFixed(2), dg.toFixed(2), batNet.toFixed(2), socPct.toFixed(2), ely.toFixed(2), prodR.toFixed(4), fc.toFixed(2), consR.toFixed(4), h2Kg.toFixed(3), curt.toFixed(2), lph.toFixed(3)].join(','));
+      });
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${modName}_${st.modeId}_${rec.run_id || 'dispatch'}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast(tr('toast.csv_done'), 'ok');
+    };
 
     const drawOutput = async () => {
       const C = window.ScheduleCharts, P = pal();
       const railEl = $('#out-kpi-rail');
       if (st.outputView === 'single') {
         if (railEl) railEl.innerHTML = buildSingleRailHtml();
+        const zoomHtml = (modName === 'weekly' && isSolved && rec.dispatch.length >= 144)
+          ? `<div class="seg-group" id="out-zoom-seg">
+              <button class="seg ${st.weeklyZoom === 'all' ? 'active' : ''}" data-wz="all">${escHtml(tr('out.all_week'))}</button>
+              <button class="seg ${st.weeklyZoom === 'd12' ? 'active' : ''}" data-wz="d12">D1-D2</button>
+              <button class="seg ${st.weeklyZoom === 'd34' ? 'active' : ''}" data-wz="d34">D3-D4</button>
+              <button class="seg ${st.weeklyZoom === 'd57' ? 'active' : ''}" data-wz="d57">D5-D7</button>
+            </div>`
+          : '';
         $('#out-extra-tools').innerHTML = `
           <div class="seg-group" id="out-chart-seg">
-            <button class="seg ${st.outputChartTab === 'power' ? 'active' : ''}" data-oc="power">电功率与储能 SOC</button>
-            <button class="seg ${st.outputChartTab === 'hydrogen' ? 'active' : ''}" data-oc="hydrogen">氢能运行曲线</button>
+            <button class="seg ${st.outputChartTab === 'power' ? 'active' : ''}" data-oc="power">${escHtml(tr('out.power'))}</button>
+            <button class="seg ${st.outputChartTab === 'hydrogen' ? 'active' : ''}" data-oc="hydrogen">${escHtml(tr('out.hydrogen'))}</button>
           </div>
-          ${cm.linked ? `<label class="mono-dim" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="chk-parent-ref" ${st.showParentRef ? 'checked' : ''}>叠加上级衔接参考</label>` : ''}`;
+          ${zoomHtml}
+          ${cm.linked ? `<label class="mono-dim" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="chk-parent-ref" ${st.showParentRef ? 'checked' : ''}>${escHtml(tr('out.parent_ref'))}</label>` : ''}`;
 
         $$('#out-chart-seg .seg').forEach((b) => {
           b.onclick = () => {
@@ -1905,19 +2189,26 @@
             drawOutput();
           };
         });
+        $$('#out-zoom-seg .seg').forEach((b) => {
+          b.onclick = () => {
+            st.weeklyZoom = b.dataset.wz;
+            $$('#out-zoom-seg .seg').forEach((x) => x.classList.toggle('active', x === b));
+            drawOutput();
+          };
+        });
         const refChk = $('#chk-parent-ref');
         if (refChk) refChk.onchange = (e) => { st.showParentRef = e.target.checked; drawOutput(); };
 
         const statusSuffix = !rec
-          ? '尚未运行'
+          ? tr('rail.idle')
           : (!isSolved
-            ? `求解未收敛 (${rec.status})`
-            : `${rec.horizon_steps} × ${rec.interval_minutes}m${cm.linked ? ` · 承接 ${cm.parent_run_id}` : ''}`);
-        $('#out-tbl-title').textContent = `调度明细（${statusSuffix}）`;
+            ? `NOT SOLVED (${rec.status})`
+            : `${rec.horizon_steps} × ${rec.interval_minutes}m${cm.linked ? ` · ← ${cm.parent_run_id}` : ''}`);
+        $('#out-tbl-title').textContent = `${tr('out.detail')}（${statusSuffix}）`;
         if (!isSolved) {
           const emptyMsg = rec
-            ? `上次求解未在时限内收敛 (${rec.status} · ${Number(rec.elapsed_seconds || 0).toFixed(1)}s)，已拦截空解写入；请调整时限或重算`
-            : '当前模式尚未运行，请点击「重算当前模式」或前往「算法与安全」';
+            ? `NOT SOLVED (${rec.status} · ${Number(rec.elapsed_seconds || 0).toFixed(1)}s)`
+            : tr('rail.idle');
           C.drawLine($('#cv-output'), { series: [], emptyText: emptyMsg });
           $('#out-tbl-tools').innerHTML = '';
           const viols = rec?.security_report?.violations || [];
@@ -1927,52 +2218,62 @@
           return;
         }
 
-        const s = C.rowsMetrics(rec.dispatch, rec.interval_minutes);
+        const fullS = C.rowsMetrics(rec.dispatch, rec.interval_minutes);
+        let zStart = 0, zEnd = fullS.labels.length;
+        if (modName === 'weekly' && fullS.labels.length >= 144) {
+          if (st.weeklyZoom === 'd12') { zStart = 0; zEnd = 48; }
+          else if (st.weeklyZoom === 'd34') { zStart = 48; zEnd = 96; }
+          else if (st.weeklyZoom === 'd57') { zStart = 96; zEnd = fullS.labels.length; }
+        }
+        const sl = (arr) => (arr ? arr.slice(zStart, zEnd) : []);
+
         if (st.outputChartTab === 'power') {
           const leftSeries = [
-            { label: '总负荷', values: s.load, color: P.load, width: 2.0, unit: 'kW' },
-            { label: '新能源', values: s.renewable, color: P.ok, width: 1.9, area: true, unit: 'kW' },
-            { label: '风电', values: s.wind, color: P.wind, width: 1.4, unit: 'kW' },
-            { label: '光伏', values: s.pv, color: P.pv, width: 1.4, unit: 'kW' },
-            { label: '柴发', values: s.diesel, color: P.diesel, width: 2.0, unit: 'kW' },
-            { label: '储能净功率', values: s.batNet, color: P.bess, width: 1.7, dashed: true, unit: 'kW' },
+            { label: tr('col.load'), values: sl(fullS.load), color: P.load, width: 2.0, unit: 'kW' },
+            { label: tr('col.ren'), values: sl(fullS.renewable), color: P.ok, width: 1.9, area: true, unit: 'kW' },
+            { label: tr('col.dg'), values: sl(fullS.diesel), color: P.diesel, width: 2.0, unit: 'kW' },
+            { label: tr('col.bess'), values: sl(fullS.batNet), color: P.bess, width: 1.7, dashed: true, unit: 'kW' },
+            { label: tr('col.wind'), values: sl(fullS.wind), color: P.wind, width: 1.4, unit: 'kW', hiddenByDefault: true },
+            { label: tr('col.pv'), values: sl(fullS.pv), color: P.pv, width: 1.4, unit: 'kW', hiddenByDefault: true },
           ];
-          if (s.flexAll.some((v) => v > 0.01)) {
-            leftSeries.push({ label: '柔性负荷', values: s.flexAll, color: P.ely, width: 1.5, dashed: true, unit: 'kW' });
+          if (fullS.flexAll.some((v) => v > 0.01)) {
+            leftSeries.push({ label: tr('col.flex'), values: sl(fullS.flexAll), color: P.ely, width: 1.5, dashed: true, unit: 'kW', hiddenByDefault: true });
           }
-          if (st.showParentRef && cm.ref_diesel_kw?.length === s.diesel.length) {
-            leftSeries.push({ label: '上级柴发基线', values: cm.ref_diesel_kw, color: P.warn, width: 1.4, dashed: true, unit: 'kW' });
+          if (st.showParentRef && cm.ref_diesel_kw?.length === fullS.diesel.length) {
+            leftSeries.push({ label: `${tr('col.dg')} Ref`, values: sl(cm.ref_diesel_kw), color: P.warn, width: 1.4, dashed: true, unit: 'kW' });
           }
           const rightSeries = [
-            { label: '储能 SOC', values: s.soc, color: P.bess, width: 2.0, unit: '%' },
+            { label: 'SOC', values: sl(fullS.soc), color: P.bess, width: 2.0, unit: '%' },
           ];
-          if (st.showParentRef && cm.ref_soc_pct?.length === s.soc.length) {
-            rightSeries.push({ label: '上级参考 SOC', values: cm.ref_soc_pct, color: P.warn, width: 1.5, dashed: true, unit: '%' });
+          if (st.showParentRef && cm.ref_soc_pct?.length === fullS.soc.length) {
+            rightSeries.push({ label: 'SOC Ref', values: sl(cm.ref_soc_pct), color: P.warn, width: 1.5, dashed: true, unit: '%' });
           }
           C.drawCoupledCorridor($('#cv-output'), {
+            chartKey: `${modName}_${st.modeId}_power`,
             leftUnit: 'kW',
             rightUnit: '%',
-            labels: s.labels,
+            labels: sl(fullS.labels),
             leftSeries,
             rightSeries,
           });
         } else {
           const leftSeries = [
-            { label: '电解制氢用电', values: s.ely, color: P.ely, width: 2.0, area: true, unit: 'kW' },
-            { label: '燃料电池发电', values: s.fc, color: P.fc, width: 2.0, area: true, unit: 'kW' },
+            { label: tr('col.ely'), values: sl(fullS.ely), color: P.ely, width: 2.0, area: true, unit: 'kW' },
+            { label: tr('col.fc'), values: sl(fullS.fc), color: P.fc, width: 2.0, area: true, unit: 'kW' },
           ];
           const rightSeries = [
-            { label: '储氢罐氢储 (kg)', values: s.h2, color: P.bess, width: 2.1, unit: 'kg' },
-            { label: '产氢曲线 (kg/h)', values: s.h2ProdRate, color: P.wind, width: 1.6, dashed: true, unit: 'kg/h' },
-            { label: '用氢曲线 (kg/h)', values: s.h2ConsRate, color: P.diesel, width: 1.6, dashed: true, unit: 'kg/h' },
+            { label: tr('col.h2_lvl'), values: sl(fullS.h2), color: P.bess, width: 2.1, unit: 'kg' },
+            { label: tr('col.h2_prod'), values: sl(fullS.h2ProdRate), color: P.wind, width: 1.6, dashed: true, unit: 'kg/h' },
+            { label: tr('col.h2_cons'), values: sl(fullS.h2ConsRate), color: P.diesel, width: 1.6, dashed: true, unit: 'kg/h' },
           ];
-          if (st.showParentRef && cm.ref_h2_kg?.length === s.h2.length) {
-            rightSeries.push({ label: '上级参考储氢', values: cm.ref_h2_kg, color: P.warn, width: 1.5, dashed: true, unit: 'kg' });
+          if (st.showParentRef && cm.ref_h2_kg?.length === fullS.h2.length) {
+            rightSeries.push({ label: 'H₂ Ref', values: sl(cm.ref_h2_kg), color: P.warn, width: 1.5, dashed: true, unit: 'kg' });
           }
           C.drawCoupledCorridor($('#cv-output'), {
+            chartKey: `${modName}_${st.modeId}_h2`,
             leftUnit: 'kW',
             rightUnit: 'kg',
-            labels: s.labels,
+            labels: sl(fullS.labels),
             leftSeries,
             rightSeries,
           });
@@ -1981,9 +2282,11 @@
         const totalPages = Math.max(1, Math.ceil(rec.dispatch.length / st.pageSize));
         st.outPage = Math.min(st.outPage, totalPages - 1);
         $('#out-tbl-tools').innerHTML = `
+          <button class="btn btn-xs" id="btn-out-csv">${escHtml(tr('btn.csv'))}</button>
           <button class="btn btn-xs" id="pg-prev">‹</button>
           <span class="mono-dim">${st.outPage + 1} / ${totalPages}</span>
           <button class="btn btn-xs" id="pg-next">›</button>`;
+        $('#btn-out-csv').onclick = exportDispatchCsv;
         $('#pg-prev').onclick = () => { st.outPage = Math.max(0, st.outPage - 1); drawOutput(); };
         $('#pg-next').onclick = () => { st.outPage = Math.min(totalPages - 1, st.outPage + 1); drawOutput(); };
 
@@ -1991,10 +2294,12 @@
         const slice = rec.dispatch.slice(st.outPage * st.pageSize, (st.outPage + 1) * st.pageSize);
         $('#out-tbl-host').innerHTML = `<table class="data-table">
           <thead><tr>
-            <th>步长</th><th class="num">总负荷</th><th class="num">柔性</th><th class="num">风电</th><th class="num">光伏</th>
-            <th class="num">新能源</th><th class="num">柴发</th><th class="num">储能</th><th class="num">SOC(%)</th>
-            <th class="num">制氢</th><th class="num">产氢</th><th class="num">氢电</th><th class="num">用氢</th>
-            <th class="num">储氢(kg)</th><th class="num">弃电</th><th class="num">油耗(L/h)</th>
+            <th>${escHtml(tr('col.step'))}</th><th class="num">${escHtml(tr('col.load'))}</th><th class="num">${escHtml(tr('col.flex'))}</th>
+            <th class="num">${escHtml(tr('col.wind'))}</th><th class="num">${escHtml(tr('col.pv'))}</th>
+            <th class="num">${escHtml(tr('col.ren'))}</th><th class="num">${escHtml(tr('col.dg'))}</th><th class="num">${escHtml(tr('col.bess'))}</th>
+            <th class="num">SOC(%)</th><th class="num">${escHtml(tr('col.ely'))}</th><th class="num">${escHtml(tr('col.h2_prod'))}</th>
+            <th class="num">${escHtml(tr('col.fc'))}</th><th class="num">${escHtml(tr('col.h2_cons'))}</th>
+            <th class="num">${escHtml(tr('col.h2_lvl'))}</th><th class="num">${escHtml(tr('col.curt'))}</th><th class="num">${escHtml(tr('col.fuel'))}</th>
           </tr></thead>
           <tbody>${slice.map((r) => {
             const flKw = Object.values(r.flexible_loads || {}).reduce((a, v) => a + Number(v || 0), 0);
@@ -2027,11 +2332,21 @@
             </tr>`;
           }).join('')}</tbody></table>`;
       } else {
-        const baseOpts = `<option value="">自动基准</option>` + st.modes.map((m) => `<option value="${escHtml(m.mode_id)}" ${st.compareBaseline === m.mode_id ? 'selected' : ''}>基准: ${escHtml(m.name)}</option>`).join('');
+        const baseOpts = `<option value="">${escHtml(tr('out.auto_base'))}</option>` + st.modes.map((m) => `<option value="${escHtml(m.mode_id)}" ${st.compareBaseline === m.mode_id ? 'selected' : ''}>${escHtml(tr('out.base_prefix'))}${escHtml(m.name)}</option>`).join('');
         $('#out-extra-tools').innerHTML = `
+          <div class="seg-group" id="cmp-mode-seg">
+            <button class="seg ${st.compareChartMode === 'line' ? 'active' : ''}" data-cm="line">${escHtml(tr('out.chart_line'))}</button>
+            <button class="seg ${st.compareChartMode === 'bar' ? 'active' : ''}" data-cm="bar">${escHtml(tr('out.chart_bar'))}</button>
+          </div>
           <div class="cmp-checks">${st.modes.map((m) => `<label><input type="checkbox" data-cmp-id="${m.mode_id}" ${st.compareSelected.includes(m.mode_id) ? 'checked' : ''}>${escHtml(m.name)}</label>`).join('')}</div>
-          <select id="cmp-base-sel" class="ctl-select ctl-xs" title="切换评价对比基准模式">${baseOpts}</select>
-          <select id="cmp-metric-sel" class="ctl-select ctl-xs">${COMPARE_METRICS.map((cmItem) => `<option value="${cmItem.key}" ${st.compareMetric === cmItem.key ? 'selected' : ''}>${cmItem.label}</option>`).join('')}</select>`;
+          <select id="cmp-base-sel" class="ctl-select ctl-xs">${baseOpts}</select>
+          ${st.compareChartMode === 'line' ? `<select id="cmp-metric-sel" class="ctl-select ctl-xs">${COMPARE_METRICS.map((cmItem) => `<option value="${cmItem.key}" ${st.compareMetric === cmItem.key ? 'selected' : ''}>${cmItem.label}</option>`).join('')}</select>` : ''}`;
+        $$('#cmp-mode-seg .seg').forEach((b) => {
+          b.onclick = () => {
+            st.compareChartMode = b.dataset.cm;
+            drawOutput();
+          };
+        });
         $$('[data-cmp-id]').forEach((cb) => {
           cb.onchange = () => {
             st.compareSelected = $$('[data-cmp-id]:checked').map((x) => x.dataset.cmpId);
@@ -2039,7 +2354,7 @@
           };
         });
         $('#cmp-base-sel').onchange = (e) => { st.compareBaseline = e.target.value; drawOutput(); };
-        $('#cmp-metric-sel').onchange = (e) => { st.compareMetric = e.target.value; drawOutput(); };
+        if ($('#cmp-metric-sel')) $('#cmp-metric-sel').onchange = (e) => { st.compareMetric = e.target.value; drawOutput(); };
 
         st.compareData = await api(`/api/modules/${modName}/compare`, {
           method: 'POST',
@@ -2052,38 +2367,54 @@
 
         const items = st.compareData.items || [];
         const baseItem = items.find((x) => x.mode_id === st.compareData.baseline_mode_id);
-        $('#out-tbl-title').textContent = `多计算模式横向评价（基准：${baseItem ? baseItem.mode_name : (st.compareData.baseline_mode_id || '—')}）`;
+        $('#out-tbl-title').textContent = `${tr('out.cmp_table')}（${tr('out.base_prefix')}${baseItem ? baseItem.mode_name : (st.compareData.baseline_mode_id || '—')}）`;
         const validCnt = items.filter((x) => x.valid_for_compare).length;
-        $('#out-tbl-tools').innerHTML = `<span class="mono-dim">${validCnt} / ${items.length} 套有效</span>`;
+        $('#out-tbl-tools').innerHTML = `<span class="mono-dim">${validCnt} / ${items.length}</span>`;
 
         if (!items.length) {
-          C.drawLine($('#cv-output'), { series: [], emptyText: '尚无已求解的模式结果，请点击「批量求解全部模式」' });
+          C.drawLine($('#cv-output'), { series: [], emptyText: tr('rail.idle') });
           $('#out-tbl-host').innerHTML = '<div style="padding:18px;color:var(--text-secondary)">—</div>';
           return;
         }
 
-        const colors = [P.wind, P.fc, P.diesel, P.pv, P.bess, P.ely];
         const chartItems = items.filter((it) => it.status === 'solved');
-        const seriesList = chartItems.map((it, idx) => ({
-          label: it.mode_name,
-          values: st.compareData.series?.[it.mode_id]?.[st.compareMetric] || [],
-          color: colors[idx % colors.length],
-          width: 2.0,
-        }));
-        const metaMetric = COMPARE_METRICS.find((x) => x.key === st.compareMetric) || { unit: '' };
-        C.drawLine($('#cv-output'), {
-          unit: metaMetric.unit,
-          zeroBase: st.compareMetric !== 'battery_net_kw',
-          series: seriesList,
-          emptyText: '所选模式均尚未收敛求解，请点击「批量求解全部模式」',
-        });
+        if (st.compareChartMode === 'bar') {
+          C.drawGroupedBars($('#cv-output'), {
+            unit: 'L / ×10¥ / ×10kWh',
+            groups: chartItems.map((it) => it.mode_name),
+            series: [
+              { label: '柴油 (L)', color: P.diesel, values: chartItems.map((it) => it.diesel_liters) },
+              { label: '成本 (×10¥)', color: P.pv, values: chartItems.map((it) => Number(it.operating_cost_cny || 0) / 10) },
+              { label: '绿电 (×10kWh)', color: P.ok, values: chartItems.map((it) => Number(it.renewable_used_kwh || 0) / 10) },
+              { label: '弃电 (kWh)', color: P.bess, values: chartItems.map((it) => Number(it.curtailment_kwh || 0)) },
+            ],
+            emptyText: tr('rail.idle'),
+          });
+        } else {
+          const colors = [P.wind, P.fc, P.diesel, P.pv, P.bess, P.ely];
+          const seriesList = chartItems.map((it, idx) => ({
+            label: it.mode_name,
+            values: st.compareData.series?.[it.mode_id]?.[st.compareMetric] || [],
+            color: colors[idx % colors.length],
+            width: 2.0,
+          }));
+          const metaMetric = COMPARE_METRICS.find((x) => x.key === st.compareMetric) || { unit: '' };
+          C.drawLine($('#cv-output'), {
+            unit: metaMetric.unit,
+            zeroBase: st.compareMetric !== 'battery_net_kw',
+            series: seriesList,
+            emptyText: tr('rail.idle'),
+          });
+        }
 
         $('#out-tbl-host').innerHTML = `<table class="data-table">
           <thead><tr>
-            <th>计算模式</th><th class="num">负荷(kWh)</th><th class="num">柔性(kWh)</th><th class="num">新能源(kWh)</th>
-            <th class="num">渗透/消纳</th><th class="num">柴油(L)</th><th class="num">相对基准 ΔL (%)</th>
-            <th class="num">弃电(kWh)</th><th class="num">成本(¥)</th><th class="num">产氢(kg)</th>
-            <th class="num">衔接</th><th class="num">耗时(s)</th><th>状态</th>
+            <th>${escHtml(tr('col.mode'))}</th><th class="num">${escHtml(tr('col.load'))}(kWh)</th><th class="num">${escHtml(tr('col.flex'))}(kWh)</th>
+            <th class="num">${escHtml(tr('col.ren'))}(kWh)</th><th class="num">${escHtml(tr('kpi.pen_util'))}</th>
+            <th class="num">${escHtml(tr('col.dg'))}(L)</th><th class="num">ΔL (%)</th>
+            <th class="num">${escHtml(tr('col.curt'))}(kWh)</th><th class="num">${escHtml(tr('kpi.cost'))}(¥)</th>
+            <th class="num">${escHtml(tr('col.h2_prod'))}(kg)</th><th class="num">${escHtml(tr('col.coord'))}</th>
+            <th class="num">${escHtml(tr('col.elapsed'))}</th><th>${escHtml(tr('col.status'))}</th>
           </tr></thead>
           <tbody>${items.map((it) => {
             const okRun = it.status === 'solved';
@@ -2098,7 +2429,7 @@
               ? `<span class="pill pill-danger" title="${escHtml((it.security_violations || []).join('；'))}">NOT SOLVED</span>`
               : `<span class="pill ${it.security_passed ? 'pill-ok' : 'pill-danger'}" title="${escHtml((it.security_violations || []).join('；'))}">${it.security_passed ? 'PASS' : 'ALERT'}</span>`;
             return `<tr class="${it.mode_id === st.modeId ? 'selected' : ''} ${okRun ? '' : 'row-invalid'}">
-              <td><strong>${escHtml(it.mode_name)}</strong> ${it.mode_id === st.compareData.baseline_mode_id ? '<span class="pill pill-info">基准</span>' : ''}</td>
+              <td><strong>${escHtml(it.mode_name)}</strong> ${it.mode_id === st.compareData.baseline_mode_id ? '<span class="pill pill-info">BASE</span>' : ''}</td>
               <td class="num">${okRun ? Number(it.total_load_kwh || 0).toFixed(1) : '—'}</td>
               <td class="num" title="${okRun ? `${Number(it.flexible_load_min_kw || 0).toFixed(1)}~${Number(it.flexible_load_max_kw || 0).toFixed(1)} kW` : ''}">${okRun ? Number(it.flexible_load_kwh || 0).toFixed(1) : '—'}</td>
               <td class="num">${okRun ? Number(it.renewable_used_kwh || 0).toFixed(1) : '—'}</td>
@@ -2123,10 +2454,21 @@
         drawOutput();
       };
     });
-    $('#btn-out-run').onclick = async () => {
+    $('#btn-out-png').onclick = () => {
+      const cv = $('#cv-output');
+      if (!cv) return;
+      const a = document.createElement('a');
+      a.href = cv.toDataURL('image/png');
+      a.download = `${modName}_${st.modeId}_${st.outputView}_${st.outputChartTab}.png`;
+      a.click();
+      toast(tr('toast.png_done'), 'ok');
+    };
+    $('#btn-out-run').onclick = () => withBusy($('#btn-out-run'), async () => {
       try {
+        setSolveProgress(15, true);
         toast(`正在求解 [${st.currentMode.name}]…`);
         const runRes = await api(`/api/modules/${modName}/modes/${encodeURIComponent(st.modeId)}/run`, { method: 'POST' });
+        setSolveProgress(100, false);
         await loadModes(st.modeId);
         notifyParent('schedule:data-changed');
         if (runRes?.status !== 'solved') {
@@ -2136,21 +2478,42 @@
         } else {
           toast('求解完成 · PASS', 'ok');
         }
-      } catch (e) { toast(e.message, 'danger'); }
-    };
-    $('#btn-out-batch').onclick = async () => {
+      } catch (e) {
+        setSolveProgress(0, false);
+        toast(e.message, 'danger');
+      }
+    });
+    $('#btn-out-batch').onclick = () => withBusy($('#btn-out-batch'), async () => {
       try {
-        toast(`正在批量运行 ${st.modes.length} 套模式…`);
-        await api(`/api/modules/${modName}/batch-run`, { method: 'POST', body: JSON.stringify({ mode_ids: st.modes.map((m) => m.mode_id) }) });
+        setSolveProgress(10, true);
+        const job = await api(`/api/modules/${modName}/batch-run-async`, {
+          method: 'POST',
+          body: JSON.stringify({ mode_ids: st.modes.map((m) => m.mode_id) }),
+        });
+        toast(job.deduplicated ? tr('toast.busy') : tr('toast.batch_started'), job.deduplicated ? 'warn' : 'info');
+      } catch (e) {
+        setSolveProgress(0, false);
+        toast(e.message, 'danger');
+      }
+    });
+
+    openLogStream((entry) => {
+      const pct = progressFromLogMessage(entry.message);
+      if (pct !== null) setSolveProgress(pct, true);
+      if (entry.event === 'batch_completed') {
+        setSolveProgress(100, false);
         st.outputView = 'compare';
-        await loadModes(st.modeId);
+        loadModes(st.modeId);
         notifyParent('schedule:data-changed');
         toast('批量求解与评价对比完成', 'ok');
-      } catch (e) { toast(e.message, 'danger'); }
-    };
+      } else if (entry.event === 'run_failed' && entry.mode_id === '__batch__') {
+        setSolveProgress(0, false);
+        toast(entry.message, 'danger');
+      }
+    });
 
+    activeRedraw = () => drawOutput();
     window.ScheduleTheme?.initVerticalSplitters(() => drawOutput());
-    window.addEventListener('resize', () => requestAnimationFrame(drawOutput));
     await drawOutput();
   }
 

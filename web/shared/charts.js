@@ -864,17 +864,31 @@
       }
     });
 
-    // 5. 左右轴单位与顶部紧凑图例
+    // 5. 左右轴单位与可点击顶部紧凑图例（支持 hiddenByDefault 与点击切换显隐）
+    if (!canvas._coupleHidden || (cfg.chartKey && canvas._coupleKey !== cfg.chartKey)) {
+      canvas._coupleKey = cfg.chartKey || '';
+      canvas._coupleHidden = new Set();
+      [...leftSeries, ...rightSeries].forEach((s) => {
+        if (s.hiddenByDefault) canvas._coupleHidden.add(s.label);
+      });
+    }
+    const visLeft = leftSeries.filter((s) => !canvas._coupleHidden.has(s.label));
+    const visRight = rightSeries.filter((s) => !canvas._coupleHidden.has(s.label));
+
     ctx.fillStyle = P.axis;
     ctx.textAlign = 'left';
     if (cfg.leftUnit) ctx.fillText(cfg.leftUnit, 4, 13);
     if (cfg.rightUnit) { ctx.textAlign = 'right'; ctx.fillText(cfg.rightUnit, W - 4, 13); }
 
     let lx = pad.l + 6;
+    canvas._coupleLegendHits = [];
     ctx.font = '11px Inter, sans-serif';
     [...leftSeries, ...rightSeries].forEach((s) => {
       const tw = ctx.measureText(s.label).width;
       if (lx + tw + 22 > W - pad.r - 4) return;
+      const isHidden = canvas._coupleHidden.has(s.label);
+      ctx.save();
+      ctx.globalAlpha = isHidden ? 0.38 : 1.0;
       ctx.strokeStyle = s.color;
       ctx.lineWidth = 2;
       if (s.dashed) ctx.setLineDash([4, 2]);
@@ -883,11 +897,18 @@
       ctx.fillStyle = P.axis;
       ctx.textAlign = 'left';
       ctx.fillText(s.label, lx + 14, 13);
+      if (isHidden) {
+        ctx.strokeStyle = P.axis;
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(lx + 13, 9.5); ctx.lineTo(lx + 15 + tw, 9.5); ctx.stroke();
+      }
+      ctx.restore();
+      canvas._coupleLegendHits.push({ key: s.label, x1: lx - 2, x2: lx + tw + 16, y1: 1, y2: 21 });
       lx += tw + 22;
     });
 
     // 6. 绘制左轴能源曲线（实线/面积）
-    leftSeries.forEach((s) => {
+    visLeft.forEach((s) => {
       ctx.beginPath();
       s.values.forEach((v, i) => {
         const x = xOf(i), y = yLeft(v);
@@ -918,7 +939,7 @@
     });
 
     // 7. 绘制右轴物理气象曲线（虚线强调）
-    rightSeries.forEach((s) => {
+    visRight.forEach((s) => {
       ctx.beginPath();
       s.values.forEach((v, i) => {
         const x = xOf(i), y = yRight(v);
@@ -952,19 +973,19 @@
       ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
       ctx.setLineDash([]);
 
-      leftSeries.forEach((s) => {
+      visLeft.forEach((s) => {
         ctx.fillStyle = s.color;
         ctx.beginPath(); ctx.arc(hx, yLeft(s.values[activeIdx]), 3, 0, Math.PI * 2); ctx.fill();
       });
-      rightSeries.forEach((s) => {
+      visRight.forEach((s) => {
         ctx.fillStyle = s.color;
         ctx.beginPath(); ctx.arc(hx, yRight(s.values[activeIdx]), 3, 0, Math.PI * 2); ctx.fill();
       });
 
       if (typeof cfg.hoverIdx === 'number') {
         const rows = [
-          ...leftSeries.map((s) => ({ label: s.label, val: `${Number(s.values[activeIdx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`, color: s.color })),
-          ...rightSeries.map((s) => ({ label: s.label, val: `${Number(s.values[activeIdx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`, color: s.color })),
+          ...visLeft.map((s) => ({ label: s.label, val: `${Number(s.values[activeIdx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`, color: s.color })),
+          ...visRight.map((s) => ({ label: s.label, val: `${Number(s.values[activeIdx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`, color: s.color })),
         ];
         const boxW = 166;
         const boxH = 22 + rows.length * 15;
@@ -1001,10 +1022,27 @@
         const c = coupleCache.get(canvas);
         if (!c) return;
         const r = canvas.getBoundingClientRect();
+        const x = e.clientX - r.left;
+        const y = e.clientY - r.top;
+        const hit = (canvas._coupleLegendHits || []).find((h) => x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2);
+        canvas.style.cursor = hit ? 'pointer' : 'crosshair';
+        if (y <= 22) return;
         const len = c.leftSeries?.[0]?.values.length || c.rightSeries?.[0]?.values.length || 0;
         if (!len) return;
-        const rel = (e.clientX - r.left - 46) / Math.max(20, r.width - 90);
+        const rel = (x - 46) / Math.max(20, r.width - 90);
         c.hoverIdx = Math.max(0, Math.min(len - 1, Math.round(rel * Math.max(1, len - 1))));
+        drawCoupledCorridor(canvas, c);
+      });
+      canvas.addEventListener('click', (e) => {
+        const c = coupleCache.get(canvas);
+        if (!c || !canvas._coupleLegendHits?.length) return;
+        const r = canvas.getBoundingClientRect();
+        const x = e.clientX - r.left;
+        const y = e.clientY - r.top;
+        const hit = canvas._coupleLegendHits.find((h) => x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2);
+        if (!hit) return;
+        if (canvas._coupleHidden.has(hit.key)) canvas._coupleHidden.delete(hit.key);
+        else canvas._coupleHidden.add(hit.key);
         drawCoupledCorridor(canvas, c);
       });
       canvas.addEventListener('mouseleave', () => {
@@ -1016,10 +1054,118 @@
     }
   }
 
+  /** 分组柱状评价对比图（适用于多计算模式综合指标直观对比：柴油 L / 运行成本 ¥ / 弃电 kWh 等） */
+  function drawGroupedBars(canvas, cfg) {
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 12 || rect.height < 12) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const W = rect.width, H = rect.height, P = pal();
+
+    ctx.fillStyle = P.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const groups = cfg.groups || [];
+    const series = cfg.series || [];
+    if (!groups.length || !series.length) {
+      ctx.fillStyle = P.axis;
+      ctx.font = '12px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(cfg.emptyText || '—', W / 2, H / 2);
+      return;
+    }
+
+    const pad = { l: 54, r: 16, t: 28, b: 28 };
+    const pw = Math.max(20, W - pad.l - pad.r);
+    const ph = Math.max(20, H - pad.t - pad.b);
+
+    let maxV = 0;
+    series.forEach((s) => s.values.forEach((v) => { if (Number(v) > maxV) maxV = Number(v); }));
+    maxV = maxV > 0 ? maxV * 1.16 : 10;
+
+    // 水平参考网格与左轴刻度
+    ctx.strokeStyle = P.grid;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.font = '11px "JetBrains Mono", Consolas, monospace';
+    for (let i = 0; i <= 4; i++) {
+      const f = i / 4;
+      const y = pad.t + ph * (1 - f);
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+      ctx.fillStyle = P.axis;
+      ctx.textAlign = 'right';
+      const lv = maxV * f;
+      ctx.fillText(lv >= 100 ? lv.toFixed(0) : lv.toFixed(1), pad.l - 6, y + 3.5);
+    }
+    ctx.setLineDash([]);
+    if (cfg.unit) {
+      ctx.fillStyle = P.axis;
+      ctx.textAlign = 'left';
+      ctx.fillText(cfg.unit, 6, 14);
+    }
+
+    // 顶部图例
+    let lx = pad.l + 6;
+    ctx.font = '11px Inter, sans-serif';
+    series.forEach((s) => {
+      const tw = ctx.measureText(s.label).width;
+      if (lx + tw + 20 > W - pad.r) return;
+      ctx.fillStyle = s.color;
+      ctx.fillRect(lx, 7, 10, 8);
+      ctx.fillStyle = P.axis;
+      ctx.textAlign = 'left';
+      ctx.fillText(s.label, lx + 14, 14);
+      lx += tw + 24;
+    });
+
+    // 分组圆角柱体与顶部数值
+    const gw = pw / groups.length;
+    const innerPad = Math.min(24, gw * 0.14);
+    const usableW = Math.max(12, gw - innerPad * 2);
+    const barGap = 6;
+    const bw = Math.max(10, Math.min(48, (usableW - barGap * (series.length - 1)) / series.length));
+    const totalBarsW = bw * series.length + barGap * (series.length - 1);
+
+    groups.forEach((gLabel, gi) => {
+      const gx = pad.l + gi * gw + (gw - totalBarsW) / 2;
+      series.forEach((s, si) => {
+        const val = Math.max(0, Number(s.values[gi] || 0));
+        const bh = (val / maxV) * ph;
+        const bx = gx + si * (bw + barGap);
+        const by = pad.t + ph - bh;
+        const grad = ctx.createLinearGradient(0, by, 0, pad.t + ph);
+        grad.addColorStop(0, s.color);
+        grad.addColorStop(1, withAlpha(s.color, P.dark ? 0.42 : 0.62));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(bx, by, bw, Math.max(2, bh), [4, 4, 0, 0]);
+        else ctx.rect(bx, by, bw, Math.max(2, bh));
+        ctx.fill();
+
+        ctx.fillStyle = P.text;
+        ctx.font = '600 10.5px "JetBrains Mono", Consolas, monospace';
+        ctx.textAlign = 'center';
+        const txt = val >= 1000 ? val.toFixed(0) : (val >= 100 ? val.toFixed(1) : val.toFixed(2));
+        ctx.fillText(txt, bx + bw / 2, Math.max(pad.t + 10, by - 4));
+      });
+
+      ctx.fillStyle = P.text;
+      ctx.font = '11px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      const shortLbl = gLabel.length > 14 ? `${gLabel.slice(0, 13)}…` : gLabel;
+      ctx.fillText(shortLbl, pad.l + gi * gw + gw / 2, H - 8);
+    });
+  }
+
   window.ScheduleCharts = {
     rowsMetrics,
     drawLine,
     drawDailyBars,
+    drawGroupedBars,
     drawWeeklyGantt,
     drawEditableCurve,
     drawCoupledCorridor,

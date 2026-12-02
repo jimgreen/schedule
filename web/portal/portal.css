@@ -1378,6 +1378,51 @@ html[data-color-scheme="light"] .sc-panel.polar-glass::after {
 .modal-body { padding: 14px; font-size: var(--fs-body); }
 .modal-foot { padding: 10px 14px; display: flex; justify-content: flex-end; gap: 8px; border-top: var(--border); background: var(--bg-subtle); }
 
+.btn.is-busy { opacity: 0.72; pointer-events: none; }
+.btn.is-busy::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  animation: portalSpin 0.75s linear infinite;
+  vertical-align: -1px;
+}
+@keyframes portalSpin { to { transform: rotate(360deg); } }
+
+.pill-muted {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-strong);
+}
+.eval-cmp-btn {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-color, #334155));
+  color: var(--accent);
+  white-space: nowrap;
+}
+.eval-cmp-btn:hover {
+  background: var(--accent-soft);
+}
+.sys-eval-link {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sys-eval-link:hover { text-decoration: underline; }
+.sys-best-name {
+  display: inline-block;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
 @media (max-width: 1520px) {
   .brand-titles, .crest-wing { display: none; }
 }

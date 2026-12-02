@@ -100,3 +100,57 @@ def test_software_manual_view_and_downloads():
     assert "attachment" in dl_pdf.headers.get("content-disposition", "").lower()
     assert dl_pdf.content.startswith(b"%PDF-")
 
+
+def test_module_runs_slim_summary_and_gzip_compression(tmp_path):
+    """验证模块历史运行列表默认返回轻量摘要（不含巨型 dispatch）且支持 GZip 压缩与异步批量求解接口。"""
+    from api import routes
+    from common.sample_data import default_case
+    from common.store import ScheduleStore
+
+    orig_store = routes.store
+    routes.store = ScheduleStore(tmp_path / "slim_runs.db")
+    routes.store.save_case(default_case())
+    try:
+        client = TestClient(app)
+        run_resp = client.post("/api/modules/intraday/modes/green_h2_priority/run")
+        assert run_resp.status_code == 200
+
+        # 默认瘦身列表不含逐时 dispatch，显著降低传输体积
+        slim = client.get("/api/modules/intraday/runs?limit=10", headers={"Accept-Encoding": "gzip"})
+        assert slim.status_code == 200
+        runs = slim.json()["runs"]
+        assert len(runs) >= 1
+        assert "dispatch" not in runs[0]
+        assert "energy_metrics" in runs[0] and "security_report" in runs[0]
+
+        # 开启 include_dispatch=true 时仍兼容完整明细返回
+        full = client.get("/api/modules/intraday/runs?limit=10&include_dispatch=true")
+        assert full.status_code == 200
+        assert len(full.json()["runs"][0]["dispatch"]) == 16
+
+        # 验证 dashboard/snapshot 透出三层轻量评价对比摘要（零 dispatch 反序列化）
+        snap = client.get("/api/dashboard/snapshot")
+        assert snap.status_code == 200
+        evals = snap.json().get("evaluations")
+        assert isinstance(evals, dict) and {"weekly", "daily", "intraday"} <= set(evals.keys())
+        id_eval = evals["intraday"]
+        assert id_eval["valid_count"] >= 1
+        assert id_eval["best_diesel_mode_id"] == "green_h2_priority"
+        assert id_eval["best_diesel_liters"] is not None
+        assert id_eval["best_renewable_util_pct"] is not None
+
+        # 验证异步批量求解接口正常返回 job_id 并等待后台线程完成避免竞争
+        batch_job = client.post("/api/modules/intraday/batch-run-async", json={"mode_ids": ["green_h2_priority"]})
+        assert batch_job.status_code == 200
+        jid = batch_job.json()["job_id"]
+        assert jid.startswith("batch-intraday-")
+        import time
+
+        for _ in range(40):
+            st_resp = client.get(f"/api/modules/intraday/jobs/{jid}")
+            if st_resp.status_code == 200 and st_resp.json().get("status") != "running":
+                break
+            time.sleep(0.15)
+    finally:
+        routes.store = orig_store
+

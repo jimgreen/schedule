@@ -976,6 +976,92 @@ body.is-resizing-col .mode-rail {
 .modal-body input, .modal-body select { height: 28px; padding: 0 8px; border: var(--border); border-radius: var(--radius-btn); background: var(--bg-canvas); }
 .modal-foot { padding: 10px 14px; display: flex; justify-content: flex-end; gap: 8px; border-top: var(--border); background: var(--bg-subtle); }
 
+/* P0+P1+P2 交互体验增强：进度条、防连点忙碌态、脏标记、内嵌红框校验、左栏跑分与首列吸左 */
+.solve-progress-track {
+  height: 3px;
+  width: 100%;
+  background: var(--bg-subtle);
+  overflow: hidden;
+  border-radius: 2px;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.solve-progress-track.is-active { opacity: 1; }
+.solve-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent), var(--ok));
+  transition: width 260ms ease;
+}
+.btn.is-busy {
+  opacity: 0.72;
+  pointer-events: none;
+  position: relative;
+}
+.btn.is-busy::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  animation: spinBtn 0.75s linear infinite;
+  vertical-align: -1px;
+}
+@keyframes spinBtn { to { transform: rotate(360deg); } }
+
+.dirty-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.ctl-invalid,
+.data-table td input.ctl-invalid,
+.data-table td select.ctl-invalid {
+  box-shadow: inset 0 0 0 1.5px var(--danger) !important;
+  background: var(--danger-soft) !important;
+}
+.mode-item-meta {
+  padding-left: 13px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.8px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.data-table th { white-space: nowrap; }
+.data-table th:first-child,
+.data-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--bg-surface);
+}
+.data-table thead th:first-child {
+  z-index: 4;
+  background: var(--bg-subtle);
+}
+.data-table tbody tr:hover td:first-child {
+  background: var(--table-hover);
+}
+.pill-muted {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-strong);
+}
+.data-table tbody tr.is-unsolved-row td {
+  opacity: 0.68;
+}
+
 @media (max-width: 1120px) {
   .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
