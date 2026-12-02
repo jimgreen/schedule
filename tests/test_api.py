@@ -145,6 +145,11 @@ def test_module_runs_slim_summary_and_gzip_compression(tmp_path):
         assert id_eval["best_diesel_liters"] is not None
         assert id_eval["best_renewable_util_pct"] is not None
 
+        # 验证配置台一键同步站区基线至周前/日前/日内三层计算模式
+        sync_resp = client.post("/api/case/sync-to-modules", json={"scope": "all", "modules": ["weekly", "daily", "intraday"]})
+        assert sync_resp.status_code == 200
+        assert sync_resp.json()["updated_modes"] >= 3
+
         # 验证异步批量求解接口正常返回 job_id 并等待后台线程完成避免竞争
         batch_job = client.post("/api/modules/intraday/batch-run-async", json={"mode_ids": ["green_h2_priority"]})
         assert batch_job.status_code == 200

@@ -111,6 +111,9 @@ def test_console_exposes_fuel_curve_and_links_to_shared_layer():
     assert "油耗曲线" in html
     assert "柴油消耗量统计" in html
     assert "h-resizer" in html
+    assert "btn-sync-assets-modules" in html
+    assert "ctrl-modules-strip" in html
+    assert 'data-tree="console"' in portal_html
     assert "sys-kpi-grid" in portal_html
     assert "initVerticalSplitters" in shared_js
 

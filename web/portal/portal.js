@@ -9,7 +9,7 @@
       'status.connecting': '连接中', 'status.online': 'SQLite 在线', 'status.offline': '连接异常',
       'sb.floating': '悬浮', 'sb.docked': '固定',
       'nav.home': '系统首页', 'nav.system': '整站大屏', 'nav.weekly': '周前计划', 'nav.daily': '日前计划',
-      'nav.intraday': '日内滚动', 'nav.assets': '柴油与风光氢储', 'nav.solver': '安全与求解器', 'nav.control': '控制与审计',
+      'nav.intraday': '日内滚动', 'nav.console': '工程配置', 'nav.assets': '柴油与风光氢储', 'nav.solver': '安全与求解器', 'nav.control': '控制与审计',
       'tier.weekly': '周前', 'tier.daily': '日前', 'tier.hourly': '日内',
       'act.refresh': '刷新', 'act.cascade': '三层联动', 'act.fullscreen': '全屏', 'act.exit_full': '退出全屏',
       'act.console': '配置台', 'act.manual': '说明书', 'act.solve_weekly': '求解周前', 'act.solve_daily': '求解日前',
@@ -28,6 +28,7 @@
       'home.wk_title': '周前统筹 · 168 × 1h', 'home.dy_title': '日前编排 · 96 × 15m', 'home.id_title': '日内滚动 · 16 × 15m → 1',
       'home.open_screen': '大屏', 'sub.input': '输入', 'sub.run': '算法', 'sub.output': '输出', 'sub.compare': '对比', 'sub.logs': '日志',
       'tree.screen': '调度大屏', 'tree.input': '输入数据', 'tree.run': '算法与安全', 'tree.output': '输出结果', 'tree.logs': '控制与日志',
+      'tree.console_overview': '运行与评价总览', 'tree.console_assets': '柴发与风光氢储', 'tree.console_solver': '安全与求解器', 'tree.console_control': '控制与审计',
       'sec.pass': '安全通过', 'sec.warn': '存在告警', 'act.eval_cmp': '评价对比',
       'sys.tier_cmp': '三层协同运行对比', 'sys.tab_tier': '三层汇总', 'sys.tab_eval': '多模式评价', 'sys.mix': '一次电源发电结构', 'sys.kpi_grid': '绿电消纳与减柴绩效', 'sys.topology': '秦岭站风-光-氢-储-柴-荷多能流拓扑',
       'sys.storage_sec': '氢储液位与孤岛安全裕度', 'sys.sec_bars': '安全边界余量', 'sys.unit_status': '当前步长机组出力与负载率', 'sys.trend': '全站源-氢-储-柴-荷联合运行曲线',
@@ -62,7 +63,7 @@
       'status.connecting': 'Connecting', 'status.online': 'SQLite Online', 'status.offline': 'Offline',
       'sb.floating': 'Float', 'sb.docked': 'Dock',
       'nav.home': 'Home', 'nav.system': 'System Screen', 'nav.weekly': 'Weekly Plan', 'nav.daily': 'Day-Ahead',
-      'nav.intraday': 'Intraday Rolling', 'nav.assets': 'Diesel & Assets', 'nav.solver': 'Security & Solver', 'nav.control': 'Control & Audit',
+      'nav.intraday': 'Intraday Rolling', 'nav.console': 'Eng. Console', 'nav.assets': 'Diesel & Assets', 'nav.solver': 'Security & Solver', 'nav.control': 'Control & Audit',
       'tier.weekly': 'Weekly', 'tier.daily': 'Daily', 'tier.hourly': 'Intraday',
       'act.refresh': 'Refresh', 'act.cascade': '3-Tier Solve', 'act.fullscreen': 'Fullscreen', 'act.exit_full': 'Exit Full',
       'act.console': 'Console', 'act.manual': 'Manual', 'act.solve_weekly': 'Solve Weekly', 'act.solve_daily': 'Solve Daily',
@@ -81,6 +82,7 @@
       'home.wk_title': 'Weekly · 168 × 1h', 'home.dy_title': 'Day-Ahead · 96 × 15m', 'home.id_title': 'Intraday · 16 × 15m → 1',
       'home.open_screen': 'Screen', 'sub.input': 'Input', 'sub.run': 'Run', 'sub.output': 'Output', 'sub.compare': 'Compare', 'sub.logs': 'Logs',
       'tree.screen': 'Live Screen', 'tree.input': 'Input Data', 'tree.run': 'Solver & Security', 'tree.output': 'Outputs', 'tree.logs': 'Control & Logs',
+      'tree.console_overview': 'Overview & Eval', 'tree.console_assets': 'Assets & Fuel', 'tree.console_solver': 'Security & Solver', 'tree.console_control': 'Control & Audit',
       'sec.pass': 'PASS', 'sec.warn': 'ALERT', 'act.eval_cmp': 'Compare',
       'sys.tier_cmp': '3-Tier Coordination', 'sys.tab_tier': '3-Tier', 'sys.tab_eval': 'Mode Eval', 'sys.mix': 'Primary Supply Mix', 'sys.kpi_grid': 'Green Utilization & Savings', 'sys.topology': 'Wind-PV-H2-BESS-Diesel-Load Live Topology',
       'sys.storage_sec': 'H2 / BESS & Islanded Security', 'sys.sec_bars': 'Security Margins', 'sys.unit_status': 'Step Output & Load Factor', 'sys.trend': 'Station Multi-Energy Curve',
@@ -114,7 +116,7 @@
       'status.connecting': 'Связь...', 'status.online': 'SQLite активна', 'status.offline': 'Ошибка',
       'sb.floating': 'Плав.', 'sb.docked': 'Фикс.',
       'nav.home': 'Главная', 'nav.system': 'Станция', 'nav.weekly': 'Неделя', 'nav.daily': 'Сутки',
-      'nav.intraday': 'Оператив.', 'nav.assets': 'ДГУ и ВИЭ/H2', 'nav.solver': 'Защита и MILP', 'nav.control': 'Контроль',
+      'nav.intraday': 'Оператив.', 'nav.console': 'Консоль', 'nav.assets': 'ДГУ и ВИЭ/H2', 'nav.solver': 'Защита и MILP', 'nav.control': 'Контроль',
       'tier.weekly': 'Неделя', 'tier.daily': 'Сутки', 'tier.hourly': 'Операт.',
       'act.refresh': 'Обновить', 'act.cascade': 'Каскад 3 ур.', 'act.fullscreen': 'Экран', 'act.exit_full': 'Выход',
       'act.console': 'Консоль', 'act.manual': 'Справка', 'act.solve_weekly': 'Решить нед.', 'act.solve_daily': 'Решить сут.',
@@ -133,6 +135,7 @@
       'home.wk_title': 'Неделя · 168 × 1ч', 'home.dy_title': 'Сутки · 96 × 15м', 'home.id_title': 'Оператив. · 16 × 15м → 1',
       'home.open_screen': 'Экран', 'sub.input': 'Ввод', 'sub.run': 'Пуск', 'sub.output': 'Итог', 'sub.compare': 'Сравн.', 'sub.logs': 'Лог',
       'tree.screen': 'Экран', 'tree.input': 'Входные данные', 'tree.run': 'Алгоритм и защита', 'tree.output': 'Результаты', 'tree.logs': 'Управл. и журнал',
+      'tree.console_overview': 'Сводка и оценка', 'tree.console_assets': 'Узлы и топливо', 'tree.console_solver': 'Защита и MILP', 'tree.console_control': 'Контроль и аудит',
       'sec.pass': 'НОРМА', 'sec.warn': 'ТРЕВОГА', 'act.eval_cmp': 'Сравнение',
       'sys.tier_cmp': 'Сравнение 3 уровней', 'sys.tab_tier': '3 уровня', 'sys.tab_eval': 'Оценка', 'sys.mix': 'Структура генерации', 'sys.kpi_grid': 'ВИЭ и экономия топлива', 'sys.topology': 'Потоки мощности ВИЭ–H2–АКБ–ДГУ',
       'sys.storage_sec': 'Уровни H2/АКБ и защита', 'sys.sec_bars': 'Запасы надёжности', 'sys.unit_status': 'Мощность и загрузка узлов', 'sys.trend': 'Сводный график станции',
@@ -168,6 +171,8 @@
   const SB_KEY = 'schedule_portal_sidebar_v1';
 
   function parseModuleHash(raw) {
+    const mc = /^mod:console(?:\/(overview|weekly|daily|hourly|assets|solver|control))?(?:\?(.*))?$/.exec(String(raw || ''));
+    if (mc) return { module: 'console', subpage: mc[1] || 'overview', query: mc[2] || '' };
     const m = /^mod:(weekly|daily|intraday)\/(input|security|run|output|logs)(?:\?(.*))?$/.exec(String(raw || ''));
     return m ? { module: m[1], subpage: m[2] === 'security' ? 'run' : m[2], query: m[3] || '' } : null;
   }
@@ -458,7 +463,7 @@
   /* ==================== ③ 平滑手风琴目录树展开/折叠持久化 ==================== */
   const TREE_KEY = 'schedule_portal_tree_v1';
   function initNavTree() {
-    let state = { weekly: true, daily: false, intraday: false };
+    let state = { weekly: true, daily: false, intraday: false, console: false };
     try {
       const saved = JSON.parse(localStorage.getItem(TREE_KEY) || 'null');
       if (saved && typeof saved === 'object') state = { ...state, ...saved };
@@ -496,9 +501,9 @@
       btn.onclick = () => switchView(btn.dataset.view);
     });
 
-    // 切到周前/日前/日内时手风琴自动展开对应枝干
+    // 切到周前/日前/日内/工程配置时手风琴自动展开对应枝干
     window._ensureTreeOpen = (view) => {
-      if (['weekly', 'daily', 'intraday'].includes(view)) {
+      if (['weekly', 'daily', 'intraday', 'console'].includes(view)) {
         const changed = !state[view] || Object.keys(state).some((k) => k !== view && state[k]);
         if (changed) {
           Object.keys(state).forEach((k) => { state[k] = k === view; });
@@ -513,8 +518,10 @@
   function highlightModuleTree(mod, sub) {
     $$('#portal-nav .nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === mod));
     $$('#portal-nav .nav-tree-leaf[data-view]').forEach((b) => b.classList.remove('active'));
+    const normSub = mod === 'console' && ['weekly', 'daily', 'hourly'].includes(sub) ? 'overview' : sub;
+    const targetHref = mod === 'console' ? `/console?tab=${normSub}` : `/${mod}/${normSub}`;
     $$('#portal-nav a.nav-tree-leaf').forEach((a) => {
-      a.classList.toggle('active', a.getAttribute('href') === `/${mod}/${sub}`);
+      a.classList.toggle('active', a.getAttribute('href') === targetHref);
     });
     window._ensureTreeOpen?.(mod);
     requestAnimationFrame(() => syncNavIndicator(false));
@@ -550,26 +557,47 @@
     $$('.portal-view').forEach((v) => v.classList.toggle('active', v.id === 'view-module'));
     const frame = $('#module-frame');
     if (frame) {
-      const qs = new URLSearchParams(query || '');
-      qs.set('embed', '1');
-      const nextSrc = `/${mod}/${sub}?${qs.toString()}`;
-      if (frame.dataset.loadedSrc !== nextSrc) {
-        frame.contentWindow?.postMessage({ type: 'schedule:hide' }, '*');
-        frame.dataset.loadedSrc = nextSrc;
-        frame.src = nextSrc;
+      if (mod === 'console') {
+        const qs = new URLSearchParams(query || '');
+        qs.set('embed', '1');
+        qs.set('tab', sub || 'overview');
+        const nextSrc = `/console?${qs.toString()}`;
+        const alreadyConsole = String(frame.dataset.loadedSrc || '').startsWith('/console?');
+        if (alreadyConsole) {
+          frame.dataset.loadedSrc = nextSrc;
+          frame.contentWindow?.postMessage({ type: 'schedule:console-tab', tab: sub || 'overview' }, '*');
+        } else {
+          frame.contentWindow?.postMessage({ type: 'schedule:hide' }, '*');
+          frame.dataset.loadedSrc = nextSrc;
+          frame.src = nextSrc;
+        }
       } else {
-        frame.contentWindow?.postMessage({ type: 'schedule:show' }, '*');
+        const qs = new URLSearchParams(query || '');
+        qs.set('embed', '1');
+        const nextSrc = `/${mod}/${sub}?${qs.toString()}`;
+        if (frame.dataset.loadedSrc !== nextSrc) {
+          frame.contentWindow?.postMessage({ type: 'schedule:hide' }, '*');
+          frame.dataset.loadedSrc = nextSrc;
+          frame.src = nextSrc;
+        } else {
+          frame.contentWindow?.postMessage({ type: 'schedule:show' }, '*');
+        }
       }
     }
     if (updateUrl) {
       const cleanQs = new URLSearchParams(query || '');
       cleanQs.delete('embed');
+      cleanQs.delete('tab');
       const qStr = cleanQs.toString();
       window.history.replaceState(null, '', `/#mod:${mod}/${sub}${qStr ? `?${qStr}` : ''}`);
     }
   }
 
   function switchView(view, updateUrl = true) {
+    if (view === 'console') {
+      openModuleSubpage('console', 'overview', updateUrl);
+      return;
+    }
     if (view === 'module' && st.modRoute) {
       openModuleSubpage(st.modRoute.module, st.modRoute.subpage, updateUrl, st.modRoute.query || '');
       return;
@@ -1970,19 +1998,28 @@
     });
   });
 
-  // 拦截门户内所有指向 15 个模块子页的链接：保留原始星舰顶栏与左栏目录树，原位切换内嵌工作区
+  // 拦截门户内所有指向模块子页与工程配置台的链接：保留原始星舰顶栏与左栏目录树，原位切换内嵌工作区
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest?.('a[href]');
     if (!a) return;
     const href = a.getAttribute('href') || '';
+    const mc = /^\/console(?:\?(.*))?$/.exec(href);
+    if (mc) {
+      e.preventDefault();
+      const qs = new URLSearchParams(mc[1] || '');
+      const tab = qs.get('tab') || 'overview';
+      qs.delete('tab');
+      openModuleSubpage('console', tab, true, qs.toString());
+      return;
+    }
     const m = /^\/(weekly|daily|intraday)\/(input|security|run|output|logs)(?:\?(.*))?$/.exec(href);
     if (!m) return;
     e.preventDefault();
     openModuleSubpage(m[1], m[2] === 'security' ? 'run' : m[2], true, m[3] || '');
   });
 
-  // 监听内嵌子页导航变化与数据落库通知，实时同步左栏高亮与健康指标
+  // 监听内嵌子页/配置台导航变化与数据落库通知，实时同步左栏高亮与健康指标
   window.addEventListener('message', (ev) => {
     const msg = ev.data;
     if (!msg || typeof msg !== 'object') return;
@@ -1990,6 +2027,12 @@
       st.modRoute = { module: msg.module, subpage: msg.subpage };
       highlightModuleTree(msg.module, msg.subpage);
       window.history.replaceState(null, '', `/#mod:${msg.module}/${msg.subpage}`);
+    } else if (msg.type === 'schedule:navigate') {
+      if (msg.view && VALID_VIEWS.includes(msg.view) && msg.view !== 'module') {
+        switchView(msg.view, true);
+      } else if (msg.module && msg.subpage) {
+        openModuleSubpage(msg.module, msg.subpage, true, msg.query || '');
+      }
     } else if (msg.type === 'schedule:data-changed') {
       loadSnapshot().catch(() => {});
     }
@@ -2017,7 +2060,7 @@
 
   const palette = window.ScheduleTheme?.createCommandPalette(() => [
     ...['home', 'system', 'weekly', 'daily', 'intraday'].map((v, i) => ({ group: st.lang === 'en-US' ? 'View' : st.lang === 'ru-RU' ? 'Экран' : '视图', title: t(`nav.${v}`), sub: String(i + 1), action: () => switchView(v) })),
-    { group: st.lang === 'en-US' ? 'Nav' : st.lang === 'ru-RU' ? 'Навиг.' : '导航', title: t('act.console'), sub: '/console', action: () => (window.location.href = '/console') },
+    { group: st.lang === 'en-US' ? 'Nav' : st.lang === 'ru-RU' ? 'Навиг.' : '导航', title: t('act.console'), sub: '#mod:console', action: () => openModuleSubpage('console', 'overview') },
     { group: st.lang === 'en-US' ? 'Docs' : st.lang === 'ru-RU' ? 'Док.' : '文档', title: t('act.manual'), sub: '/manual', action: () => window.open('/manual', '_blank', 'noopener') },
     { group: st.lang === 'en-US' ? 'Docs' : st.lang === 'ru-RU' ? 'Док.' : '文档', title: '下载软件说明书 (HTML)', sub: '.html', action: () => (window.location.href = '/manual/download/html') },
     { group: st.lang === 'en-US' ? 'Docs' : st.lang === 'ru-RU' ? 'Док.' : '文档', title: '下载软件说明书 (PDF)', sub: '.pdf', action: () => (window.location.href = '/manual/download/pdf') },

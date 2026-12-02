@@ -167,6 +167,77 @@ def reset_case() -> dict:
     return synced.model_dump(mode="json")
 
 
+class CaseSyncToModulesRequest(BaseModel):
+    scope: str = Field(default="all", pattern="^(all|assets|security)$")
+    modules: list[str] = Field(default_factory=lambda: ["weekly", "daily", "intraday"])
+
+
+@router.post("/case/sync-to-modules")
+def sync_case_to_modules(req: CaseSyncToModulesRequest | None = None) -> dict:
+    """将配置台保存的站区设备台账与安全基线同步至周前/日前/日内计算模式，实现全站与三层调度联动。"""
+    payload = req or CaseSyncToModulesRequest()
+    base_case = store.load_case()
+    if base_case is None:
+        raise HTTPException(status_code=404, detail="schedule.db 暂无站区基础模型，请先同步电网模型或保存配置")
+
+    updated_counts: dict[str, int] = {}
+    total_updated = 0
+    ts = _now()
+
+    for mod_str in payload.modules:
+        mod = _parse_module(mod_str)
+        modes = ensure_module_modes(store, mod)
+        cnt = 0
+        for m in modes:
+            c_dump = m.case_data.model_dump(mode="json")
+            base_dump = base_case.model_dump(mode="json")
+            algo = dict(m.algo_params or {})
+
+            if payload.scope in ("all", "assets"):
+                for k in ("station_name", "fuel_price_per_liter", "generators", "renewables", "batteries", "hydrogen_systems", "flexible_loads"):
+                    if k in base_dump:
+                        c_dump[k] = base_dump[k]
+            if payload.scope in ("all", "security"):
+                if "grid" in base_dump:
+                    c_dump["grid"] = base_dump["grid"]
+                if "security" in base_dump:
+                    c_dump["security"] = base_dump["security"]
+                    sec = base_dump["security"]
+                    if "renewable_curtailment_penalty" in sec:
+                        algo["curtailment_penalty"] = sec["renewable_curtailment_penalty"]
+                    if mod.value == "daily":
+                        for fk in ("load_reserve_fraction", "wind_reserve_fraction", "pv_reserve_fraction", "min_grid_forming_ratio"):
+                            if fk in sec:
+                                algo[fk] = sec[fk]
+
+            updated_mode = m.model_copy(
+                update={
+                    "case_data": CaseData.model_validate(c_dump),
+                    "algo_params": algo,
+                    "updated_at": ts,
+                }
+            )
+            store.save_module_mode(updated_mode)
+            cnt += 1
+            total_updated += 1
+
+        updated_counts[mod.value] = cnt
+        if cnt:
+            store.add_module_log(
+                ModuleLogEntry(
+                    module=mod,
+                    mode_id="__sync__",
+                    level="INFO",
+                    event="case_synced",
+                    message=f"已从工程配置台同步站区基线 ({payload.scope}) 至 {cnt} 套计算模式",
+                    created_at=ts,
+                )
+            )
+
+    _event("case_sync_modules", detail=f"已将工程配置台基线({payload.scope})同步至 {total_updated} 套三层计算模式: {updated_counts}")
+    return {"status": "ok", "scope": payload.scope, "updated_modes": total_updated, "modules": updated_counts}
+
+
 @router.get("/runtime-state")
 def get_runtime_state() -> dict | None:
     """纯只读 schedule.db 中的实时设备运行状态快照，不静默伪造内存数据。"""

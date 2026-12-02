@@ -1026,8 +1026,8 @@ def build_manual_html() -> str:
         <li><strong>左侧导航栏 6 项实用交互</strong>：
           <ol>
             <li><strong>滑动指示条</strong>：点哪一项，左侧蓝色竖条就顺滑滑到哪一项，不会生硬乱跳；</li>
-            <li><strong>折叠图标轨</strong>：点左上角 <code>‹</code> 一键缩成 56px 矢量图标列（用房屋、屏幕、周历、时钟、波形 5 个直观图标代替冷冰冰的 1–5 编号），省出大片屏幕看图；</li>
-            <li><strong>平滑手风琴菜单</strong>：周前/日前/日内三组默认点开一组自动收起另外两组（按住 <code>Ctrl</code> 点击可同时展开多组）；</li>
+            <li><strong>折叠图标轨</strong>：点左上角 <code>‹</code> 一键缩成 56px 矢量图标列（用房屋、屏幕、周历、时钟、波形、齿轮 6 个直观图标代替编号），省出大片屏幕看图；</li>
+            <li><strong>平滑手风琴菜单</strong>：周前/日前/日内/工程配置四组默认点开一组自动收起另外三组（按住 <code>Ctrl</code> 点击可同时展开多组）；</li>
             <li><strong>浮出式子菜单</strong>：缩成图标轨后不用展开，鼠标往图标上一放，右边直接浮出该层全部子菜单；</li>
             <li><strong>拖拽调宽</strong>：鼠标放左栏右边缘可自由拉宽或拉窄，松手自动记住，双击边缘立刻复位；</li>
             <li><strong>拖拽排序</strong>：进子页后的「计算模式」左栏，按住每条前面的 <code>⋮⋮</code> 就能把常用方案拖到最前面。</li>
@@ -1081,8 +1081,8 @@ def build_manual_html() -> str:
       <p>周前、日前、日内各自拥有一条独立的控制条（暂停自动 / 恢复自动 / 发布当前模式 / 版本回退），改谁都不影响另外两层。下方日志终端通过 SSE 实时刷出求解器每一步细节，支持按模式、级别和关键字筛选；点下方历史运行表的任意一行，上面终端自动只显示那一次的日志。</p>
       {figs["logs"]}
 
-      <h3 id="sec5-9">5.9 独立工程配置台（<code>/console</code>）</h3>
-      <p>从门户顶栏点「配置台」进入，专门方便工程人员做整站资产巡检、柴油机分段油耗曲线与比油耗核查、全局控制审计查看和 CSV 一键导出。</p>
+      <h3 id="sec5-9">5.9 工程配置台（原生融入左栏 + 三层调度双向联动）</h3>
+      <p>从左侧导航栏「工程配置」手风琴目录（含 <code>运行与评价总览 / 柴发与风光氢储 / 安全与求解器 / 控制与审计</code> 四项）或门户顶栏「配置台」按钮进入，原位内嵌于统一门户骨架（保留星舰顶栏与左侧导航，左栏点击四项零刷新瞬切标签）。总览明细表直接同步三层多模式评价并提供「输入 / 算法 / 输出 / 对比」一键跳转；在「柴发与风光氢储」及「安全与求解器」修改设备台账、分段油耗曲线或安全基线后，可点<strong>「同步至三层调度」</strong>（经弹窗确认）批量下发至周前/日前/日内全部计算模式；「控制与审计」顶部同屏聚合三层独立自动态、活跃模式与五大数据库在线状态。</p>
       {figs["console"]}
 
       <!-- 第 6 章：手把手实战教学（8 个示例，每一步均有真实截图） -->
@@ -1196,7 +1196,7 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
           <tbody>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/</code></td><td>门户主入口（支持 <code>#home / #system / #weekly / #daily / #intraday / #mod:...</code>）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/{{module}}/{{subpage}}</code></td><td>周前/日前/日内 12 个独立子页（<code>input / run / output / logs</code>；旧 <code>security</code> 自动 307 跳到 <code>run</code>）</td></tr>
-            <tr><td><span class="pill pill-get">GET</span></td><td><code>/console</code></td><td>独立工程配置台（设备台账、油耗曲线、全局审计）</td></tr>
+            <tr><td><span class="pill pill-get">GET</span></td><td><code>/console</code></td><td>工程配置台（默认自动合入门户左栏骨架 <code>/#mod:console/...</code>，传 <code>?standalone=1</code> 可独立打开）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual</code></td><td>在线阅读本《软件使用说明书》</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual/download/html</code></td><td>下载单文件离线 HTML 说明书（含全部 43 张实景图，断网可读）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual/download/pdf</code></td><td>下载 A4 中文排版 PDF 说明书</td></tr>
@@ -1215,7 +1215,7 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
             <tr><td>模式求解对比</td><td><span class="pill pill-post">POST</span> <code>.../run</code> · <code>.../run-async</code> · <code>.../batch-run-async</code> · <code>.../compare</code></td><td>同步求解、异步启动（防并发重入）、后台异步批量求解全部模式与多模式横向对比</td></tr>
             <tr><td>运行历史</td><td><span class="pill pill-get">GET</span> <code>/api/modules/{{module}}/runs[?include_dispatch=true]</code></td><td>默认返回轻量运行摘要（体积极速瘦身 99%+），按需开启 <code>include_dispatch=true</code> 获取逐时全量明细</td></tr>
             <tr><td>独立控制与日志</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/modules/{{module}}/control[/{{action}}]</code> · <code>.../logs/stream</code></td><td>按模块独立暂停/恢复/发布/回退，以及 SSE 实时日志流（独立零缓冲直通，不被 GZip 阻塞且切页自动断流）</td></tr>
-            <tr><td>RTDB 数据源</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/datasources/status</code> · <code>/sync-model</code> · <code>/api/rtdb/table/{{table}}</code></td><td>五库诊断、同步模型/预测、直接读写 RTDB 原生表</td></tr>
+            <tr><td>RTDB 数据源</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/datasources/status</code> · <code>/sync-model</code> · <code>/api/case/sync-to-modules</code> · <code>/api/rtdb/table/{{table}}</code></td><td>五库诊断、同步电网模型、将配置台台账/安全基线一键同步至三层计算模式、直接读写 RTDB 原生表</td></tr>
           </tbody>
         </table>
       </div>

@@ -45,8 +45,10 @@
       'action.publish': '发布',
       'action.execute': '下发执行',
       'action.save_case': '保存配置',
+      'action.sync_modules': '同步至三层调度',
       'action.reset_case': '恢复默认算例',
       'action.save_security': '保存安全参数',
+      'action.sync_sec_modules': '同步安全至三层',
       'action.probe_solver': '刷新探测',
       'action.reset_rt': '重置实时状态',
       'action.pause': '暂停自动滚动',
@@ -79,6 +81,8 @@
       'col.saved_l': '节油 (L)',
       'col.carbon_saved': '减碳 (kg)',
       'col.security': '安全',
+      'col.mode_eval': '多模式评价',
+      'col.dispatch_link': '调度联动',
       'col.device': '设备',
       'col.type': '类型',
       'col.min_p': '最小 (kW)',
@@ -172,8 +176,10 @@
       'action.publish': 'Publish',
       'action.execute': 'Execute',
       'action.save_case': 'Save Case',
+      'action.sync_modules': 'Sync to 3-Tier',
       'action.reset_case': 'Reset Default',
       'action.save_security': 'Save Security',
+      'action.sync_sec_modules': 'Sync Sec to 3-Tier',
       'action.probe_solver': 'Probe',
       'action.reset_rt': 'Reset State',
       'action.pause': 'Pause Auto',
@@ -206,6 +212,8 @@
       'col.saved_l': 'Saved (L)',
       'col.carbon_saved': 'CO2 Saved (kg)',
       'col.security': 'Sec',
+      'col.mode_eval': 'Mode Eval',
+      'col.dispatch_link': 'Dispatch Links',
       'col.device': 'Device',
       'col.type': 'Type',
       'col.min_p': 'Min (kW)',
@@ -299,8 +307,10 @@
       'action.publish': 'Утвердить',
       'action.execute': 'Выполнить',
       'action.save_case': 'Сохранить',
+      'action.sync_modules': 'Синхр. в 3 ур.',
       'action.reset_case': 'Сбросить базу',
       'action.save_security': 'Сохранить уставки',
+      'action.sync_sec_modules': 'Уставки в 3 ур.',
       'action.probe_solver': 'Проверить',
       'action.reset_rt': 'Сброс сост.',
       'action.pause': 'Пауза авто',
@@ -333,6 +343,8 @@
       'col.saved_l': 'Экон. (л)',
       'col.carbon_saved': 'CO2 (кг)',
       'col.security': 'Безоп.',
+      'col.mode_eval': 'Оценка мод.',
+      'col.dispatch_link': 'Переход',
       'col.device': 'Узел',
       'col.type': 'Тип',
       'col.min_p': 'Мин (кВт)',
@@ -388,13 +400,44 @@
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
 
+  const VALID_TABS = ['overview', 'weekly', 'daily', 'hourly', 'assets', 'solver', 'control'];
+  const rawParams = new URLSearchParams(window.location.search);
+  const initTabRaw = rawParams.get('tab') || 'overview';
+  const initTab = VALID_TABS.includes(initTabRaw) ? initTabRaw : 'overview';
+  const isEmbed = rawParams.get('embed') === '1' || window.self !== window.top;
+  if (!isEmbed && rawParams.get('standalone') !== '1') {
+    window.location.replace(`/#mod:console/${initTab}`);
+    return;
+  }
+  if (isEmbed) document.body.classList.add('is-embed');
+
+  function notifyParent(type, payload = {}) {
+    if (isEmbed && window.parent && window.parent !== window) {
+      try { window.parent.postMessage({ type, ...payload }, '*'); } catch (_) {}
+    }
+  }
+
+  function navigatePortal(payload) {
+    if (isEmbed && window.parent && window.parent !== window) {
+      notifyParent('schedule:navigate', payload);
+    } else if (payload.view) {
+      window.location.href = `/screen/${payload.view}`;
+    } else if (payload.module && payload.subpage) {
+      window.location.href = `/${payload.module}/${payload.subpage}${payload.query ? `?${payload.query}` : ''}`;
+    }
+  }
+
   const state = {
     lang: localStorage.getItem('qinling_lang') || 'zh-CN',
+    activeTab: initTab,
     ovSource: 'weekly',
     caseData: null,
     runtime: null,
     control: null,
     plans: { weekly: null, daily: null, hourly: null },
+    evaluations: {},
+    moduleControls: {},
+    datasources: {},
     rollingSim: null,
     pages: { weekly: 0, daily: 0, hourly: 0 },
     pageSize: 16,
@@ -860,12 +903,26 @@
       drawLineChart($('#cv-ov-energy'), { series: [] });
     }
 
-    const tiers = ['weekly', 'daily', 'hourly'];
+    const tiers = [
+      ['weekly', 'weekly'],
+      ['daily', 'daily'],
+      ['hourly', 'intraday'],
+    ];
     $('#tb-ov-summary').innerHTML = tiers
-      .map((k) => {
+      .map(([k, modKey]) => {
         const p = state.plans[k];
+        const ev = state.evaluations?.[modKey];
+        const evCell = ev && ev.valid_count
+          ? `<span class="meta-text" title="${ev.best_diesel_mode_name || ''}">${ev.valid_count}/${ev.total_count} · ${Number(ev.max_diesel_saving_pct || 0) > 0.05 ? `-${Number(ev.max_diesel_saving_pct).toFixed(1)}%` : `${Number(ev.best_diesel_liters || 0).toFixed(0)}L`}</span>`
+          : `<span class="meta-text">0/${ev?.total_count ?? 0}</span>`;
+        const linkBtns = `<div class="tier-link-btns">
+          <button type="button" class="btn btn-xs" data-nav-mod="${modKey}" data-nav-sub="input">输入</button>
+          <button type="button" class="btn btn-xs" data-nav-mod="${modKey}" data-nav-sub="run">算法</button>
+          <button type="button" class="btn btn-xs" data-nav-mod="${modKey}" data-nav-sub="output">输出</button>
+          <button type="button" class="btn btn-primary btn-xs" data-nav-mod="${modKey}" data-nav-sub="output" data-nav-q="view=compare">对比</button>
+        </div>`;
         if (!p) {
-          return `<tr><td>${t(`tier.${k}`)}</td><td>—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>—</td></tr>`;
+          return `<tr><td>${t(`tier.${k}`)}</td><td>—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>—</td><td>${evCell}</td><td>${linkBtns}</td></tr>`;
         }
         const m = p.energy_metrics || {};
         const isSolved = p.status === 'solved';
@@ -885,9 +942,19 @@
           <td class="num">${isSolved ? m.estimated_diesel_saved_liters.toFixed(1) : '—'}</td>
           <td class="num">${isSolved ? m.carbon_reduced_kg.toFixed(1) : '—'}</td>
           <td>${statusPill}</td>
+          <td>${evCell}</td>
+          <td>${linkBtns}</td>
         </tr>`;
       })
       .join('');
+
+    $$('[data-nav-mod]').forEach((btn) => {
+      btn.onclick = () => navigatePortal({
+        module: btn.dataset.navMod,
+        subpage: btn.dataset.navSub,
+        query: btn.dataset.navQ || '',
+      });
+    });
   }
 
   function renderPlanTab(kind) {
@@ -1154,25 +1221,51 @@
         .join('') || `<tr><td colspan="4">—</td></tr>`;
   }
 
-  async function loadInitialPlans() {
-    const [w, d, h] = await Promise.all([
-      api('/api/plans/weekly?limit=1'),
-      api('/api/plans/daily?limit=1'),
-      api('/api/plans/hourly?limit=1'),
-    ]);
-    state.plans.weekly = w.plans?.[0] || null;
-    state.plans.daily = d.plans?.[0] || null;
-    state.plans.hourly = h.plans?.[0] || null;
+  function renderModuleControlStrip() {
+    const strip = $('#ctrl-modules-strip');
+    if (!strip) return;
+    const mc = state.moduleControls || {};
+    const ds = state.datasources || {};
+    const modItems = [
+      ['weekly', t('tier.weekly')],
+      ['daily', t('tier.daily')],
+      ['intraday', t('tier.hourly')],
+    ].map(([modKey, label]) => {
+      const c = mc[modKey];
+      const on = c ? c.auto_enabled !== false : true;
+      const modeName = c?.active_mode_id || '—';
+      return `<div class="ctrl-mod-chip">
+        <strong>${label}</strong>
+        <span class="pill ${on ? 'pill-ok' : 'pill-warn'}">${on ? 'AUTO' : 'PAUSED'}</span>
+        <span class="meta-text">${modeName}</span>
+        <button type="button" class="btn btn-xs" data-ctrl-go-mod="${modKey}">日志 ›</button>
+      </div>`;
+    }).join('');
+    const dsItems = Object.entries(ds).map(([k, v]) => `<span class="pill ${v?.exists ? 'pill-ok' : 'pill-danger'}" title="${v?.path || ''}">${k}.db</span>`).join('');
+    strip.innerHTML = `<div class="ctrl-mod-cards">${modItems}</div><div class="ctrl-ds-group">${dsItems}</div>`;
+    strip.querySelectorAll('[data-ctrl-go-mod]').forEach((b) => {
+      b.onclick = () => navigatePortal({ module: b.dataset.ctrlGoMod, subpage: 'logs' });
+    });
   }
 
   async function loadAllData() {
-    const [health, caseData, rt] = await Promise.all([api('/api/health'), api('/api/case'), api('/api/runtime-state')]);
-    state.caseData = caseData;
-    state.runtime = rt;
+    const [health, snap] = await Promise.all([api('/api/health'), api('/api/dashboard/snapshot')]);
+    state.caseData = snap.case;
+    state.runtime = snap.runtime_state;
+    state.control = snap.control;
+    state.plans = {
+      weekly: snap.plans?.weekly || null,
+      daily: snap.plans?.daily || null,
+      hourly: snap.plans?.hourly || null,
+    };
+    state.evaluations = snap.evaluations || {};
+    state.moduleControls = snap.module_controls || {};
+    state.datasources = snap.datasources || {};
     $('#footer-db').textContent = `SQLite: ${health.database}`;
     $('#conn-badge').textContent = t('status.connected');
     $('#conn-badge').className = 'pill pill-ok';
-    await Promise.all([loadSolvers(), loadInitialPlans(), loadControlAndAudit()]);
+    await Promise.all([loadSolvers(), loadControlAndAudit()]);
+    renderModuleControlStrip();
     renderAll();
   }
 
@@ -1216,19 +1309,44 @@
       state.runtime = await api('/api/runtime-state');
       renderAll();
       await loadControlAndAudit();
+      notifyParent('schedule:data-changed');
       toast(t('toast.solved', { name: t(`tier.${kind}`), sec: plan.solver_report.elapsed_seconds }));
     } catch (err) {
       toast(err.message);
     }
   }
 
+  function activateTab(tabName, notify = true) {
+    const next = VALID_TABS.includes(tabName) ? tabName : 'overview';
+    state.activeTab = next;
+    $$('#tabs .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === next));
+    $$('.view').forEach((v) => v.classList.toggle('active', v.id === next));
+    if (notify) notifyParent('schedule:subpage', { module: 'console', subpage: next });
+    requestAnimationFrame(() => renderCharts());
+  }
+
   /* 事件绑定 */
   $$('#tabs .tab').forEach((btn) => {
-    btn.onclick = () => {
-      $$('#tabs .tab').forEach((b) => b.classList.toggle('active', b === btn));
-      $$('.view').forEach((v) => v.classList.toggle('active', v.id === btn.dataset.tab));
-      requestAnimationFrame(() => renderCharts());
-    };
+    btn.onclick = () => activateTab(btn.dataset.tab, true);
+  });
+
+  // 拦截配置台内指向大屏或三层子页的链接，原位在门户骨架内切换
+  document.addEventListener('click', (e) => {
+    if (!isEmbed || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest?.('a[href]');
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    const ms = /^\/screen\/(system|weekly|daily|intraday)$/.exec(href);
+    if (ms) {
+      e.preventDefault();
+      navigatePortal({ view: ms[1] });
+      return;
+    }
+    const mm = /^\/(weekly|daily|intraday)\/(input|security|run|output|logs)(?:\?(.*))?$/.exec(href);
+    if (mm) {
+      e.preventDefault();
+      navigatePortal({ module: mm[1], subpage: mm[2] === 'security' ? 'run' : mm[2], query: mm[3] || '' });
+    }
   });
 
   $$('#ov-source-seg .seg').forEach((btn) => {
@@ -1285,6 +1403,7 @@
       state.runtime = await api('/api/runtime-state');
       renderAll();
       await loadControlAndAudit();
+      notifyParent('schedule:data-changed');
       toast(t('toast.solved', { name: t('action.cascade'), sec: (res.weekly.solver_report.elapsed_seconds + res.daily.solver_report.elapsed_seconds).toFixed(1) }));
     } catch (e) {
       toast(e.message);
@@ -1330,10 +1449,29 @@
       state.caseData = await api('/api/case', { method: 'PUT', body: JSON.stringify(updated) });
       renderAll();
       await loadControlAndAudit();
-      toast(t('toast.saved'));
+      notifyParent('schedule:data-changed');
+      toast(t('toast.saved'), 'ok');
     } catch (e) {
-      toast(e.message);
+      toast(e.message, 'danger');
     }
+  };
+
+  $('#btn-sync-assets-modules').onclick = () => {
+    confirmAction(
+      t('action.sync_modules'),
+      '将先保存当前柴油机/油耗曲线/风光氢储参数，并同步覆盖至周前、日前、日内全部计算模式的设备台账？',
+      async () => {
+        const updated = collectCaseEdits();
+        state.caseData = await api('/api/case', { method: 'PUT', body: JSON.stringify(updated) });
+        const res = await api('/api/case/sync-to-modules', {
+          method: 'POST',
+          body: JSON.stringify({ scope: 'assets' }),
+        });
+        await loadAllData();
+        notifyParent('schedule:data-changed');
+        toast(`已同步设备台账至 ${res.updated_modes} 套三层计算模式`, 'ok');
+      }
+    );
   };
 
   $('#btn-save-security').onclick = async () => {
@@ -1347,10 +1485,35 @@
       c.security.renewable_curtailment_penalty = Number($('#inp-curt-pen').value);
       state.caseData = await api('/api/case', { method: 'PUT', body: JSON.stringify(c) });
       renderAll();
-      toast(t('toast.saved'));
+      notifyParent('schedule:data-changed');
+      toast(t('toast.saved'), 'ok');
     } catch (e) {
-      toast(e.message);
+      toast(e.message, 'danger');
     }
+  };
+
+  $('#btn-sync-sec-modules').onclick = () => {
+    confirmAction(
+      t('action.sync_sec_modules'),
+      '将先保存当前运行模式与孤岛安全边界，并同步至周前、日前、日内全部计算模式？',
+      async () => {
+        const c = structuredClone(state.caseData);
+        c.grid.islanded = $('#inp-islanded').value === 'true';
+        c.security.load_reserve_fraction = Number($('#inp-load-res').value);
+        c.security.wind_reserve_fraction = Number($('#inp-wind-res').value);
+        c.security.pv_reserve_fraction = Number($('#inp-pv-res').value);
+        c.security.min_grid_forming_ratio = Number($('#inp-gf-ratio').value);
+        c.security.renewable_curtailment_penalty = Number($('#inp-curt-pen').value);
+        state.caseData = await api('/api/case', { method: 'PUT', body: JSON.stringify(c) });
+        const res = await api('/api/case/sync-to-modules', {
+          method: 'POST',
+          body: JSON.stringify({ scope: 'security' }),
+        });
+        await loadAllData();
+        notifyParent('schedule:data-changed');
+        toast(`已同步安全基线至 ${res.updated_modes} 套三层计算模式`, 'ok');
+      }
+    );
   };
 
   $('#btn-reset-case').onclick = () => {
@@ -1359,6 +1522,7 @@
       state.runtime = await api('/api/runtime-state');
       renderAll();
       await loadControlAndAudit();
+      notifyParent('schedule:data-changed');
       toast(t('toast.saved'));
     });
   };
@@ -1369,6 +1533,7 @@
       renderKpis();
       renderSecurityAndRuntime();
       await loadControlAndAudit();
+      notifyParent('schedule:data-changed');
       toast(t('toast.saved'));
     });
   };
@@ -1457,7 +1622,27 @@
 
   window.addEventListener('resize', () => requestAnimationFrame(renderCharts));
 
+  if (isEmbed) {
+    window.addEventListener('message', (ev) => {
+      const msg = ev.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'schedule:console-tab' && msg.tab) {
+        activateTab(msg.tab, false);
+      } else if (msg.type === 'schedule:theme' && msg.theme) {
+        window.ScheduleTheme?.applyTheme(msg.theme);
+        requestAnimationFrame(() => renderCharts());
+      } else if (msg.type === 'schedule:lang' && msg.lang) {
+        state.lang = msg.lang;
+        localStorage.setItem('qinling_lang', state.lang);
+        applyI18n();
+      } else if (msg.type === 'schedule:refresh') {
+        loadAllData().catch(() => {});
+      }
+    });
+  }
+
   window.ScheduleTheme?.initVerticalSplitters(() => renderCharts());
+  activateTab(initTab, false);
   applyI18n();
   loadAllData().catch((e) => {
     $('#conn-badge').textContent = t('status.failed');

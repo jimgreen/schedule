@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="google" content="notranslate">
   <title>南极秦岭站高比例新能源微电网调度中心</title>
-  <link rel="stylesheet" href="/static/shared/ui-theme.css?v=20261202d">
-  <link rel="stylesheet" href="/static/portal/portal.css?v=20261202d">
+  <link rel="stylesheet" href="/static/shared/ui-theme.css?v=20261202e">
+  <link rel="stylesheet" href="/static/portal/portal.css?v=20261202e">
 </head>
 <body class="view-home">
   <!-- 全屏秦岭站实景底图与全息舷窗叠层 -->
@@ -59,7 +59,7 @@
       </button>
       <button id="btn-cmd" type="button" class="btn btn-sm" title="Command Palette (Ctrl+K)">⌘K</button>
       <button id="btn-full" type="button" class="btn btn-sm" data-i18n="act.fullscreen">全屏</button>
-      <a href="/console" class="btn btn-sm link-btn" title="工程配置台 (/console)" data-i18n="act.console">配置台</a>
+      <a href="/console?tab=overview" class="btn btn-sm link-btn" title="工程配置台（统一门户内嵌）" data-i18n="act.console">配置台</a>
       <a href="/manual" target="_blank" rel="noopener" class="btn btn-sm link-btn" title="软件使用说明书（支持 HTML / PDF 下载）" data-i18n="act.manual">说明书</a>
       <span id="live-clock" class="mono-dim live-clock">--:--:--</span>
     </div>
@@ -142,6 +142,24 @@
               <a class="nav-tree-leaf" href="/intraday/run"><span class="leaf-dot"></span><span data-i18n="tree.run">算法与安全</span></a>
               <a class="nav-tree-leaf" href="/intraday/output"><span class="leaf-dot"></span><span data-i18n="tree.output">输出结果</span></a>
               <a class="nav-tree-leaf" href="/intraday/logs"><span class="leaf-dot"></span><span data-i18n="tree.logs">控制与日志</span></a>
+            </div>
+          </div>
+        </div>
+
+        <div class="nav-tree-group" data-tree="console">
+          <div class="nav-tree-head">
+            <a class="nav-item nav-tree-main" data-view="console" href="/console?tab=overview">
+              <span class="nav-num" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+              <span class="nav-label" data-i18n="nav.console">工程配置</span>
+            </a>
+            <button type="button" class="nav-caret" data-tree-toggle="console" aria-expanded="false" aria-label="展开或收起工程配置">▾</button>
+          </div>
+          <div class="nav-tree-children">
+            <div class="nav-tree-inner">
+              <a class="nav-tree-leaf" href="/console?tab=overview"><span class="leaf-dot"></span><span data-i18n="tree.console_overview">运行与评价总览</span></a>
+              <a class="nav-tree-leaf" href="/console?tab=assets"><span class="leaf-dot"></span><span data-i18n="tree.console_assets">柴发与风光氢储</span></a>
+              <a class="nav-tree-leaf" href="/console?tab=solver"><span class="leaf-dot"></span><span data-i18n="tree.console_solver">安全与求解器</span></a>
+              <a class="nav-tree-leaf" href="/console?tab=control"><span class="leaf-dot"></span><span data-i18n="tree.console_control">控制与审计</span></a>
             </div>
           </div>
         </div>
@@ -548,8 +566,8 @@
   <!-- 折叠图标轨右侧浮出式菜单（脱离侧栏 overflow:hidden 防裁切） -->
   <div id="sidebar-flyout" class="sidebar-flyout" hidden role="menu"></div>
 
-  <script src="/static/shared/ui-i18n.js?v=20261202d"></script>
-  <script src="/static/shared/charts.js?v=20261202d"></script>
-  <script src="/static/portal/portal.js?v=20261202d"></script>
+  <script src="/static/shared/ui-i18n.js?v=20261202e"></script>
+  <script src="/static/shared/charts.js?v=20261202e"></script>
+  <script src="/static/portal/portal.js?v=20261202e"></script>
 </body>
 </html>
