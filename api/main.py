@@ -65,11 +65,8 @@ def screen_view(view: str = "system"):
 
 @app.get("/console", include_in_schema=False)
 def engineering_console():
-    """独立工程配置工作台（对齐 SCADA scdfe_d 风格）。"""
-    console_path = WEB_DIR / "console" / "index.html"
-    if not console_path.exists():
-        return {"status": "ok", "message": "console assets have not been generated"}
-    return FileResponse(console_path)
+    """原独立配置台已去重并有机合入系统首页与三层模块子页，访问旧路径自动跳转首页。"""
+    return RedirectResponse(url="/#home", status_code=307)
 
 
 def _attachment_headers(filename: str) -> dict[str, str]:

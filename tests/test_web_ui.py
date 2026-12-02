@@ -88,9 +88,19 @@ def test_portal_has_cockpit_home_dual_mode_sidebar_and_four_screens():
     ):
         assert marker in html, f"门户缺少关键元素: {marker}"
 
-    # 顶层全局混用视图与冗余主题/语言下拉框已彻底下沉/合并
-    for removed in ('id="view-assets"', 'id="view-solver"', 'id="view-control"', 'id="theme-select"', 'id="lang-select"'):
+    # 顶层全局混用视图、冗余主题/语言下拉框及重复配置台入口已彻底移除
+    for removed in (
+        'id="view-assets"',
+        'id="view-solver"',
+        'id="view-control"',
+        'id="theme-select"',
+        'id="lang-select"',
+        'data-tree="console"',
+        'href="/console',
+    ):
         assert removed not in html, f"门户不应再包含已下沉/合并元素: {removed}"
+    for home_eval_marker in ("home-pane-eval", "cv-home-energy", "home-eval-tbody", "hk-zero", "hk-sec"):
+        assert home_eval_marker in html, f"系统首页缺少有机集成的运行与评价总览元素: {home_eval_marker}"
 
     assert "overflow:hidden" in css.replace(" ", "")
     assert "vertical-align:middle" in css.replace(" ", "")
@@ -113,7 +123,6 @@ def test_console_exposes_fuel_curve_and_links_to_shared_layer():
     assert "h-resizer" in html
     assert "btn-sync-assets-modules" in html
     assert "ctrl-modules-strip" in html
-    assert 'data-tree="console"' in portal_html
     assert "sys-kpi-grid" in portal_html
     assert "initVerticalSplitters" in shared_js
 

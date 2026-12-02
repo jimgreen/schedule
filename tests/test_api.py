@@ -58,9 +58,9 @@ def test_dashboard_snapshot_portal_screen_and_console_routes():
         assert "portal-sidebar" in resp.text
         assert "sys-topo-svg" in resp.text
 
-    console = client.get("/console")
-    assert console.status_code == 200
-    assert "confirm-modal" in console.text
+    console = client.get("/console", follow_redirects=False)
+    assert console.status_code == 307
+    assert console.headers["location"] == "/#home"
 
     assert client.get("/screen/unknown").status_code == 404
 

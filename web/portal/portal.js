@@ -24,6 +24,7 @@
       'home.meteo_corridor': '极地气象 × 风光氢储荷深度耦合时空走廊',
       'home.f_all': '全耦合', 'home.f_wind': '风速↔制氢', 'home.f_temp': '气温↔采暖', 'home.f_irr': '辐照↔光伏',
       'home.couple_flow': '气象驱动多能流闭环（当前游标）',
+      'home.eval_overview': '储氢 / SOC / 柴油轨迹与三层评价总账',
       'home.couple_metrics': '气象—多能实时耦合量化',
       'home.wk_title': '周前统筹 · 168 × 1h', 'home.dy_title': '日前编排 · 96 × 15m', 'home.id_title': '日内滚动 · 16 × 15m → 1',
       'home.open_screen': '大屏', 'sub.input': '输入', 'sub.run': '算法', 'sub.output': '输出', 'sub.compare': '对比', 'sub.logs': '日志',
@@ -43,6 +44,8 @@
       'panel.solvers': '严格 MILP 求解器状态', 'panel.runtime': '实时设备状态快照', 'panel.audit': '调度操作与柴油消耗量统计审计',
       'col.tier': '层级', 'col.pen': '渗透(%)', 'col.util': '消纳(%)', 'col.diesel': '柴油(L)', 'col.sec': '安全',
       'col.valid': '有效', 'col.best_mode': '最优方案', 'col.saving': '节油',
+      'col.load_kwh': '负荷(kWh)', 'col.ren_kwh': '绿电(kWh)', 'col.curt_kwh': '弃电(kWh)', 'col.h2_kg': '制氢(kg)',
+      'col.fc_kwh': '氢电(kWh)', 'col.saved_l': '节油(L)', 'col.carbon_kg': '减碳(kg)', 'col.mode_eval': '多模式评价', 'col.dispatch_link': '调度直达',
       'col.device': '设备', 'col.state': '状态', 'col.setpoint': '下发定值', 'col.type': '类型', 'col.min_p': '最小(kW)',
       'col.max_p': '最大(kW)', 'col.cap_param': '容量/油价', 'col.eff_param': '效率/系数', 'col.power_kw': '出力(kW)',
       'col.lph': '油耗(L/h)', 'col.sfc': '比油耗', 'col.solver': '求解器', 'col.backend': '接口', 'col.detail': '详情',
@@ -78,6 +81,7 @@
       'home.meteo_corridor': 'Polar Weather × Multi-Energy Coupled Corridor',
       'home.f_all': 'All', 'home.f_wind': 'Wind↔H2', 'home.f_temp': 'Temp↔Heat', 'home.f_irr': 'Irrad↔PV',
       'home.couple_flow': 'Weather-Driven Closed-Loop Energy Flow',
+      'home.eval_overview': 'H2 / SOC / Diesel Trajectory & 3-Tier Eval',
       'home.couple_metrics': 'Live Weather–Energy Coupling',
       'home.wk_title': 'Weekly · 168 × 1h', 'home.dy_title': 'Day-Ahead · 96 × 15m', 'home.id_title': 'Intraday · 16 × 15m → 1',
       'home.open_screen': 'Screen', 'sub.input': 'Input', 'sub.run': 'Run', 'sub.output': 'Output', 'sub.compare': 'Compare', 'sub.logs': 'Logs',
@@ -97,6 +101,8 @@
       'panel.solvers': 'Strict MILP Solvers', 'panel.runtime': 'Live Runtime State', 'panel.audit': 'Control & Fuel Audit Log',
       'col.tier': 'Tier', 'col.pen': 'Green(%)', 'col.util': 'Util(%)', 'col.diesel': 'Fuel(L)', 'col.sec': 'Sec',
       'col.valid': 'Valid', 'col.best_mode': 'Best Mode', 'col.saving': 'Save',
+      'col.load_kwh': 'Load(kWh)', 'col.ren_kwh': 'Green(kWh)', 'col.curt_kwh': 'Curt(kWh)', 'col.h2_kg': 'H2(kg)',
+      'col.fc_kwh': 'FC(kWh)', 'col.saved_l': 'Saved(L)', 'col.carbon_kg': 'CO2(kg)', 'col.mode_eval': 'Mode Eval', 'col.dispatch_link': 'Go To',
       'col.device': 'Asset', 'col.state': 'State', 'col.setpoint': 'Setpoint', 'col.type': 'Type', 'col.min_p': 'Min(kW)',
       'col.max_p': 'Max(kW)', 'col.cap_param': 'Cap/Price', 'col.eff_param': 'Eff/Coef', 'col.power_kw': 'Power',
       'col.lph': 'Fuel(L/h)', 'col.sfc': 'SFC', 'col.solver': 'Solver', 'col.backend': 'Backend', 'col.detail': 'Detail',
@@ -131,6 +137,7 @@
       'home.meteo_corridor': 'Полярная погода × Энергетический коридор',
       'home.f_all': 'Все', 'home.f_wind': 'Ветер↔H2', 'home.f_temp': 'Темп↔Тепло', 'home.f_irr': 'Рад↔ФЭС',
       'home.couple_flow': 'Замкнутые потоки погода–энергия',
+      'home.eval_overview': 'H2 / SOC / Дизель и сводная оценка 3 ур.',
       'home.couple_metrics': 'Количественная связь погода–энергия',
       'home.wk_title': 'Неделя · 168 × 1ч', 'home.dy_title': 'Сутки · 96 × 15м', 'home.id_title': 'Оператив. · 16 × 15м → 1',
       'home.open_screen': 'Экран', 'sub.input': 'Ввод', 'sub.run': 'Пуск', 'sub.output': 'Итог', 'sub.compare': 'Сравн.', 'sub.logs': 'Лог',
@@ -150,6 +157,8 @@
       'panel.solvers': 'Решатели MILP', 'panel.runtime': 'Текущее состояние', 'panel.audit': 'Журнал операций и расхода топлива',
       'col.tier': 'Уровень', 'col.pen': 'ВИЭ(%)', 'col.util': 'Осв.(%)', 'col.diesel': 'Диз.(л)', 'col.sec': 'Защ.',
       'col.valid': 'Валид.', 'col.best_mode': 'Лучший', 'col.saving': 'Экон.',
+      'col.load_kwh': 'Нагр.', 'col.ren_kwh': 'ВИЭ', 'col.curt_kwh': 'Огр.', 'col.h2_kg': 'H2(кг)',
+      'col.fc_kwh': 'ТЭ', 'col.saved_l': 'Экон.(л)', 'col.carbon_kg': 'CO2(кг)', 'col.mode_eval': 'Оценка', 'col.dispatch_link': 'Переход',
       'col.device': 'Узел', 'col.state': 'Статус', 'col.setpoint': 'Уставка', 'col.type': 'Тип', 'col.min_p': 'Мин',
       'col.max_p': 'Макс', 'col.cap_param': 'Ёмк./Цена', 'col.eff_param': 'КПД', 'col.power_kw': 'Мощн.',
       'col.lph': 'Расход', 'col.sfc': 'Уд.', 'col.solver': 'Решатель', 'col.backend': 'Интерфейс', 'col.detail': 'Детали',
@@ -171,8 +180,6 @@
   const SB_KEY = 'schedule_portal_sidebar_v1';
 
   function parseModuleHash(raw) {
-    const mc = /^mod:console(?:\/(overview|weekly|daily|hourly|assets|solver|control))?(?:\?(.*))?$/.exec(String(raw || ''));
-    if (mc) return { module: 'console', subpage: mc[1] || 'overview', query: mc[2] || '' };
     const m = /^mod:(weekly|daily|intraday)\/(input|security|run|output|logs)(?:\?(.*))?$/.exec(String(raw || ''));
     return m ? { module: m[1], subpage: m[2] === 'security' ? 'run' : m[2], query: m[3] || '' } : null;
   }
@@ -463,7 +470,7 @@
   /* ==================== ③ 平滑手风琴目录树展开/折叠持久化 ==================== */
   const TREE_KEY = 'schedule_portal_tree_v1';
   function initNavTree() {
-    let state = { weekly: true, daily: false, intraday: false, console: false };
+    let state = { weekly: true, daily: false, intraday: false };
     try {
       const saved = JSON.parse(localStorage.getItem(TREE_KEY) || 'null');
       if (saved && typeof saved === 'object') state = { ...state, ...saved };
@@ -501,9 +508,9 @@
       btn.onclick = () => switchView(btn.dataset.view);
     });
 
-    // 切到周前/日前/日内/工程配置时手风琴自动展开对应枝干
+    // 切到周前/日前/日内时手风琴自动展开对应枝干
     window._ensureTreeOpen = (view) => {
-      if (['weekly', 'daily', 'intraday', 'console'].includes(view)) {
+      if (['weekly', 'daily', 'intraday'].includes(view)) {
         const changed = !state[view] || Object.keys(state).some((k) => k !== view && state[k]);
         if (changed) {
           Object.keys(state).forEach((k) => { state[k] = k === view; });
@@ -518,10 +525,8 @@
   function highlightModuleTree(mod, sub) {
     $$('#portal-nav .nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === mod));
     $$('#portal-nav .nav-tree-leaf[data-view]').forEach((b) => b.classList.remove('active'));
-    const normSub = mod === 'console' && ['weekly', 'daily', 'hourly'].includes(sub) ? 'overview' : sub;
-    const targetHref = mod === 'console' ? `/console?tab=${normSub}` : `/${mod}/${normSub}`;
     $$('#portal-nav a.nav-tree-leaf').forEach((a) => {
-      a.classList.toggle('active', a.getAttribute('href') === targetHref);
+      a.classList.toggle('active', a.getAttribute('href') === `/${mod}/${sub}`);
     });
     window._ensureTreeOpen?.(mod);
     requestAnimationFrame(() => syncNavIndicator(false));
@@ -557,47 +562,26 @@
     $$('.portal-view').forEach((v) => v.classList.toggle('active', v.id === 'view-module'));
     const frame = $('#module-frame');
     if (frame) {
-      if (mod === 'console') {
-        const qs = new URLSearchParams(query || '');
-        qs.set('embed', '1');
-        qs.set('tab', sub || 'overview');
-        const nextSrc = `/console?${qs.toString()}`;
-        const alreadyConsole = String(frame.dataset.loadedSrc || '').startsWith('/console?');
-        if (alreadyConsole) {
-          frame.dataset.loadedSrc = nextSrc;
-          frame.contentWindow?.postMessage({ type: 'schedule:console-tab', tab: sub || 'overview' }, '*');
-        } else {
-          frame.contentWindow?.postMessage({ type: 'schedule:hide' }, '*');
-          frame.dataset.loadedSrc = nextSrc;
-          frame.src = nextSrc;
-        }
+      const qs = new URLSearchParams(query || '');
+      qs.set('embed', '1');
+      const nextSrc = `/${mod}/${sub}?${qs.toString()}`;
+      if (frame.dataset.loadedSrc !== nextSrc) {
+        frame.contentWindow?.postMessage({ type: 'schedule:hide' }, '*');
+        frame.dataset.loadedSrc = nextSrc;
+        frame.src = nextSrc;
       } else {
-        const qs = new URLSearchParams(query || '');
-        qs.set('embed', '1');
-        const nextSrc = `/${mod}/${sub}?${qs.toString()}`;
-        if (frame.dataset.loadedSrc !== nextSrc) {
-          frame.contentWindow?.postMessage({ type: 'schedule:hide' }, '*');
-          frame.dataset.loadedSrc = nextSrc;
-          frame.src = nextSrc;
-        } else {
-          frame.contentWindow?.postMessage({ type: 'schedule:show' }, '*');
-        }
+        frame.contentWindow?.postMessage({ type: 'schedule:show' }, '*');
       }
     }
     if (updateUrl) {
       const cleanQs = new URLSearchParams(query || '');
       cleanQs.delete('embed');
-      cleanQs.delete('tab');
       const qStr = cleanQs.toString();
       window.history.replaceState(null, '', `/#mod:${mod}/${sub}${qStr ? `?${qStr}` : ''}`);
     }
   }
 
   function switchView(view, updateUrl = true) {
-    if (view === 'console') {
-      openModuleSubpage('console', 'overview', updateUrl);
-      return;
-    }
     if (view === 'module' && st.modRoute) {
       openModuleSubpage(st.modRoute.module, st.modRoute.subpage, updateUrl, st.modRoute.query || '');
       return;
@@ -873,8 +857,17 @@
       $('#hk-util').textContent = m.renewable_utilization_pct.toFixed(1);
       $('#hk-diesel').textContent = plan.fuel_summary.total_liters.toFixed(1);
       $('#hk-saved').textContent = m.estimated_diesel_saved_liters.toFixed(0);
+      if ($('#hk-zero')) $('#hk-zero').textContent = m.zero_diesel_ratio_pct.toFixed(1);
+      const secEl = $('#hk-sec');
+      if (secEl) {
+        const isSolved = plan.status === 'solved';
+        const ok = isSolved && plan.security_report?.passed !== false;
+        secEl.textContent = !isSolved ? 'NOT SOLVED' : (ok ? t('sec.pass') : t('sec.warn'));
+        secEl.className = `pill ${!isSolved ? 'pill-muted' : (ok ? 'pill-ok' : 'pill-danger')}`;
+      }
     } else {
-      ['#hk-pen', '#hk-util', '#hk-diesel', '#hk-saved'].forEach((sel) => { $(sel).textContent = '—'; });
+      ['#hk-pen', '#hk-util', '#hk-diesel', '#hk-saved', '#hk-zero'].forEach((sel) => { if ($(sel)) $(sel).textContent = '—'; });
+      if ($('#hk-sec')) { $('#hk-sec').textContent = '—'; $('#hk-sec').className = 'pill pill-info'; }
     }
 
     const ws = hasNum(weather?.wind_speed_ms?.[st.step]) ? Number(weather.wind_speed_ms[st.step]) : null;
@@ -1037,8 +1030,119 @@
         <div class="bar-row"><span>储氢暴雪托底续航</span><div class="bar-track"><div class="bar-fill" style="width:0%"></div></div><strong>—</strong></div>`;
     }
 
-    // 3. 绘制下部：周前 → 日前 → 日内 三层协同调度瀑布卡片
+    // 3. 绘制第 3 分页：储氢 / SOC / 柴油轨迹 + 发电结构与渗透/零柴仪表 + 三层多能减柴评价明细表
+    renderHomeEvalOverview(plans, plan, srcKey);
+
+    // 4. 绘制下部：周前 → 日前 → 日内 三层协同调度瀑布卡片
     renderHomeCascadeCards(plans, weathers);
+  }
+
+  function renderHomeEvalOverview(plans, plan, srcKey) {
+    const P = pal();
+    const C = window.ScheduleCharts;
+    const rows = plan?.dispatch || [];
+    const metaEl = $('#home-eval-meta');
+    if (metaEl) {
+      metaEl.textContent = plan
+        ? `${t(`tier.${srcKey}`)} · ${plan.plan_id} | ${plan.solver_report?.solver?.toUpperCase?.() || 'MILP'} | ${plan.solver_report?.elapsed_seconds ?? '—'}s`
+        : '—';
+    }
+
+    if (st.homeTab === 'eval') {
+      if (rows.length) {
+        const s = C.rowsMetrics(rows);
+        const m = plan.energy_metrics || {};
+        const dt = (plan.interval_minutes || 60) / 60;
+        const windE = s.wind.reduce((a, v) => a + v * dt, 0);
+        const pvE = s.pv.reduce((a, v) => a + v * dt, 0);
+        C.drawCoupledCorridor($('#cv-home-energy'), {
+          leftUnit: '% / kg',
+          rightUnit: 'L',
+          labels: s.labels,
+          highlightIdx: st.step,
+          emptyText: t('s.empty'),
+          leftSeries: [
+            { label: t('s.soc'), values: s.soc, color: P.bess, area: true, width: 1.9, unit: '%' },
+            { label: t('s.h2'), values: s.h2, color: P.fc, area: true, width: 1.8, unit: 'kg' },
+          ],
+          rightSeries: [
+            { label: t('s.fuel'), values: plan.fuel_summary?.interval_liters || [], color: P.diesel, width: 1.6, unit: 'L' },
+          ],
+        });
+        window.ScheduleTheme?.renderMixDonut($('#svg-he-mix'), [
+          { label: t('s.wind'), value: windE, color: P.wind },
+          { label: t('s.pv'), value: pvE, color: P.pv },
+          { label: t('s.fc'), value: m.fuel_cell_generation_kwh || 0, color: P.fc },
+          { label: t('s.diesel'), value: m.diesel_generation_kwh || 0, color: P.diesel },
+        ], { centerText: `${Number(m.renewable_penetration_pct || 0).toFixed(0)}%`, centerSub: 'REN' });
+        window.ScheduleTheme?.renderArcGauge($('#svg-he-pen'), m.renewable_penetration_pct ?? 0, { max: 100, unit: '%', label: t('kpi.pen'), color: P.wind });
+        window.ScheduleTheme?.renderArcGauge($('#svg-he-zero'), m.zero_diesel_ratio_pct ?? 0, { max: 100, unit: '%', label: t('kpi.zero'), color: P.ok });
+        const tilesEl = $('#home-eval-tiles');
+        if (tilesEl) {
+          const tiles = [
+            [t('m.curtail'), `${Number(m.total_renewable_curtailed_kwh || 0).toFixed(1)}`, 'kWh', Number(m.total_renewable_curtailed_kwh || 0) > 1 ? P.warn : P.ok],
+            [t('m.h2_prod'), `${Number(m.hydrogen_produced_kg || 0).toFixed(1)}`, 'kg', P.ely],
+            [t('kpi.carbon'), `${Number(m.carbon_reduced_kg || 0).toFixed(0)}`, 'kg', P.fc],
+            ['运行成本', `¥${Number(m.operating_cost_cny || 0).toFixed(0)}`, '', P.wind],
+          ];
+          tilesEl.innerHTML = tiles.map(([lbl, val, unit, col]) =>
+            `<div class="metric-tile" style="border-left-color:${col}"><span class="metric-tile-lbl">${lbl}</span><div class="metric-tile-val">${val}${unit ? `<small>${unit}</small>` : ''}</div></div>`
+          ).join('');
+        }
+      } else {
+        C.drawCoupledCorridor($('#cv-home-energy'), { leftSeries: [], rightSeries: [], emptyText: t('s.empty') });
+        window.ScheduleTheme?.renderMixDonut($('#svg-he-mix'), [], { centerText: '—', centerSub: 'REN' });
+        window.ScheduleTheme?.renderArcGauge($('#svg-he-pen'), 0, { label: t('kpi.pen'), color: P.wind });
+        window.ScheduleTheme?.renderArcGauge($('#svg-he-zero'), 0, { label: t('kpi.zero'), color: P.ok });
+        if ($('#home-eval-tiles')) $('#home-eval-tiles').innerHTML = '';
+      }
+    }
+
+    const tbody = $('#home-eval-tbody');
+    if (!tbody) return;
+    const evals = st.snapshot?.evaluations || {};
+    tbody.innerHTML = [
+      ['weekly', 'weekly'],
+      ['daily', 'daily'],
+      ['hourly', 'intraday'],
+    ].map(([k, modKey]) => {
+      const p = plans[k];
+      const ev = evals[modKey];
+      const evHtml = ev && ev.valid_count
+        ? `<span class="mono-dim" title="${escHtml(ev.best_diesel_mode_name || '')}">${ev.valid_count}/${ev.total_count} · ${Number(ev.max_diesel_saving_pct || 0) > 0.05 ? `<b style="color:var(--ok)">-${Number(ev.max_diesel_saving_pct).toFixed(1)}%</b>` : `${Number(ev.best_diesel_liters || 0).toFixed(0)}L`}</span>`
+        : `<span class="mono-dim">0/${ev?.total_count ?? 0}</span>`;
+      const links = `<div class="home-eval-links">
+        <a href="/${modKey}/input" class="btn btn-xs link-btn">${t('sub.input')}</a>
+        <a href="/${modKey}/run" class="btn btn-xs link-btn">${t('sub.run')}</a>
+        <a href="/${modKey}/output" class="btn btn-xs link-btn">${t('sub.output')}</a>
+        <a href="/${modKey}/output?view=compare" class="btn btn-primary btn-xs link-btn">${t('sub.compare')}</a>
+      </div>`;
+      if (!p) {
+        return `<tr><td>${t(`tier.${k}`)}</td><td>—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>—</td><td>${evHtml}</td><td>${links}</td></tr>`;
+      }
+      const m = p.energy_metrics || {};
+      const isSolved = p.status === 'solved';
+      const ok = isSolved && p.security_report?.passed !== false;
+      const pill = !isSolved
+        ? `<span class="pill pill-muted" title="${escHtml(p.status)}">NOT SOLVED</span>`
+        : `<span class="pill ${ok ? 'pill-ok' : 'pill-danger'}">${ok ? t('sec.pass') : t('sec.warn')}</span>`;
+      const totalLd = Number(m.total_load_kwh > 0 ? m.total_load_kwh : ((m.total_demand_kwh || 0) + (m.total_flexible_load_kwh || 0)));
+      return `<tr>
+        <td><strong>${t(`tier.${k}`)}</strong></td>
+        <td class="mono-dim">${escHtml(p.plan_id)}</td>
+        <td class="num">${isSolved ? totalLd.toFixed(1) : '—'}</td>
+        <td class="num">${isSolved ? Number(m.total_renewable_used_kwh || 0).toFixed(1) : '—'}</td>
+        <td class="num">${isSolved ? Number(m.total_renewable_curtailed_kwh || 0).toFixed(1) : '—'}</td>
+        <td class="num">${isSolved ? Number(m.hydrogen_produced_kg || 0).toFixed(2) : '—'}</td>
+        <td class="num">${isSolved ? Number(m.fuel_cell_generation_kwh || 0).toFixed(1) : '—'}</td>
+        <td class="num">${isSolved ? Number(p.fuel_summary?.total_liters || 0).toFixed(2) : '—'}</td>
+        <td class="num">${isSolved ? Number(m.estimated_diesel_saved_liters || 0).toFixed(1) : '—'}</td>
+        <td class="num">${isSolved ? Number(m.carbon_reduced_kg || 0).toFixed(1) : '—'}</td>
+        <td>${pill}</td>
+        <td>${evHtml}</td>
+        <td>${links}</td>
+      </tr>`;
+    }).join('');
   }
 
   /* ==================== 极地气象-工况单行脉冲态势条 ==================== */
@@ -1838,19 +1942,18 @@
 
   $('#home-step-slider').oninput = (e) => { st.step = Number(e.target.value) || 0; renderHomeView(); };
   function applyHomeTab(nextTab) {
-    st.homeTab = nextTab === 'topology' ? 'topology' : 'corridor';
-    const isCorr = st.homeTab === 'corridor';
+    st.homeTab = ['corridor', 'topology', 'eval'].includes(nextTab) ? nextTab : 'corridor';
     $$('#home-tab-bar .home-tab').forEach((b) => {
       const act = b.dataset.htab === st.homeTab;
       b.classList.toggle('active', act);
       b.setAttribute('aria-selected', act ? 'true' : 'false');
     });
-    const pCorr = $('#home-pane-corridor'), pTopo = $('#home-pane-topology');
-    if (pCorr) pCorr.hidden = !isCorr;
-    if (pTopo) pTopo.hidden = isCorr;
-    const tCorr = $('#home-corridor-tools'), tTopo = $('#home-topology-tools');
-    if (tCorr) tCorr.hidden = !isCorr;
-    if (tTopo) tTopo.hidden = isCorr;
+    if ($('#home-pane-corridor')) $('#home-pane-corridor').hidden = st.homeTab !== 'corridor';
+    if ($('#home-pane-topology')) $('#home-pane-topology').hidden = st.homeTab !== 'topology';
+    if ($('#home-pane-eval')) $('#home-pane-eval').hidden = st.homeTab !== 'eval';
+    if ($('#home-corridor-tools')) $('#home-corridor-tools').hidden = st.homeTab !== 'corridor';
+    if ($('#home-topology-tools')) $('#home-topology-tools').hidden = st.homeTab !== 'topology';
+    if ($('#home-eval-tools')) $('#home-eval-tools').hidden = st.homeTab !== 'eval';
     requestAnimationFrame(() => renderHomeView());
   }
   $$('#home-tab-bar .home-tab').forEach((b) => {
@@ -1998,21 +2101,12 @@
     });
   });
 
-  // 拦截门户内所有指向模块子页与工程配置台的链接：保留原始星舰顶栏与左栏目录树，原位切换内嵌工作区
+  // 拦截门户内所有指向模块子页的链接：保留原始星舰顶栏与左栏目录树，原位切换内嵌工作区
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest?.('a[href]');
     if (!a) return;
     const href = a.getAttribute('href') || '';
-    const mc = /^\/console(?:\?(.*))?$/.exec(href);
-    if (mc) {
-      e.preventDefault();
-      const qs = new URLSearchParams(mc[1] || '');
-      const tab = qs.get('tab') || 'overview';
-      qs.delete('tab');
-      openModuleSubpage('console', tab, true, qs.toString());
-      return;
-    }
     const m = /^\/(weekly|daily|intraday)\/(input|security|run|output|logs)(?:\?(.*))?$/.exec(href);
     if (!m) return;
     e.preventDefault();
@@ -2060,7 +2154,6 @@
 
   const palette = window.ScheduleTheme?.createCommandPalette(() => [
     ...['home', 'system', 'weekly', 'daily', 'intraday'].map((v, i) => ({ group: st.lang === 'en-US' ? 'View' : st.lang === 'ru-RU' ? 'Экран' : '视图', title: t(`nav.${v}`), sub: String(i + 1), action: () => switchView(v) })),
-    { group: st.lang === 'en-US' ? 'Nav' : st.lang === 'ru-RU' ? 'Навиг.' : '导航', title: t('act.console'), sub: '#mod:console', action: () => openModuleSubpage('console', 'overview') },
     { group: st.lang === 'en-US' ? 'Docs' : st.lang === 'ru-RU' ? 'Док.' : '文档', title: t('act.manual'), sub: '/manual', action: () => window.open('/manual', '_blank', 'noopener') },
     { group: st.lang === 'en-US' ? 'Docs' : st.lang === 'ru-RU' ? 'Док.' : '文档', title: '下载软件说明书 (HTML)', sub: '.html', action: () => (window.location.href = '/manual/download/html') },
     { group: st.lang === 'en-US' ? 'Docs' : st.lang === 'ru-RU' ? 'Док.' : '文档', title: '下载软件说明书 (PDF)', sub: '.pdf', action: () => (window.location.href = '/manual/download/pdf') },

@@ -218,8 +218,8 @@ def build_manual_html() -> str:
             "周前、日前、日内各管各的启停与发布状态；日志区像命令行一样实时滚出 [1/6]~[6/6] 求解步骤，点历史记录行即可回看那次的日志。",
         ),
         "console": _figure(
-            "10_console.png", "图 5-12", "独立工程配置台（/console — 全局台账、柴发分段油耗曲线与审计）",
-            "适合做整站级核查：看柴油机各负荷点油耗是不是平滑合理、查全站操作记录、一键导出 CSV 报表。",
+            "10_console.png", "图 5-12", "系统首页第 3 分页（储氢 / SOC / 柴油轨迹 + 三连仪表 + 三层多能减柴评价总账）",
+            "与首页时空走廊、多能流拓扑共享顶部周前/日前/日内切换与时间游标，一屏汇总三层负荷、绿电、弃电、制氢、柴油、节油、减碳、多模式评价及一键直达子页。",
         ),
     }
 
@@ -410,7 +410,7 @@ def build_manual_html() -> str:
         ),
         _step_card(
             4, "按快捷键 Ctrl+K（或点 ⌘K），键盘盲操秒跳全站功能",
-            "按下 <code>Ctrl+K</code> 打开全局命令面板，打几个字就能秒搜并回车直达任意大屏、触发三层联动、打开配置台，或者直接下载 HTML / PDF 版软件说明书。",
+            "按下 <code>Ctrl+K</code> 打开全局命令面板，打几个字就能秒搜并回车直达任意大屏、触发三层联动或日内仿真，或者直接下载 HTML / PDF 版软件说明书。",
             "t6_s4_command_palette.jpg",
             "示例 6 · 步骤 4：通过 Ctrl+K 或顶栏 ⌘K 唤起全局命令面板，快速检索视图、求解与说明书下载",
             "用方向键 ↑↓ 选中、回车执行、Esc 关闭，全程不用动鼠标。",
@@ -450,17 +450,17 @@ def build_manual_html() -> str:
             "CSV 只需包含 <code>step,wind_kw,pv_kw,demand_kw</code> 四列，导入后系统自动校验步数与非负值。",
         ),
         _step_card(
-            2, "去独立工程配置台（/console）核查柴发分段油耗曲线与比油耗",
-            "点击门户顶栏右上角 <strong>「配置台」</strong> 进入 <code>/console</code>，切到 <strong>「柴油机与资产」</strong>。右侧直观画出柴油机分段线性油耗曲线，表格自动算出每个出力点的比油耗（L/kWh），方便核查低负载段油耗是否合理。",
+            2, "在「输入数据 → 柴发与油耗曲线」核查机组分段油耗与比油耗",
+            "在周前/日前/日内任一模块的「输入数据」下方点 <strong>「柴发与油耗曲线」</strong> 标签。直接审阅并编辑每台柴油机的最小/最大出力、爬坡、最小开停时间及各负荷点分段油耗（L/h），核查低负载段是否平滑合理。",
             "t8_s2_console_fuel_curve.jpg",
-            "示例 8 · 步骤 2：在工程配置台（/console）检视全站设备台账与柴油机分段线性油耗/比油耗曲线",
-            "中缝有横向拖拽条，按住可上下拉伸曲线图和明细表的高度占比。",
+            "示例 8 · 步骤 2：在模块「输入数据 → 柴发与油耗曲线」检视并编辑站区柴油机分段线性油耗参数",
+            "改动后按 <code>Ctrl+S</code> 保存即可立即在当前计算模式生效，不干扰其他对比模式。",
         ),
         _step_card(
-            3, "在配置台「控制与审计」查全局记录，或用 Python 脚本读 RTDB 宽表",
-            "切到配置台 <strong>「控制与审计」</strong> 标签，可回看全站历史操作审计、一键导出 CSV 报表；如果要对接外部 SCADA 或自动化巡检，直接按下方 15 行 Python 代码调 REST API 或读取 <code>schedule_dispatch_intervals</code> 宽表即可。",
+            3, "在首页第 3 分页核对三层减柴评价总账，或用 Python 脚本读 RTDB 宽表",
+            "回到系统首页切到第 3 分页 <strong>「储氢 / SOC / 柴油轨迹与三层评价总账」</strong>，一屏核对周前/日前/日内三层能耗、节油、减碳与多模式评价；如需对接外部 SCADA 或自动化巡检，直接按下方 15 行 Python 代码调 REST API 或读取 <code>schedule_dispatch_intervals</code> 宽表即可。",
             "t8_s3_console_control_audit.jpg",
-            "示例 8 · 步骤 3：在配置台「控制与审计」查看全站审计事件与全局运行控制状态",
+            "示例 8 · 步骤 3：在首页第 3 分页核对储氢/SOC/柴油轨迹与三层多能减柴评价明细表",
             "所有 API 返回均为标准 JSON，且 <code>schedule_dispatch_intervals</code> 宽表可直接被 RTDB 引擎无缝读取。",
         ),
     ])
@@ -840,14 +840,14 @@ def build_manual_html() -> str:
         <a class="toc-link" href="#ch4">第 4 章 五个数据库从哪来、存哪去</a>
         <a class="toc-link" href="#ch5">第 5 章 界面功能逐项详解</a>
         <a class="toc-link sub" href="#sec5-1">5.1 顶栏与侧边栏 6 项顺手交互</a>
-        <a class="toc-link sub" href="#sec5-2">5.2 系统首页（双分页与遥测舱）</a>
+        <a class="toc-link sub" href="#sec5-2">5.2 系统首页（三分页与遥测舱）</a>
         <a class="toc-link sub" href="#sec5-3">5.3 整站 / 周前 / 日前 / 日内大屏</a>
         <a class="toc-link sub" href="#sec5-4">5.4 左侧计算模式管理栏</a>
         <a class="toc-link sub" href="#sec5-5">5.5 输入数据与拖拽改曲线</a>
         <a class="toc-link sub" href="#sec5-6">5.6 算法与安全工作台</a>
         <a class="toc-link sub" href="#sec5-7">5.7 输出结果与多模式对比</a>
         <a class="toc-link sub" href="#sec5-8">5.8 控制与日志台（SSE 实时流）</a>
-        <a class="toc-link sub" href="#sec5-9">5.9 独立工程配置台 (/console)</a>
+        <a class="toc-link sub" href="#sec5-9">5.9 首页三层轨迹与评价总账</a>
         <a class="toc-link" href="#ch6">第 6 章 手把手实战教学（8 例 31 图）</a>
         <a class="toc-link sub" href="#tut1">示例 1：新手 5 分钟跑通三层联动</a>
         <a class="toc-link sub" href="#tut2">示例 2：周前暴雪压测与多模式比省油</a>
@@ -856,7 +856,7 @@ def build_manual_html() -> str:
         <a class="toc-link sub" href="#tut5">示例 5：独立暂停、发布、回退与 SSE</a>
         <a class="toc-link sub" href="#tut6">示例 6：侧栏折叠、浮出菜单与换肤</a>
         <a class="toc-link sub" href="#tut7">示例 7：储能/氢能细调与初态重置</a>
-        <a class="toc-link sub" href="#tut8">示例 8：CSV 导入、配置台与 API 集成</a>
+        <a class="toc-link sub" href="#tut8">示例 8：CSV 导入、总账核查与 API 集成</a>
         <a class="toc-link" href="#ch7">第 7 章 常用接口与页面网址速查</a>
         <a class="toc-link" href="#ch8">第 8 章 安装部署、测试与常见排错</a>
         <a class="toc-link" href="#ch9">第 9 章 项目总结</a>
@@ -924,7 +924,7 @@ def build_manual_html() -> str:
         </div>
         <div class="feat-card">
           <strong>5. 高密度工程台 + 全站评价对比联动</strong>
-          <p>首页双分页展开曲线和拓扑，整站与三大屏直接透出多模式评价摘要与一键对比入口，配合分日日历、24h 热力图、液位舱、柱状总览与 GZip 极速加载，把 80% 以上屏幕面积留给图形与数据。</p>
+          <p>首页通栏三分页展开时空走廊、多能流拓扑与三层评价总账，整站与三大屏直接透出多模式评价摘要与一键对比入口，配合分日日历、24h 热力图、液位舱、柱状总览与 GZip 极速加载，把 80% 以上屏幕面积留给图形与数据。</p>
         </div>
         <div class="feat-card">
           <strong>6. 顺手的现代交互体验</strong>
@@ -1022,12 +1022,12 @@ def build_manual_html() -> str:
       <p>不管你点进首页、四大屏，还是周前/日前/日内下面哪一个子页，<strong>顶栏和左侧导航栏永远固定在原位不变样</strong>，不会像老系统那样点个子菜单整套页面风格全换了。</p>
       <ul>
         <li><strong>顶栏左边</strong>：选全局求解器（HiGHS/CPLEX/CBC）、刷新数据、看孤岛/并网状态、看秦岭站极昼/极夜坐标、看 SQLite 是否在线。</li>
-        <li><strong>顶栏右边</strong>：一键「三层联动」；紧凑三合一「主题+语言」小按钮（14 套深浅皮肤 + 简中/EN/RU）；<code>⌘K</code> 快捷命令板；全屏；独立「配置台」；以及打开本页的「说明书」。</li>
+        <li><strong>顶栏右边</strong>：一键「三层联动」；紧凑三合一「主题+语言」小按钮（14 套深浅皮肤 + 简中/EN/RU）；<code>⌘K</code> 快捷命令板；全屏；以及打开本页的「说明书」。</li>
         <li><strong>左侧导航栏 6 项实用交互</strong>：
           <ol>
             <li><strong>滑动指示条</strong>：点哪一项，左侧蓝色竖条就顺滑滑到哪一项，不会生硬乱跳；</li>
-            <li><strong>折叠图标轨</strong>：点左上角 <code>‹</code> 一键缩成 56px 矢量图标列（用房屋、屏幕、周历、时钟、波形、齿轮 6 个直观图标代替编号），省出大片屏幕看图；</li>
-            <li><strong>平滑手风琴菜单</strong>：周前/日前/日内/工程配置四组默认点开一组自动收起另外三组（按住 <code>Ctrl</code> 点击可同时展开多组）；</li>
+            <li><strong>折叠图标轨</strong>：点左上角 <code>‹</code> 一键缩成 56px 矢量图标列（用房屋、屏幕、周历、时钟、波形 5 个直观图标对应首页、整站与三层调度），省出大片屏幕看图；</li>
+            <li><strong>平滑手风琴菜单</strong>：周前/日前/日内三组默认点开一组自动收起另外两组（按住 <code>Ctrl</code> 点击可同时展开多组）；</li>
             <li><strong>浮出式子菜单</strong>：缩成图标轨后不用展开，鼠标往图标上一放，右边直接浮出该层全部子菜单；</li>
             <li><strong>拖拽调宽</strong>：鼠标放左栏右边缘可自由拉宽或拉窄，松手自动记住，双击边缘立刻复位；</li>
             <li><strong>拖拽排序</strong>：进子页后的「计算模式」左栏，按住每条前面的 <code>⋮⋮</code> 就能把常用方案拖到最前面。</li>
@@ -1035,8 +1035,8 @@ def build_manual_html() -> str:
         </li>
       </ul>
 
-      <h3 id="sec5-2">5.2 系统首页（通栏双分页主视窗 + 实时遥测舱 + 三层瀑布卡）</h3>
-      <p>首页就是值班总览台：顶部一行看绿电渗透、消纳率、烧油量和气象三要素，还能切周前/日前/日内时间轴来拖动回放（切离视图或隐藏浏览器标签页时自动暂停回放省电）；中间用<strong>通栏双分页</strong>把“时空走廊曲线”和“多能流闭环拓扑+右侧遥测舱”彻底展开；下面 3 张瀑布卡片同步盯住周前、日前、日内三层（显式标注 <code>← L1 / ← L2</code> 跨层衔接状态），底下按钮一步跳到各子页或直接进入「对比」评价视图。</p>
+      <h3 id="sec5-2">5.2 系统首页（通栏三分页主视窗 + 实时遥测舱 + 三层瀑布卡）</h3>
+      <p>首页就是全站值班总览台：顶部一行集中呈现绿电渗透、消纳率、烧油量、估算节油、零柴时段、安全校核与气象三要素，还能切周前/日前/日内时间轴拖动回放（切离视图或隐藏浏览器标签页时自动暂停回放省电）；中间用<strong>通栏三分页</strong>把“时空走廊曲线”、“多能流闭环拓扑+右侧遥测舱”和“储氢/SOC/柴油轨迹与三层评价总账”彻底展开；下面 3 张瀑布卡片同步盯住周前、日前、日内三层（显式标注 <code>← L1 / ← L2</code> 跨层衔接状态），底下 6 枚按钮一步跳到大屏、各子页或「对比」评价视图。</p>
       {figs["home_corr"]}
       {figs["home_topo"]}
 
@@ -1081,8 +1081,8 @@ def build_manual_html() -> str:
       <p>周前、日前、日内各自拥有一条独立的控制条（暂停自动 / 恢复自动 / 发布当前模式 / 版本回退），改谁都不影响另外两层。下方日志终端通过 SSE 实时刷出求解器每一步细节，支持按模式、级别和关键字筛选；点下方历史运行表的任意一行，上面终端自动只显示那一次的日志。</p>
       {figs["logs"]}
 
-      <h3 id="sec5-9">5.9 工程配置台（原生融入左栏 + 三层调度双向联动）</h3>
-      <p>从左侧导航栏「工程配置」手风琴目录（含 <code>运行与评价总览 / 柴发与风光氢储 / 安全与求解器 / 控制与审计</code> 四项）或门户顶栏「配置台」按钮进入，原位内嵌于统一门户骨架（保留星舰顶栏与左侧导航，左栏点击四项零刷新瞬切标签）。总览明细表直接同步三层多模式评价并提供「输入 / 算法 / 输出 / 对比」一键跳转；在「柴发与风光氢储」及「安全与求解器」修改设备台账、分段油耗曲线或安全基线后，可点<strong>「同步至三层调度」</strong>（经弹窗确认）批量下发至周前/日前/日内全部计算模式；「控制与审计」顶部同屏聚合三层独立自动态、活跃模式与五大数据库在线状态。</p>
+      <h3 id="sec5-9">5.9 首页第 3 分页：储氢 / SOC / 柴油轨迹与三层评价总账</h3>
+      <p>原有重复的独立配置台页签已全部去重下线，其中最具价值的运行评价与减柴总账已无缝融入系统首页第 3 分页：上半区左绘 <code>储能 SOC (%) / 储氢 (kg) / 柴油 (L/步)</code> 双轴轨迹（随顶栏周前/日前/日内切换与游标联动），右置发电结构环图、绿电渗透/零柴时段双弧表及弃电/制氢/减碳/运行成本指标卡；下半区用高密度 3 行总表汇总周前、日前、日内的全量能耗、节油、减碳、安全校核、多模式评价结论，并附「输入 / 算法 / 输出 / 对比」一键直达按钮。</p>
       {figs["console"]}
 
       <!-- 第 6 章：手把手实战教学（8 个示例，每一步均有真实截图） -->
@@ -1161,7 +1161,7 @@ def build_manual_html() -> str:
 
       <section class="tutorial-section" id="tut8">
         <div class="tut-header">
-          <h3>示例 8：用 CSV 批量导曲线、去工程配置台核查柴发油耗、用 Python 读 RTDB 宽表</h3>
+          <h3>示例 8：用 CSV 批量导曲线、核查柴发油耗与三层总账、用 Python 读 RTDB 宽表</h3>
           <span class="tut-tag">3 步 · 3 张实景图 · 工程集成</span>
         </div>
         <p class="tut-goal"><strong>场景说明</strong>：手里有 Excel/CSV 预测表要快速灌进来，或者需要用外部脚本定时拉取求解结果写给其他监控系统。</p>
@@ -1184,7 +1184,7 @@ print("运行号:", res["run_id"], "柴油(L):", res["fuel_summary"]["total_lite
 # 2. 直接读取 RTDB 扁平宽表前 5 行
 rows = call("/api/rtdb/table/schedule_dispatch_intervals?limit=5")["rows"]
 print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] if rows else None)</code></pre>
-        <div class="tut-check"><strong>完成标志</strong>：CSV 批量录入、配置台油耗核查与 Python 读写 RTDB 宽表三条通道全部打通。</div>
+        <div class="tut-check"><strong>完成标志</strong>：CSV 批量录入、柴发油耗核查、首页三层总账与 Python 读写 RTDB 宽表全部打通。</div>
       </section>
 
       <!-- 第 7 章 -->
@@ -1196,7 +1196,7 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
           <tbody>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/</code></td><td>门户主入口（支持 <code>#home / #system / #weekly / #daily / #intraday / #mod:...</code>）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/{{module}}/{{subpage}}</code></td><td>周前/日前/日内 12 个独立子页（<code>input / run / output / logs</code>；旧 <code>security</code> 自动 307 跳到 <code>run</code>）</td></tr>
-            <tr><td><span class="pill pill-get">GET</span></td><td><code>/console</code></td><td>工程配置台（默认自动合入门户左栏骨架 <code>/#mod:console/...</code>，传 <code>?standalone=1</code> 可独立打开）</td></tr>
+            <tr><td><span class="pill pill-get">GET</span></td><td><code>/console</code></td><td>旧独立配置台路由（已去重并入系统首页第 3 分页与三层子页，自动 307 跳转至 <code>/#home</code>）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual</code></td><td>在线阅读本《软件使用说明书》</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual/download/html</code></td><td>下载单文件离线 HTML 说明书（含全部 43 张实景图，断网可读）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual/download/pdf</code></td><td>下载 A4 中文排版 PDF 说明书</td></tr>
@@ -1251,7 +1251,7 @@ python -m uvicorn api.main:app --host 0.0.0.0 --port 8000</code></pre>
       <ol>
         <li><strong>算得真、守得住</strong>：柴油机分段油耗、储能日循环次数、氢能电-氢-电互斥与最小开机时间、孤岛动态备用和构网占比全部按严格 MILP 建模并带独立后验校核，结果经得起工程推敲，不靠假数据、不靠松弛凑数。</li>
         <li><strong>分得清、接得上</strong>：周前、日前、日内三层在存储、安全边界、计算模式和启停发布控制上彻底分开，互不干扰；同时通过跨层储氢/SOC 引导与「三层联动」把长、中、短三个时间尺度串成一条顺畅的运行链。</li>
-        <li><strong>看得明白、改得顺手</strong>：砍掉了零散重复的旧界面，首页双分页把时空走廊和实时拓扑遥测舱全展开，三大屏用分日日历、24h 热力图、液位舱和弧表替代单调折线；子页里用左侧模式栏 + 鼠标拖曲线 + 无框表格 + SSE 实时日志，让调参对比和排查故障都省心省力。</li>
+        <li><strong>看得明白、改得顺手</strong>：砍掉了零散重复的旧界面，首页通栏三分页把时空走廊、实时拓扑遥测舱与三层减柴评价总账一次展开，三大屏用分日日历、24h 热力图、液位舱和弧表替代单调折线；子页里用左侧模式栏 + 鼠标拖曲线 + 无框表格 + SSE 实时日志，让调参对比和排查故障都省心省力。</li>
         <li><strong>留得下、交得出去</strong>：全部数据严格走五大 RTDB/SQLite 真实库并输出标准宽表（含 GZip 压缩与历史滚动清理保障 7×24 长期稳定）；配套 41 项全量自动化回归测试，以及这份内嵌 43 张实景截图、支持 HTML/PDF 双格式一键下载的 A4 离线说明书，方便团队交接、培训和长期维护。</li>
       </ol>
       <div class="callout is-ok">

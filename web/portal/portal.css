@@ -839,8 +839,8 @@ html[data-color-scheme="light"] .home-glass {
 .tier-mini-cv { flex: 1; min-height: 76px; }
 .tier-foot {
   display: grid;
-  grid-template-columns: 1.2fr repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: 1.15fr repeat(5, minmax(0, 1fr));
+  gap: 3px;
   flex-shrink: 0;
 }
 .tier-foot .btn { justify-content: center; padding: 0 4px; font-size: var(--fs-meta); }
@@ -1421,6 +1421,72 @@ html[data-color-scheme="light"] .sc-panel.polar-glass::after {
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: middle;
+}
+
+/* 首页第 3 分页：储氢/SOC/柴油轨迹 + 三层多能减柴评价总账 */
+.home-eval-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 2px 0 0;
+  overflow: hidden;
+}
+.home-eval-top {
+  flex: 1;
+  min-height: 148px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 0.95fr);
+  gap: 7px;
+  overflow: hidden;
+}
+.home-eval-chart-box {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--bg-canvas) 78%, transparent);
+  border: var(--border);
+  border-radius: 6px;
+  padding: 3px 5px;
+  overflow: hidden;
+}
+.home-eval-gauges {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 5px 7px;
+  background: color-mix(in srgb, var(--bg-canvas) 78%, transparent);
+  border: var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.home-eval-viz { flex: 0 0 80px; }
+.home-eval-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.home-eval-tbl {
+  flex: 0 0 auto;
+  max-height: 114px;
+  border: var(--border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-canvas) 82%, transparent);
+}
+.home-eval-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.home-eval-links .btn-xs {
+  height: 20px;
+  padding: 0 5px;
+  font-size: 10.6px;
 }
 
 @media (max-width: 1520px) {
