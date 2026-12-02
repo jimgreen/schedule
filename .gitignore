@@ -10,3 +10,5 @@ data/schedule.db-shm
 data/schedule.db-wal
 *.log
 .superpowers/brainstorm/
+
+docs/manual_assets/steps/_cdp_profile/
