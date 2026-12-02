@@ -208,6 +208,188 @@ def compute_energy_metrics(
     )
 
 
+def _interp_fuel_lph(gen: Any, power_kw: float) -> float:
+    """按柴油机原始分段油耗曲线精确线性插值计算单机瞬时油耗 (L/h)。"""
+    if power_kw <= 1e-6:
+        return 0.0
+    pts = gen.fuel_curve
+    if power_kw <= pts[0].power_kw:
+        return float(pts[0].liters_per_hour)
+    for i in range(len(pts) - 1):
+        p0, f0 = float(pts[i].power_kw), float(pts[i].liters_per_hour)
+        p1, f1 = float(pts[i + 1].power_kw), float(pts[i + 1].liters_per_hour)
+        if power_kw <= p1 + 1e-6:
+            frac = (power_kw - p0) / max(1e-9, p1 - p0)
+            return f0 + frac * (f1 - f0)
+    return float(pts[-1].liters_per_hour)
+
+
+def _compress_symmetric_case(
+    case: CaseData,
+    horizon: Horizon,
+    guidance: CoordinationGuidance | None,
+    runtime_state: RuntimeState | None,
+    baseline: dict[str, list[float]] | None,
+) -> tuple[
+    CaseData,
+    CoordinationGuidance | None,
+    RuntimeState | None,
+    dict[str, list[float]] | None,
+    dict[str, list[Any]],
+    dict[str, list[Any]],
+    float,
+]:
+    """对动力学完全同构的对称电池组与对称柴发机组执行数学等价无损内部聚合，求解后再精确拆解还原。"""
+    iv = horizon.interval_minutes
+    eff_base = dict(guidance.generator_baseline_kw) if (guidance and guidance.generator_baseline_kw) else {}
+    if baseline:
+        eff_base.update(baseline)
+
+    # 1. 同构电池聚合（动力学一致、初终态与引导一致）
+    bat_groups: dict[tuple[Any, ...], list[Any]] = {}
+    for b in case.batteries:
+        init_soc = (
+            float(runtime_state.battery_soc[b.id])
+            if (runtime_state and b.id in runtime_state.battery_soc)
+            else float(b.initial_soc)
+        )
+        term_soc = (
+            float(guidance.battery_terminal_soc[b.id])
+            if (guidance and b.id in guidance.battery_terminal_soc)
+            else b.terminal_soc
+        )
+        rem_cyc = (
+            round(float(guidance.battery_remaining_cycles[b.id]), 4)
+            if (guidance and b.id in guidance.battery_remaining_cycles)
+            else None
+        )
+        soc_traj = (
+            tuple(round(float(x), 3) for x in guidance.battery_soc_trajectory[b.id])
+            if (guidance and b.id in guidance.battery_soc_trajectory)
+            else ()
+        )
+        # 若存在差异化单组功率基线则不聚合，保持逐组精确跟踪
+        has_pow_base = bool(guidance and b.id in guidance.battery_power_baseline_kw)
+        key = (
+            b.id if has_pow_base else "hom",
+            round(b.max_charge_kw / max(1e-6, b.capacity_kwh), 4),
+            round(b.max_discharge_kw / max(1e-6, b.capacity_kwh), 4),
+            round(b.charge_efficiency, 5),
+            round(b.discharge_efficiency, 5),
+            round(b.min_soc, 5),
+            round(b.max_soc, 5),
+            round(init_soc, 5),
+            round(term_soc, 5) if term_soc is not None else None,
+            round(b.max_daily_cycles, 5),
+            round(b.degradation_cost_per_kwh, 5),
+            round(b.reserve_duration_hours, 5),
+            rem_cyc,
+            soc_traj,
+        )
+        bat_groups.setdefault(key, []).append(b)
+
+    agg_bats: list[Any] = []
+    bat_map: dict[str, list[Any]] = {}
+    for grp in bat_groups.values():
+        if len(grp) == 1:
+            agg_bats.append(grp[0])
+            bat_map[grp[0].id] = [grp[0]]
+        else:
+            rep = grp[0].model_copy(deep=True)
+            rep.capacity_kwh = round(sum(x.capacity_kwh for x in grp), 6)
+            rep.max_charge_kw = round(sum(x.max_charge_kw for x in grp), 6)
+            rep.max_discharge_kw = round(sum(x.max_discharge_kw for x in grp), 6)
+            agg_bats.append(rep)
+            bat_map[rep.id] = list(grp)
+
+    orig_gf_bat = sum(b.max_discharge_kw for b in case.batteries if b.grid_forming)
+    agg_gf_bat = sum(b.max_discharge_kw for b in agg_bats if b.grid_forming)
+    gf_bat_bonus = round(orig_gf_bat - agg_gf_bat, 6)
+
+    # 2. 同构柴油机组集群聚合（仅当参数、初态完全同构且无差异化单机基线时聚合）
+    gen_groups: dict[tuple[Any, ...], list[Any]] = {}
+    for g in case.generators:
+        init_on = bool(runtime_state.generator_on[g.id]) if (runtime_state and g.id in runtime_state.generator_on) else bool(g.initial_on)
+        init_p = float(runtime_state.generator_power_kw[g.id]) if (runtime_state and g.id in runtime_state.generator_power_kw) else (float(g.initial_power_kw) if init_on else 0.0)
+        init_up = int(runtime_state.generator_up_steps[g.id]) if (runtime_state and g.id in runtime_state.generator_up_steps) else int(g.initial_up_steps)
+        init_dn = int(runtime_state.generator_down_steps[g.id]) if (runtime_state and g.id in runtime_state.generator_down_steps) else int(g.initial_down_steps)
+        has_base = g.id in eff_base
+        # 仅对当前处于停机同构态且无单机基线的对称机群做集群聚合（确保拆解 100% 满足初始最小开停时长）
+        can_cluster = (not init_on) and (not has_base)
+        key = (
+            "clu" if can_cluster else g.id,
+            round(g.min_power_kw, 4),
+            round(g.max_power_kw, 4),
+            round(g.ramp_up_kw_per_hour, 4),
+            round(g.ramp_down_kw_per_hour, 4),
+            g.effective_min_up_steps(iv),
+            g.effective_min_down_steps(iv),
+            round(g.startup_cost, 4),
+            round(g.shutdown_cost, 4),
+            round(g.fuel_price_per_liter, 4),
+            bool(g.grid_forming),
+            tuple((round(p.power_kw, 4), round(p.liters_per_hour, 4)) for p in g.fuel_curve),
+            init_on,
+            round(init_p, 4),
+            init_up,
+            init_dn,
+        )
+        gen_groups.setdefault(key, []).append(g)
+
+    agg_gens: list[Any] = []
+    gen_map: dict[str, list[Any]] = {}
+    for grp in gen_groups.values():
+        rep = grp[0]
+        agg_gens.append(rep)
+        gen_map[rep.id] = list(grp)
+
+    if len(agg_bats) == len(case.batteries) and len(agg_gens) == len(case.generators):
+        return case, guidance, runtime_state, baseline, gen_map, bat_map, 0.0
+
+    comp_case = case.model_copy(update={"batteries": agg_bats, "generators": agg_gens})
+
+    comp_guidance = guidance
+    if guidance is not None:
+        new_b_term = {rep_id: guidance.battery_terminal_soc[grp[0].id] for rep_id, grp in bat_map.items() if grp[0].id in guidance.battery_terminal_soc}
+        new_b_traj = {rep_id: guidance.battery_soc_trajectory[grp[0].id] for rep_id, grp in bat_map.items() if grp[0].id in guidance.battery_soc_trajectory}
+        new_b_rem = {rep_id: guidance.battery_remaining_cycles[grp[0].id] for rep_id, grp in bat_map.items() if grp[0].id in guidance.battery_remaining_cycles}
+        new_b_pow = {rep_id: guidance.battery_power_baseline_kw[grp[0].id] for rep_id, grp in bat_map.items() if len(grp) == 1 and grp[0].id in guidance.battery_power_baseline_kw}
+        new_g_base = {rep_id: guidance.generator_baseline_kw[grp[0].id] for rep_id, grp in gen_map.items() if len(grp) == 1 and grp[0].id in guidance.generator_baseline_kw}
+        comp_guidance = guidance.model_copy(
+            update={
+                "battery_terminal_soc": new_b_term,
+                "battery_soc_trajectory": new_b_traj,
+                "battery_remaining_cycles": new_b_rem,
+                "battery_power_baseline_kw": new_b_pow,
+                "generator_baseline_kw": new_g_base,
+            }
+        )
+
+    comp_rt = runtime_state
+    if runtime_state is not None:
+        new_rt_soc = {rep_id: runtime_state.battery_soc[grp[0].id] for rep_id, grp in bat_map.items() if grp[0].id in runtime_state.battery_soc}
+        new_rt_gon = {rep_id: runtime_state.generator_on[grp[0].id] for rep_id, grp in gen_map.items() if grp[0].id in runtime_state.generator_on}
+        new_rt_gp = {rep_id: runtime_state.generator_power_kw[grp[0].id] for rep_id, grp in gen_map.items() if grp[0].id in runtime_state.generator_power_kw}
+        new_rt_gup = {rep_id: runtime_state.generator_up_steps[grp[0].id] for rep_id, grp in gen_map.items() if grp[0].id in runtime_state.generator_up_steps}
+        new_rt_gdn = {rep_id: runtime_state.generator_down_steps[grp[0].id] for rep_id, grp in gen_map.items() if grp[0].id in runtime_state.generator_down_steps}
+        comp_rt = runtime_state.model_copy(
+            update={
+                "battery_soc": new_rt_soc,
+                "generator_on": new_rt_gon,
+                "generator_power_kw": new_rt_gp,
+                "generator_up_steps": new_rt_gup,
+                "generator_down_steps": new_rt_gdn,
+            }
+        )
+
+    comp_base = (
+        {rep_id: baseline[grp[0].id] for rep_id, grp in gen_map.items() if len(grp) == 1 and grp[0].id in baseline}
+        if baseline
+        else None
+    )
+    return comp_case, comp_guidance, comp_rt, comp_base, gen_map, bat_map, gf_bat_bonus
+
+
 class PlanRunner:
     """统一 MILP 调度求解执行器，支撑周前、日前与日内滚动三层协同。"""
 
@@ -243,28 +425,44 @@ class PlanRunner:
                     pass
 
         t_build_0 = datetime.now(timezone.utc)
-        model = build_dispatch_model(
-            self.case,
-            self.horizon,
-            baseline=baseline,
-            guidance=guidance,
-            runtime_state=runtime_state,
-            start_hour=start_hour,
-            forecast_override=forecast_override,
+        comp_case, comp_guidance, comp_rt, comp_base, gen_map, bat_map, gf_bonus = _compress_symmetric_case(
+            self.case, self.horizon, guidance, runtime_state, baseline
         )
+        clustered_counts = {rep_id: len(grp) for rep_id, grp in gen_map.items() if len(grp) > 1}
+
+        def _build(strict_zero_slack: bool, excl_steps: set[int] | None = None) -> Any:
+            return build_dispatch_model(
+                comp_case,
+                self.horizon,
+                baseline=comp_base,
+                guidance=comp_guidance,
+                runtime_state=comp_rt,
+                start_hour=start_hour,
+                forecast_override=forecast_override,
+                strict_zero_slack=strict_zero_slack,
+                force_battery_excl_steps=excl_steps,
+                grid_forming_bat_bonus_kw=gf_bonus,
+                clustered_gen_counts=clustered_counts,
+            )
+
+        # 阶段 1：严格零失荷/零缺口模式（消除 20,000 大 M 数值病态与全停机伪可行陷阱）
+        model = _build(strict_zero_slack=True)
         build_sec = (datetime.now(timezone.utc) - t_build_0).total_seconds()
         n_vars = sum(len(v) for v in model.component_objects(Var, active=True))
-        n_bins = sum(
+        n_ints = sum(
             1
             for v in model.component_objects(Var, active=True)
             for idx in v
-            if getattr(v[idx], "is_binary", lambda: False)()
+            if getattr(v[idx], "is_binary", lambda: False)() or getattr(v[idx], "is_integer", lambda: False)()
         )
         n_cons = sum(len(c) for c in model.component_objects(Constraint, active=True))
+        agg_note = ""
+        if len(comp_case.batteries) < len(self.case.batteries) or len(comp_case.generators) < len(self.case.generators):
+            agg_note = f" · 同构无损聚合(柴发{len(self.case.generators)}→{len(comp_case.generators)} / 储能{len(self.case.batteries)}→{len(comp_case.batteries)})"
         _emit(
             "INFO",
             "model_built",
-            f"[3/6] MILP 建模完成 ({build_sec:.2f}s) | 步长 {self.horizon.steps}×{self.horizon.interval_minutes}m | 变量 {n_vars} (二进制 {n_bins}) · 约束 {n_cons}",
+            f"[3/6] MILP 建模完成 ({build_sec:.2f}s) | 步长 {self.horizon.steps}×{self.horizon.interval_minutes}m | 变量 {n_vars} (整数 {n_ints}) · 约束 {n_cons}{agg_note}",
         )
 
         settings = self.solver_settings.model_copy(update={"name": self.solver_name})
@@ -273,28 +471,64 @@ class PlanRunner:
             "solver_started",
             f"[4/6] 调用求解器 {settings.name.upper()} | MIP Gap={settings.mip_gap:.3%} | 时限 {settings.time_limit_seconds:.0f}s",
         )
-        if self.solver is None:
-            report = SolverFactory.solve(model, settings)
-        else:
-            report = self.solver.solve(model)
 
-        solved = report.termination.lower() in {"optimal", "feasible", "locallyoptimal", "maxtimelimit"}
-        obj_txt = f"{report.objective:.2f}" if report.objective is not None else "—"
-        _emit(
-            "INFO" if solved else "ERROR",
-            "solver_finished",
-            f"[5/6] 求解器返回: {report.termination} ({report.elapsed_seconds:.2f}s) | 目标函数 {obj_txt}",
+        def _solve_once(m_obj: Any) -> Any:
+            if self.solver is None:
+                return SolverFactory.solve(m_obj, settings)
+            return self.solver.solve(m_obj)
+
+        report = _solve_once(model)
+        # 若严格零失荷阶段判定不可行，自动回退至允许应急松弛阶段以暴露真实缺口
+        if report.termination.lower() in {"infeasible", "infeasibleorunbounded"}:
+            _emit("WARN", "solver_fallback", "[4/6] 严格零失荷边界不可行，自动切入应急松弛模式求解以识别安全缺口…")
+            model = _build(strict_zero_slack=False)
+            report = _solve_once(model)
+
+        has_solution = report.objective is not None
+        solved = (
+            report.termination.lower() in {"optimal", "feasible", "locallyoptimal", "maxtimelimit"}
+            and has_solution
         )
-        dispatch = self._extract_dispatch(model) if solved else []
+
+        # 惰性防环流复检：若极少数非余电时段出现电池同时充放，仅对违规时段补充严格二进制互斥并精修一次
+        if solved and len(comp_case.batteries) > 0:
+            sim_steps = {
+                int(t)
+                for t in model.T
+                if any(_val(model.charge[b, t]) > 0.1 and _val(model.discharge[b, t]) > 0.1 for b in model.B)
+            }
+            if sim_steps:
+                _emit("INFO", "battery_excl_refine", f"[4/6] 检测到 {len(sim_steps)} 个时段存在电池充放并存，补加精确互斥约束重算…")
+                model_ref = _build(strict_zero_slack=(report.termination.lower() not in {"infeasible", "infeasibleorunbounded"}), excl_steps=sim_steps)
+                report_ref = _solve_once(model_ref)
+                if report_ref.objective is not None and report_ref.termination.lower() in {"optimal", "feasible", "locallyoptimal", "maxtimelimit"}:
+                    model = model_ref
+                    report = report_ref
+                    solved = True
+
+        obj_txt = f"{report.objective:.2f}" if report.objective is not None else "—"
+        if not solved and report.termination.lower() == "maxtimelimit":
+            _emit(
+                "ERROR",
+                "solver_finished",
+                f"[5/6] 求解器在时限内未找到可行解: {report.termination} ({report.elapsed_seconds:.2f}s) | 已拦截空解写入",
+            )
+        else:
+            _emit(
+                "INFO" if solved else "ERROR",
+                "solver_finished",
+                f"[5/6] 求解器返回: {report.termination} ({report.elapsed_seconds:.2f}s) | 目标函数 {obj_txt}",
+            )
+        dispatch = self._extract_dispatch(model, gen_map=gen_map, bat_map=bat_map) if solved else []
         executed = dispatch[: self.horizon.execute_steps] if (self.horizon.execute_steps and dispatch) else dispatch
-        fuel_summary = self._fuel_summary(model) if solved else FuelSummary(
+        fuel_summary = self._fuel_summary_from_dispatch(dispatch) if solved else FuelSummary(
             total_liters=0.0,
             interval_liters=[0.0] * self.horizon.steps,
             by_generator_liters={g.id: 0.0 for g in self.case.generators},
             cumulative_liters=[0.0] * self.horizon.steps,
         )
         metrics = compute_energy_metrics(self.case, dispatch, self.horizon.step_hours, fuel_summary)
-        security_report = verify_plan_security(self.case, dispatch)
+        security_report = verify_plan_security(self.case, dispatch, interval_minutes=self.horizon.interval_minutes)
         _emit(
             "INFO" if security_report.passed else "WARN",
             "security_checked",
@@ -325,9 +559,26 @@ class PlanRunner:
             created_at=datetime.now(timezone.utc).isoformat(),
         )
 
-    def _extract_dispatch(self, model: Any) -> list[dict[str, Any]]:
+    def _extract_dispatch(
+        self,
+        model: Any,
+        *,
+        gen_map: dict[str, list[Any]] | None = None,
+        bat_map: dict[str, list[Any]] | None = None,
+    ) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         dt = self.horizon.step_hours
+        g_map = gen_map or {g.id: [g] for g in self.case.generators}
+        b_map = bat_map or {b.id: [b] for b in self.case.batteries}
+
+        # 对集群柴油机群执行 FIFO 轮换拆解，严格保持每台单机的最小开停时长与均载出力
+        cluster_state: dict[str, dict[str, tuple[bool, int]]] = {}
+        for rep_id, grp in g_map.items():
+            if len(grp) > 1:
+                cluster_state[rep_id] = {g.id: (False, 999) for g in grp}
+
+        total_bat_cap = sum(b.capacity_kwh for b in self.case.batteries)
+
         for t in model.T:
             ti = int(t)
             row: dict[str, Any] = {
@@ -339,27 +590,75 @@ class PlanRunner:
                 "hydrogen": {},
                 "flexible_loads": {},
             }
-            for gen in self.case.generators:
-                row["generators"][gen.id] = {
-                    "power_kw": round(_val(model.power[gen.id, t]), 4),
-                    "on": round(_val(model.unit_on[gen.id, t])),
-                    "fuel_lph": round(_val(model.fuel_lph[gen.id, t]), 4),
-                }
+            for rep_id, grp in g_map.items():
+                if len(grp) == 1:
+                    g = grp[0]
+                    p_kw = _val(model.power[rep_id, t])
+                    on_i = int(round(_val(model.unit_on[rep_id, t])))
+                    f_lph = _val(model.fuel_lph[rep_id, t])
+                    if on_i == 1 and p_kw > 1e-6:
+                        # 按原始精确分段油耗曲线回算，消除任何下凸包微小偏差
+                        f_lph = _interp_fuel_lph(g, p_kw)
+                    row["generators"][g.id] = {
+                        "power_kw": round(p_kw, 4),
+                        "on": on_i,
+                        "fuel_lph": round(f_lph, 4),
+                    }
+                else:
+                    n_target = max(0, min(len(grp), int(round(_val(model.unit_on[rep_id, t])))))
+                    tot_p = _val(model.power[rep_id, t])
+                    st_dict = cluster_state[rep_id]
+                    on_ids = [g.id for g in grp if st_dict[g.id][0]]
+                    off_ids = [g.id for g in grp if not st_dict[g.id][0]]
+                    if n_target > len(on_ids):
+                        # 优先启动停机最久的机组
+                        off_ids.sort(key=lambda gid: (-st_dict[gid][1], gid))
+                        turn_on = set(off_ids[: n_target - len(on_ids)])
+                        next_on = set(on_ids) | turn_on
+                    elif n_target < len(on_ids):
+                        # 优先停掉已运行最久的机组
+                        on_ids.sort(key=lambda gid: (-st_dict[gid][1], gid))
+                        turn_off = set(on_ids[: len(on_ids) - n_target])
+                        next_on = set(on_ids) - turn_off
+                    else:
+                        next_on = set(on_ids)
+
+                    each_p = (tot_p / len(next_on)) if next_on else 0.0
+                    for g in grp:
+                        was_on, dur = st_dict[g.id]
+                        is_on = g.id in next_on
+                        st_dict[g.id] = (is_on, (dur + 1) if (is_on == was_on) else 1)
+                        p_i = each_p if is_on else 0.0
+                        f_i = _interp_fuel_lph(g, p_i) if is_on else 0.0
+                        row["generators"][g.id] = {
+                            "power_kw": round(p_i, 4),
+                            "on": 1 if is_on else 0,
+                            "fuel_lph": round(f_i, 4),
+                        }
+
             for ren in self.case.renewables:
                 row["renewables"][ren.id] = round(_val(model.renewable_dispatch[ren.id, t]), 4)
                 row["renewable_curtailment"][ren.id] = round(_val(model.renewable_curtailment[ren.id, t]), 4)
-            total_bat_cap = sum(b.capacity_kwh for b in self.case.batteries)
+
             total_bat_soc_kwh = 0.0
-            for bat in self.case.batteries:
-                soc_kwh = _val(model.soc[bat.id, t])
-                total_bat_soc_kwh += soc_kwh
-                row["batteries"][bat.id] = {
-                    "charge_kw": round(_val(model.charge[bat.id, t]), 4),
-                    "discharge_kw": round(_val(model.discharge[bat.id, t]), 4),
-                    "soc_kwh": round(soc_kwh, 4),
-                    "soc_pct": round(100.0 * soc_kwh / bat.capacity_kwh, 2),
-                    "reserve_kw": round(_val(model.battery_reserve[bat.id, t]), 4),
-                }
+            for rep_id, grp in b_map.items():
+                agg_ch = _val(model.charge[rep_id, t])
+                agg_dis = _val(model.discharge[rep_id, t])
+                agg_soc = _val(model.soc[rep_id, t])
+                agg_res = _val(model.battery_reserve[rep_id, t])
+                agg_cap = sum(b.capacity_kwh for b in grp)
+                for bat in grp:
+                    w = (bat.capacity_kwh / agg_cap) if agg_cap > 1e-6 else (1.0 / len(grp))
+                    soc_kwh = agg_soc * w
+                    total_bat_soc_kwh += soc_kwh
+                    row["batteries"][bat.id] = {
+                        "charge_kw": round(agg_ch * w, 4),
+                        "discharge_kw": round(agg_dis * w, 4),
+                        "soc_kwh": round(soc_kwh, 4),
+                        "soc_pct": round(100.0 * soc_kwh / bat.capacity_kwh, 2),
+                        "reserve_kw": round(agg_res * w, 4),
+                    }
+
             for hs in self.case.hydrogen_systems:
                 ely_p = _val(model.ely_power[hs.id, t])
                 fc_p = _val(model.fc_power[hs.id, t])
@@ -401,13 +700,14 @@ class PlanRunner:
             rows.append(row)
         return rows
 
-    def _fuel_summary(self, model: Any) -> FuelSummary:
+    def _fuel_summary_from_dispatch(self, dispatch: list[dict[str, Any]]) -> FuelSummary:
         interval: list[float] = []
         by_generator = {gen.id: 0.0 for gen in self.case.generators}
-        for t in model.T:
+        dt = self.horizon.step_hours
+        for row in dispatch:
             total = 0.0
             for gen in self.case.generators:
-                liters = _val(model.fuel_lph[gen.id, t]) * self.horizon.step_hours
+                liters = float((row.get("generators") or {}).get(gen.id, {}).get("fuel_lph", 0.0)) * dt
                 by_generator[gen.id] += liters
                 total += liters
             interval.append(round(total, 4))

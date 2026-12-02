@@ -75,6 +75,7 @@ class HourlyPlanner(PlanRunner):
         wind_perturbation_pct: float = 0.0,
         pv_perturbation_pct: float = 0.0,
         demand_perturbation_pct: float = 0.0,
+        input_forecast: dict[str, list[float]] | None = None,
         progress_callback: Callable[[str, str, str], None] | None = None,
     ) -> RollingSimulationResult:
         """连续执行多步日内滚动闭环仿真，逐步前推柴发、储能与储氢实时物理状态并扣减日动作配额。"""
@@ -91,11 +92,30 @@ class HourlyPlanner(PlanRunner):
         dt = self.horizon.step_hours
 
         prior_daily_rows = list(daily_plan.dispatch[:start_step]) if (daily_plan and daily_plan.dispatch and start_step > 0) else []
+        has_custom_fc = bool(
+            input_forecast
+            and input_forecast.get("demand_kw")
+            and input_forecast.get("wind_kw")
+            and input_forecast.get("pv_kw")
+        )
 
         for offset in range(rolling_steps):
             current_step = start_step + offset
             base_fc = self.case.forecast_for(self.horizon, start_hour=current_step * dt)
-            override: dict[str, list[float]] | None = None
+            if has_custom_fc and input_forecast is not None:
+                # 优先消费用户在「数据输入」页同步/编辑后的超短期预测曲线，超出输入长度部分由算例主预测平滑衔接
+                custom_fc: dict[str, list[float]] = {"demand_kw": [], "wind_kw": [], "pv_kw": []}
+                for key in ("demand_kw", "wind_kw", "pv_kw"):
+                    src = input_forecast.get(key) or []
+                    for k in range(self.horizon.steps):
+                        idx = offset + k
+                        if idx < len(src):
+                            custom_fc[key].append(float(src[idx]))
+                        else:
+                            custom_fc[key].append(float(base_fc[key][k]))
+                base_fc = custom_fc
+
+            override: dict[str, list[float]] | None = base_fc if has_custom_fc else None
             if abs(wind_perturbation_pct) > 1e-9 or abs(pv_perturbation_pct) > 1e-9 or abs(demand_perturbation_pct) > 1e-9:
                 override = {"demand_kw": [], "wind_kw": [], "pv_kw": []}
                 for k in range(self.horizon.steps):

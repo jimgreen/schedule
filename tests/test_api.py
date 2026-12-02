@@ -81,3 +81,22 @@ def test_module_subpage_routes_and_404():
     assert client.get("/weekly/unknown").status_code == 404
     assert client.get("/unknown/input").status_code == 404
 
+
+def test_software_manual_view_and_downloads():
+    view_resp = client.get("/manual")
+    assert view_resp.status_code == 200
+    for marker in ("软件使用说明书", "项目背景、设计目的与产品特征", "示例 8：", "项目总结", "/manual/download/html", "/manual/download/pdf"):
+        assert marker in view_resp.text, f"说明书缺少关键章节: {marker}"
+
+    dl_html = client.get("/manual/download/html")
+    assert dl_html.status_code == 200
+    assert "attachment" in dl_html.headers.get("content-disposition", "").lower()
+    assert dl_html.text.count("data:image/png;base64,") == 12
+    assert dl_html.text.count("data:image/jpeg;base64,") == 31
+
+    dl_pdf = client.get("/manual/download/pdf")
+    assert dl_pdf.status_code == 200
+    assert "application/pdf" in dl_pdf.headers.get("content-type", "")
+    assert "attachment" in dl_pdf.headers.get("content-disposition", "").lower()
+    assert dl_pdf.content.startswith(b"%PDF-")
+

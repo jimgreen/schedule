@@ -83,6 +83,8 @@ class SolverFactory:
         elif normalized == "highs":
             solver.options["time_limit"] = settings.time_limit_seconds
             solver.options["mip_rel_gap"] = settings.mip_gap
+            solver.options["presolve"] = "on"
+            solver.options["mip_heuristic_effort"] = 0.2
         elif normalized == "cbc":
             solver.options["seconds"] = settings.time_limit_seconds
             solver.options["ratio"] = settings.mip_gap

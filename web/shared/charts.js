@@ -32,7 +32,7 @@
   function rowsMetrics(rows, intervalMinutes = 60) {
     const dtH = intervalMinutes > 0 ? intervalMinutes / 60 : 1;
     const labels = [], wind = [], pv = [], renewable = [], curtail = [], fc = [], ely = [], diesel = [], batNet = [];
-    const load = [], baseLoad = [], flexHeat = [], flexLab = [], soc = [], h2 = [], h2Pct = [];
+    const load = [], baseLoad = [], flexHeat = [], flexLab = [], flexAll = [], soc = [], h2 = [], h2Pct = [];
     const h2ProdRate = [], h2ConsRate = [], resAvail = [], resReq = [], fuelLph = [];
     (rows || []).forEach((r) => {
       labels.push(`T${r.step}`);
@@ -60,7 +60,7 @@
 
       wind.push(w); pv.push(p); renewable.push(renTot); curtail.push(curt);
       fc.push(f); ely.push(e); diesel.push(dg); batNet.push(bn);
-      baseLoad.push(dem); flexHeat.push(fh); flexLab.push(fl); load.push(dem + flAll);
+      baseLoad.push(dem); flexHeat.push(fh); flexLab.push(fl); flexAll.push(flAll); load.push(dem + flAll);
       soc.push(avgSoc);
       h2.push(firstH2 ? Number(firstH2.level_kg || 0) : 0);
       h2Pct.push(firstH2 ? Number(firstH2.level_pct || 0) : 0);
@@ -72,7 +72,7 @@
     });
     return {
       labels, wind, pv, renewable, curtail, fc, ely, diesel, batNet,
-      load, baseLoad, flexHeat, flexLab, soc, h2, h2Pct, h2ProdRate, h2ConsRate,
+      load, baseLoad, flexHeat, flexLab, flexAll, soc, h2, h2Pct, h2ProdRate, h2ConsRate,
       resAvail, resReq, fuelLph,
     };
   }

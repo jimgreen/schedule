@@ -416,9 +416,14 @@ def dashboard_snapshot() -> dict:
     latest_hourly = store.list_plans("hourly", limit=1)
 
     def _pick_tier_plan(plan_list, mod_name: str, kind_val: str):
-        p_plan = plan_list[0] if plan_list else None
-        m_run = store.latest_module_run(mod_name, None)
-        if m_run is not None and (p_plan is None or m_run.created_at >= p_plan.created_at):
+        p_plan = next((p for p in plan_list if p.status == "solved" and p.dispatch), plan_list[0] if plan_list else None)
+        mod_runs = store.list_module_runs(mod_name, mode_id=None, limit=12)
+        m_run = next((r for r in mod_runs if r.status == "solved" and r.dispatch), mod_runs[0] if mod_runs else None)
+        if m_run is not None and (
+            p_plan is None
+            or (m_run.status == "solved" and p_plan.status != "solved")
+            or (m_run.status == p_plan.status and m_run.created_at >= p_plan.created_at)
+        ):
             from common.schemas import HorizonName, PlanResult, SolveReport
 
             return PlanResult(

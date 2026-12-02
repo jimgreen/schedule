@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from common.manual_export import MANUAL_HTML_PATH, ensure_manual_pdf
 from .routes import router
 
 
@@ -48,6 +50,45 @@ def engineering_console():
     if not console_path.exists():
         return {"status": "ok", "message": "console assets have not been generated"}
     return FileResponse(console_path)
+
+
+def _attachment_headers(filename: str) -> dict[str, str]:
+    encoded = quote(filename)
+    return {"Content-Disposition": f"attachment; filename=\"software_manual.{filename.rsplit('.', 1)[-1]}\"; filename*=UTF-8''{encoded}"}
+
+
+@app.get("/manual", include_in_schema=False)
+def software_manual_view():
+    """在线阅读《南极秦岭站微电网调度平台 · 软件使用说明书》。"""
+    if not MANUAL_HTML_PATH.exists():
+        raise HTTPException(status_code=404, detail="软件说明书尚未生成，请运行 python scripts/build_manual.py")
+    return FileResponse(MANUAL_HTML_PATH, media_type="text/html; charset=utf-8")
+
+
+@app.get("/manual/download/html", include_in_schema=False)
+def software_manual_download_html():
+    """以单文件离线 HTML 附件形式下载软件说明书（内嵌全部实景截图与 SVG 架构图）。"""
+    if not MANUAL_HTML_PATH.exists():
+        raise HTTPException(status_code=404, detail="软件说明书 HTML 文件不存在")
+    return FileResponse(
+        MANUAL_HTML_PATH,
+        media_type="text/html; charset=utf-8",
+        headers=_attachment_headers("南极秦岭站微电网调度平台_软件说明书.html"),
+    )
+
+
+@app.get("/manual/download/pdf", include_in_schema=False)
+def software_manual_download_pdf():
+    """以高保真中文 A4 PDF 附件形式下载软件说明书。"""
+    try:
+        pdf_path = ensure_manual_pdf(force=False)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"PDF 说明书生成或读取失败: {exc}") from exc
+    return FileResponse(
+        pdf_path,
+        media_type="application/pdf",
+        headers=_attachment_headers("南极秦岭站微电网调度平台_软件说明书.pdf"),
+    )
 
 
 @app.get("/{module}/{subpage}", include_in_schema=False)

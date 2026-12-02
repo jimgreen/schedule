@@ -404,17 +404,34 @@ def compute_coordination_metrics(
     }
 
 
-def verify_plan_security(case: CaseData, dispatch: list[dict[str, Any]]) -> SecurityCheckReport:
+def verify_plan_security(
+    case: CaseData,
+    dispatch: list[dict[str, Any]],
+    interval_minutes: int | None = None,
+) -> SecurityCheckReport:
     """独立于优化求解器的后验电网安全与设备能力校核器。"""
+    if not dispatch:
+        return SecurityCheckReport(
+            passed=False,
+            violations=["调度结果为空（求解器未在时限内找到可行解或模型不可行）"],
+            max_power_imbalance_kw=0.0,
+            min_reserve_slack_kw=0.0,
+            min_grid_forming_slack_kw=0.0,
+            max_lost_load_kw=0.0,
+        )
+
     violations: list[str] = []
     max_imbalance = 0.0
     min_res_slack = float("inf")
     min_gf_slack = float("inf")
     max_lost = 0.0
     tol = 1e-2
+    dt_h = (interval_minutes / 60.0) if (interval_minutes and interval_minutes > 0) else None
+    prev_gen_p: dict[str, float] = {}
+    prev_gen_on: dict[str, int] = {}
 
-    for row in dispatch:
-        t = int(row.get("step", 0))
+    for idx_row, row in enumerate(dispatch):
+        t = int(row.get("step", idx_row))
         diesel_kw = sum(float(g.get("power_kw", 0.0)) for g in row.get("generators", {}).values())
         ren_kw = sum(float(v) for v in row.get("renewables", {}).values())
         bat_net = sum(float(b.get("discharge_kw", 0.0)) - float(b.get("charge_kw", 0.0)) for b in row.get("batteries", {}).values())
@@ -440,6 +457,26 @@ def verify_plan_security(case: CaseData, dispatch: list[dict[str, Any]]) -> Secu
         if lost_kw > tol and len(violations) < 12:
             violations.append(f"步长 {t} 发生失负荷 {lost_kw:.2f} kW")
 
+        # 校核柴发最小/最大出力及爬坡安全边界
+        for gen in case.generators:
+            g_row = row.get("generators", {}).get(gen.id, {})
+            g_on = int(round(float(g_row.get("on", 0))))
+            g_p = float(g_row.get("power_kw", 0.0))
+            if g_on == 1:
+                if g_p < gen.min_power_kw - 0.5 or g_p > gen.max_power_kw + 0.5:
+                    if len(violations) < 12:
+                        violations.append(f"步长 {t} 柴发 {gen.id} 出力越限 ({g_p:.1f} kW)")
+            elif g_p > 0.5 and len(violations) < 12:
+                violations.append(f"步长 {t} 柴发 {gen.id} 停机状态存在非零出力 ({g_p:.1f} kW)")
+            if idx_row > 0 and dt_h is not None and g_on == 1 and prev_gen_on.get(gen.id, 0) == 1:
+                dp = g_p - prev_gen_p.get(gen.id, 0.0)
+                if dp > gen.effective_ramp_up(dt_h) + 0.5 and len(violations) < 12:
+                    violations.append(f"步长 {t} 柴发 {gen.id} 上爬坡越限 ({dp:.1f} kW)")
+                elif -dp > gen.effective_ramp_down(dt_h) + 0.5 and len(violations) < 12:
+                    violations.append(f"步长 {t} 柴发 {gen.id} 下爬坡越限 ({-dp:.1f} kW)")
+            prev_gen_p[gen.id] = g_p
+            prev_gen_on[gen.id] = g_on
+
         # 校核旋转备用裕度
         res_avail = float(row.get("reserve_kw", 0.0))
         res_req = float(row.get("reserve_required_kw", 0.0))
@@ -460,9 +497,13 @@ def verify_plan_security(case: CaseData, dispatch: list[dict[str, Any]]) -> Secu
         if gf_slack < -0.5 and len(violations) < 12:
             violations.append(f"步长 {t} 构网支撑容量不足 {abs(gf_slack):.2f} kW")
 
-        # 校核电化学储能 SOC 与氢能互斥/容量安全边界
+        # 校核电化学储能 SOC、充放互斥与氢能互斥/容量安全边界
         for bat in case.batteries:
             b_row = row.get("batteries", {}).get(bat.id, {})
+            ch_kw = float(b_row.get("charge_kw", 0.0))
+            dis_kw = float(b_row.get("discharge_kw", 0.0))
+            if ch_kw > 0.1 and dis_kw > 0.1 and len(violations) < 12:
+                violations.append(f"步长 {t} 储能 {bat.id} 存在同时充放电环流 ({ch_kw:.1f}/{dis_kw:.1f} kW)")
             soc_kwh = float(b_row.get("soc_kwh", bat.initial_soc * bat.capacity_kwh))
             if soc_kwh < bat.min_soc * bat.capacity_kwh - 0.5 or soc_kwh > bat.max_soc * bat.capacity_kwh + 0.5:
                 if len(violations) < 12:
@@ -480,10 +521,6 @@ def verify_plan_security(case: CaseData, dispatch: list[dict[str, Any]]) -> Secu
                 if float(h_row.get("electrolyzer_kw", 0.0)) > tol and float(h_row.get("fuel_cell_kw", 0.0)) > tol:
                     if len(violations) < 12:
                         violations.append(f"步长 {t} 氢能系统 {hs.id} 存在制氢与发电同时运行环流")
-
-    if not dispatch:
-        min_res_slack = 0.0
-        min_gf_slack = 0.0
 
     return SecurityCheckReport(
         passed=len(violations) == 0,

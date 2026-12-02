@@ -333,6 +333,23 @@ def _prepare_effective_case(mode: ModuleModeConfig, params: dict[str, Any]) -> C
     return case
 
 
+def _is_valid_run(run: ModuleRunRecord | None) -> bool:
+    """判定运行记录是否为有效可行解（避免超时空解或安全违规解向下游传导）。"""
+    return bool(run is not None and run.status == "solved" and run.dispatch and run.security_report.passed)
+
+
+def _latest_valid_module_run(store: ScheduleStore, module_name: str, mode_id: str | None) -> ModuleRunRecord | None:
+    """优先查找指定模式下最近一次有效求解记录，若无则回退至同模块任意有效记录。"""
+    if mode_id:
+        for r in store.list_module_runs(module_name, mode_id=mode_id, limit=12):
+            if _is_valid_run(r):
+                return r
+    for r in store.list_module_runs(module_name, mode_id=None, limit=20):
+        if _is_valid_run(r):
+            return r
+    return None
+
+
 def _plan_from_run(run: ModuleRunRecord) -> PlanResult:
     from .schemas import HorizonName, SolveReport
 
@@ -450,7 +467,7 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
             day_idx = int(params.get("day_index", 0))
             if params.get("use_weekly_guidance", True):
                 parent_mode = params.get("parent_mode_id") or mode_id
-                parent_run = store.latest_module_run("weekly", parent_mode) or store.latest_module_run("weekly", None)
+                parent_run = _latest_valid_module_run(store, "weekly", parent_mode)
                 if parent_run is not None:
                     parent_run_id = parent_run.run_id
                     parent_module = "weekly"
@@ -471,13 +488,14 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
                         + (" · 已继承前一日末态初值" if derived_state is not None else " · 使用D1初始状态"),
                     )
                 else:
-                    _log("WARN", "coordination_ready", f"[2/6] 未检出已运行的周前计划，日前 D{day_idx + 1} 将独立求解")
+                    _log("WARN", "coordination_ready", f"[2/6] 未检出有效的周前计划（已过滤未收敛/告警记录），日前 D{day_idx + 1} 将独立求解")
             else:
                 _log("INFO", "coordination_ready", f"[2/6] 已关闭周前引导，日前 D{day_idx + 1} 独立求解")
 
+            effective_state = derived_state if (day_idx > 0 and derived_state is not None) else mode.runtime_state
             plan = DailyPlanner(case, solver_name=settings.name, solver_settings=settings).run(
                 guidance=guidance,
-                runtime_state=mode.runtime_state or derived_state,
+                runtime_state=effective_state,
                 start_hour=float(day_idx * 24),
                 window_start_step=day_idx * 96,
                 forecast_override=mode.input_forecast,
@@ -514,7 +532,7 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
             parent_plan = None
             if params.get("use_daily_guidance", True):
                 parent_mode = params.get("parent_mode_id") or mode_id
-                parent_run = store.latest_module_run("daily", parent_mode) or store.latest_module_run("daily", None)
+                parent_run = _latest_valid_module_run(store, "daily", parent_mode)
                 if parent_run is not None:
                     parent_run_id = parent_run.run_id
                     parent_module = "daily"
@@ -539,10 +557,11 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
                     wind_perturbation_pct=float(params.get("wind_perturbation_pct", 0.0)),
                     pv_perturbation_pct=float(params.get("pv_perturbation_pct", 0.0)),
                     demand_perturbation_pct=float(params.get("demand_perturbation_pct", 0.0)),
+                    input_forecast=mode.input_forecast,
                     progress_callback=_log,
                 )
                 elapsed = round((datetime.now(timezone.utc) - t0).total_seconds(), 4)
-                sec = verify_plan_security(case, sim.executed_trajectory)
+                sec = verify_plan_security(case, sim.executed_trajectory, interval_minutes=sim.interval_minutes)
                 if parent_plan is not None:
                     g_ref, _ = extract_intraday_coordination(
                         parent_plan, case, start_step=start_step, horizon_steps=len(sim.executed_trajectory) or 1
@@ -651,15 +670,22 @@ def execute_module_mode(store: ScheduleStore, module: ModuleName, mode_id: str) 
         if coord_metrics.get("linked")
         else ""
     )
-    _log(
-        "INFO" if record.security_report.passed else "WARN",
-        "run_completed",
-        (
-            f"[6/6] 模式 [{mode.name}] 落库完成 ({record.elapsed_seconds:.2f}s) | "
-            f"负荷 {em.total_load_kwh:.1f} kWh · 新能源 {em.total_renewable_used_kwh:.1f} kWh · 柴发 {em.diesel_generation_kwh:.1f} kWh | "
-            f"柴油 {record.fuel_summary.total_liters:.2f} L · 弃电 {em.total_renewable_curtailed_kwh:.1f} kWh · 运行成本 ¥{em.operating_cost_cny:.1f}{coord_tail}"
-        ),
-    )
+    if record.status != "solved":
+        _log(
+            "ERROR",
+            "run_completed",
+            f"[6/6] 模式 [{mode.name}] 求解未收敛 ({record.elapsed_seconds:.2f}s) | 状态 {record.status} | 请适当放宽求解时限或检查设备约束",
+        )
+    else:
+        _log(
+            "INFO" if record.security_report.passed else "WARN",
+            "run_completed",
+            (
+                f"[6/6] 模式 [{mode.name}] 落库完成 ({record.elapsed_seconds:.2f}s) | "
+                f"负荷 {em.total_load_kwh:.1f} kWh · 新能源 {em.total_renewable_used_kwh:.1f} kWh · 柴发 {em.diesel_generation_kwh:.1f} kWh | "
+                f"柴油 {record.fuel_summary.total_liters:.2f} L · 弃电 {em.total_renewable_curtailed_kwh:.1f} kWh · 运行成本 ¥{em.operating_cost_cny:.1f}{coord_tail}"
+            ),
+        )
     return record
 
 
@@ -669,7 +695,7 @@ def compare_module_modes(
     mode_ids: list[str] | None = None,
     baseline_mode_id: str | None = None,
 ) -> dict[str, Any]:
-    """横向对比指定模块下多个计算模式的最新运行结果，输出全量电量/成本差值与电氢功率/SOC 对齐曲线。"""
+    """横向对比指定模块下多个计算模式的最新运行结果，输出全量电量/成本/柔性负荷/衔接评价与对齐曲线。"""
     modes = ensure_module_modes(store, module)
     target_ids = mode_ids if mode_ids else [m.mode_id for m in modes]
 
@@ -680,66 +706,64 @@ def compare_module_modes(
             records.append(rec)
 
     if not records:
-        return {"module": module.value, "baseline_mode_id": None, "items": [], "series": {}}
+        return {
+            "module": module.value,
+            "baseline_mode_id": None,
+            "items": [],
+            "series": {},
+            "evaluation_summary": {},
+        }
 
-    base_rec = next((r for r in records if r.mode_id == baseline_mode_id), None)
+    valid_records = [r for r in records if _is_valid_run(r)]
+    pool = valid_records if valid_records else records
+
+    base_rec = next((r for r in pool if r.mode_id == baseline_mode_id), None)
+    if base_rec is None and baseline_mode_id:
+        base_rec = next((r for r in records if r.mode_id == baseline_mode_id), None)
     if base_rec is None:
-        base_rec = next((r for r in records if r.mode_id == "diesel_baseline"), records[-1])
+        base_rec = next((r for r in pool if r.mode_id == "diesel_baseline"), pool[-1])
 
     items: list[dict[str, Any]] = []
     series: dict[str, dict[str, list[float]]] = {}
     for rec in records:
         m = rec.energy_metrics
-        delta_diesel = round(rec.fuel_summary.total_liters - base_rec.fuel_summary.total_liters, 2)
-        saving_pct = (
-            round(-100.0 * delta_diesel / base_rec.fuel_summary.total_liters, 2)
-            if base_rec.fuel_summary.total_liters > 1e-6
-            else 0.0
-        )
+        valid = _is_valid_run(rec)
+        base_valid = _is_valid_run(base_rec)
+        if valid and base_valid:
+            delta_diesel = round(rec.fuel_summary.total_liters - base_rec.fuel_summary.total_liters, 2)
+            saving_pct = (
+                round(-100.0 * delta_diesel / base_rec.fuel_summary.total_liters, 2)
+                if base_rec.fuel_summary.total_liters > 1e-6
+                else 0.0
+            )
+            delta_cost = round(m.operating_cost_cny - base_rec.energy_metrics.operating_cost_cny, 2)
+            delta_curt = round(m.total_renewable_curtailed_kwh - base_rec.energy_metrics.total_renewable_curtailed_kwh, 2)
+        else:
+            delta_diesel = 0.0
+            saving_pct = 0.0
+            delta_cost = 0.0
+            delta_curt = 0.0
+
         total_load_kwh = m.total_load_kwh if m.total_load_kwh > 0 else round(m.total_demand_kwh + m.total_flexible_load_kwh, 2)
-        items.append(
-            {
-                "mode_id": rec.mode_id,
-                "mode_name": rec.mode_name,
-                "run_id": rec.run_id,
-                "parent_run_id": rec.parent_run_id,
-                "status": rec.status,
-                "solver": rec.solver,
-                "elapsed_seconds": rec.elapsed_seconds,
-                "objective": rec.objective,
-                "total_load_kwh": total_load_kwh,
-                "renewable_used_kwh": m.total_renewable_used_kwh,
-                "diesel_generation_kwh": m.diesel_generation_kwh,
-                "diesel_liters": round(rec.fuel_summary.total_liters, 2),
-                "delta_diesel_liters": delta_diesel,
-                "diesel_saving_vs_baseline_pct": saving_pct,
-                "renewable_penetration_pct": m.renewable_penetration_pct,
-                "renewable_utilization_pct": m.renewable_utilization_pct,
-                "curtailment_kwh": m.total_renewable_curtailed_kwh,
-                "operating_cost_cny": m.operating_cost_cny,
-                "fuel_cost_cny": m.fuel_cost_cny,
-                "hydrogen_produced_kg": m.hydrogen_produced_kg,
-                "hydrogen_consumed_kg": m.hydrogen_consumed_kg,
-                "fuel_cell_kwh": m.fuel_cell_generation_kwh,
-                "zero_diesel_ratio_pct": m.zero_diesel_ratio_pct,
-                "lost_load_kwh": m.lost_load_kwh,
-                "security_passed": rec.security_report.passed,
-                "created_at": rec.created_at,
-            }
-        )
+        cm = rec.coordination_metrics or {}
         dt_h = rec.interval_minutes / 60.0 if rec.interval_minutes > 0 else 1.0
         wind_kw, pv_kw, ren_kw, dg_kw, bat_kw, load_kw, soc_pct = [], [], [], [], [], [], []
         ely_kw, h2_prod_r, fc_kw, h2_cons_r, h2_kg = [], [], [], [], []
+        flex_kw, curt_kw = [], []
         for r in rec.dispatch:
             w = float((r.get("renewables") or {}).get("wind", 0.0))
             p = float((r.get("renewables") or {}).get("pv", 0.0))
+            fl_v = sum(float(v) for v in (r.get("flexible_loads") or {}).values())
+            ct_v = sum(float(v) for v in (r.get("renewable_curtailment") or {}).values())
             wind_kw.append(round(w, 2))
             pv_kw.append(round(p, 2))
             ren_kw.append(round(w + p, 2))
             dg_kw.append(round(sum(float(g.get("power_kw", 0.0)) for g in (r.get("generators") or {}).values()), 2))
             bats = list((r.get("batteries") or {}).values())
             bat_kw.append(round(sum(float(b.get("discharge_kw", 0.0)) - float(b.get("charge_kw", 0.0)) for b in bats), 2))
-            load_kw.append(round(float(r.get("demand_kw", 0.0)) + sum(float(v) for v in (r.get("flexible_loads") or {}).values()), 2))
+            load_kw.append(round(float(r.get("demand_kw", 0.0)) + fl_v, 2))
+            flex_kw.append(round(fl_v, 2))
+            curt_kw.append(round(ct_v, 2))
             if "battery_soc_weighted_pct" in r:
                 soc_pct.append(round(float(r["battery_soc_weighted_pct"]), 2))
             else:
@@ -751,6 +775,51 @@ def compare_module_modes(
             h2_cons_r.append(round(sum(float(h.get("h2_cons_rate_kg_h", float(h.get("h2_consumed_kg", 0.0)) / dt_h)) for h in h2s), 3))
             h2_kg.append(round(float(h2s[0].get("level_kg", 0.0)), 2) if h2s else 0.0)
 
+        items.append(
+            {
+                "mode_id": rec.mode_id,
+                "mode_name": rec.mode_name,
+                "run_id": rec.run_id,
+                "parent_run_id": rec.parent_run_id,
+                "status": rec.status,
+                "valid_for_compare": valid,
+                "solver": rec.solver,
+                "elapsed_seconds": rec.elapsed_seconds,
+                "objective": rec.objective,
+                "total_load_kwh": total_load_kwh,
+                "flexible_load_kwh": m.total_flexible_load_kwh,
+                "flexible_load_min_kw": round(min(flex_kw), 2) if flex_kw else 0.0,
+                "flexible_load_max_kw": round(max(flex_kw), 2) if flex_kw else 0.0,
+                "renewable_used_kwh": m.total_renewable_used_kwh,
+                "diesel_generation_kwh": m.diesel_generation_kwh,
+                "diesel_liters": round(rec.fuel_summary.total_liters, 2),
+                "delta_diesel_liters": delta_diesel,
+                "diesel_saving_vs_baseline_pct": saving_pct,
+                "delta_operating_cost_cny": delta_cost,
+                "delta_curtailment_kwh": delta_curt,
+                "renewable_penetration_pct": m.renewable_penetration_pct,
+                "renewable_utilization_pct": m.renewable_utilization_pct,
+                "curtailment_kwh": m.total_renewable_curtailed_kwh,
+                "operating_cost_cny": m.operating_cost_cny,
+                "fuel_cost_cny": m.fuel_cost_cny,
+                "carbon_emission_kg": m.carbon_emission_kg,
+                "carbon_reduced_kg": m.carbon_reduced_kg,
+                "hydrogen_produced_kg": m.hydrogen_produced_kg,
+                "hydrogen_consumed_kg": m.hydrogen_consumed_kg,
+                "fuel_cell_kwh": m.fuel_cell_generation_kwh,
+                "zero_diesel_ratio_pct": m.zero_diesel_ratio_pct,
+                "lost_load_kwh": m.lost_load_kwh,
+                "security_passed": rec.security_report.passed,
+                "security_violations": rec.security_report.violations[:4],
+                "coordination_linked": bool(cm.get("linked")),
+                "coordination_parent": cm.get("parent_module"),
+                "coordination_diesel_mae_kw": cm.get("diesel_mae_kw", 0.0),
+                "coordination_soc_err_pct": cm.get("terminal_soc_err_pct", 0.0),
+                "coordination_h2_err_kg": cm.get("terminal_h2_err_kg", 0.0),
+                "created_at": rec.created_at,
+            }
+        )
+
         series[rec.mode_id] = {
             "wind_kw": wind_kw,
             "pv_kw": pv_kw,
@@ -758,6 +827,8 @@ def compare_module_modes(
             "diesel_kw": dg_kw,
             "battery_net_kw": bat_kw,
             "load_kw": load_kw,
+            "flexible_load_kw": flex_kw,
+            "curtailment_kw": curt_kw,
             "soc_pct": soc_pct,
             "electrolyzer_kw": ely_kw,
             "h2_prod_kg_h": h2_prod_r,
@@ -767,9 +838,38 @@ def compare_module_modes(
             "cumulative_liters": rec.fuel_summary.cumulative_liters,
         }
 
+    valid_items = [it for it in items if it["valid_for_compare"]]
+    eval_summary: dict[str, Any] = {
+        "total_count": len(items),
+        "valid_count": len(valid_items),
+        "baseline_mode_id": base_rec.mode_id,
+        "baseline_mode_name": base_rec.mode_name,
+    }
+    if valid_items:
+        best_diesel = min(valid_items, key=lambda x: (x["diesel_liters"], x["operating_cost_cny"]))
+        best_ren = max(valid_items, key=lambda x: (x["renewable_utilization_pct"], x["renewable_penetration_pct"]))
+        best_cost = min(valid_items, key=lambda x: x["operating_cost_cny"])
+        eval_summary.update(
+            {
+                "best_diesel_mode_id": best_diesel["mode_id"],
+                "best_diesel_mode_name": best_diesel["mode_name"],
+                "best_diesel_liters": best_diesel["diesel_liters"],
+                "max_diesel_saving_liters": round(max(0.0, -best_diesel["delta_diesel_liters"]), 2),
+                "max_diesel_saving_pct": round(max(0.0, best_diesel["diesel_saving_vs_baseline_pct"]), 2),
+                "best_renewable_mode_id": best_ren["mode_id"],
+                "best_renewable_mode_name": best_ren["mode_name"],
+                "best_renewable_util_pct": best_ren["renewable_utilization_pct"],
+                "best_renewable_pen_pct": best_ren["renewable_penetration_pct"],
+                "lowest_cost_mode_id": best_cost["mode_id"],
+                "lowest_cost_mode_name": best_cost["mode_name"],
+                "lowest_cost_cny": best_cost["operating_cost_cny"],
+            }
+        )
+
     return {
         "module": module.value,
         "baseline_mode_id": base_rec.mode_id,
         "items": items,
         "series": series,
+        "evaluation_summary": eval_summary,
     }

@@ -12,10 +12,10 @@ def test_model_has_wind_pv_hydrogen_storage_diesel_and_security_components():
     model = build_dispatch_model(case, case.horizons["weekly"])
     for attr in (
         "unit_on",
-        "fuel_segment_on",
+        "convex_fuel_epigraph",
         "fuel_lph",
-        "fuel_curve_power_link",
-        "fuel_curve_rate_link",
+        "generator_min_power",
+        "generator_max_power",
         "renewable_dispatch",
         "soc_transition",
         "battery_reserve_energy",
@@ -83,3 +83,51 @@ def test_renewable_priority_and_hydrogen_storage_reduce_diesel_consumption():
     for row in full_res.dispatch:
         for h_row in row["hydrogen"].values():
             assert not (h_row["electrolyzer_kw"] > 1e-3 and h_row["fuel_cell_kw"] > 1e-3)
+
+
+def test_symmetric_fleet_aggregation_and_disaggregation_security():
+    """验证 4 台同型柴发 + 6 组同型电池无损聚合求解与个体拆解后 100% 通过安全校核。"""
+    base = default_case()
+    g0 = base.generators[0].model_copy(update={"initial_on": False, "initial_power_kw": 0.0})
+    b0 = base.batteries[0]
+    sym_gens = [g0.model_copy(update={"id": f"dg_{i}", "name": f"柴发{i}"}) for i in range(4)]
+    sym_bats = [b0.model_copy(update={"id": f"bat_{i}", "name": f"储能{i}", "capacity_kwh": 60.0, "max_charge_kw": 60.0, "max_discharge_kw": 60.0}) for i in range(6)]
+    sym_case = base.model_copy(update={"generators": sym_gens, "batteries": sym_bats})
+    horizon = Horizon(name=HorizonName.daily, steps=24, interval_minutes=60)
+    res = PlanRunner(sym_case, horizon, solver_name="highs", solver_settings=SolverSettings(name="highs", time_limit_seconds=15, mip_gap=0.02)).run()
+    assert res.status == "solved"
+    assert res.security_report.passed is True
+    assert len(res.dispatch) == 24
+    assert set(res.dispatch[0]["generators"].keys()) == {f"dg_{i}" for i in range(4)}
+    assert set(res.dispatch[0]["batteries"].keys()) == {f"bat_{i}" for i in range(6)}
+
+
+def test_empty_dispatch_fails_security_and_detects_battery_simultaneous_flow():
+    """验证空结果必须判安全失败，且独立校核器能够捕获电池同时充放环流。"""
+    from common.coordination import verify_plan_security
+
+    case = default_case()
+    empty_rep = verify_plan_security(case, [])
+    assert empty_rep.passed is False
+    assert empty_rep.violations
+
+    bad_row = {
+        "step": 0,
+        "demand_kw": 100.0,
+        "generators": {g.id: {"power_kw": 0.0, "on": 0, "fuel_lph": 0.0} for g in case.generators},
+        "renewables": {r.id: 100.0 if i == 0 else 0.0 for i, r in enumerate(case.renewables)},
+        "batteries": {
+            b.id: {"charge_kw": 20.0, "discharge_kw": 20.0, "soc_kwh": b.initial_soc * b.capacity_kwh, "soc_pct": b.initial_soc * 100.0}
+            for b in case.batteries
+        },
+        "hydrogen": {h.id: {"electrolyzer_kw": 0.0, "fuel_cell_kw": 0.0, "level_kg": h.tank.initial_level_fraction * h.tank.capacity_kg} for h in case.hydrogen_systems},
+        "flexible_loads": {f.id: 0.0 for f in case.flexible_loads},
+        "grid_import_kw": 0.0,
+        "grid_export_kw": 0.0,
+        "lost_load_kw": 0.0,
+        "reserve_kw": 500.0,
+        "reserve_required_kw": 50.0,
+    }
+    ring_rep = verify_plan_security(case, [bad_row], interval_minutes=60)
+    assert ring_rep.passed is False
+    assert any("同时充放电环流" in v for v in ring_rep.violations)

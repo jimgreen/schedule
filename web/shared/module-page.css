@@ -436,13 +436,13 @@ body.is-resizing-col .mode-rail {
   overflow: hidden;
 }
 .output-kpi-rail {
-  width: 192px;
+  width: 204px;
   flex-shrink: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  gap: 5px;
+  padding: 7px 8px;
   background: var(--bg-surface);
   border: var(--border);
   border-radius: var(--radius-card);
@@ -454,44 +454,75 @@ body.is-resizing-col .mode-rail {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding-bottom: 6px;
+  padding-bottom: 5px;
   border-bottom: var(--border);
   flex-shrink: 0;
 }
 .kpi-rail-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 .kpi-rail-item {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px;
+  gap: 1px;
+  padding: 5px 7px;
   background: var(--bg-subtle);
   border: var(--border);
   border-radius: var(--radius-btn);
+}
+.kpi-rail-item.is-accent {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.kpi-rail-item.is-danger {
+  border-color: var(--danger);
+  background: var(--danger-soft);
 }
 .kpi-rail-item > span {
   font-size: var(--fs-meta);
   color: var(--text-secondary);
   white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
 }
 .kpi-rail-val {
   display: flex;
   align-items: baseline;
   justify-content: flex-end;
   gap: 4px;
+  min-width: 0;
 }
 .kpi-rail-val strong {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-kpi);
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .kpi-rail-val small {
   font-size: var(--fs-meta);
   color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.kpi-rail-mode {
+  font-family: var(--font-sans) !important;
+  font-size: 12px !important;
+  font-weight: 600;
+}
+.kpi-rail-viol {
+  font-size: 11px;
+  color: var(--danger);
+  line-height: 1.35;
+  word-break: break-all;
+}
+.row-invalid td {
+  opacity: 0.62;
 }
 
 @media (max-width: 960px) {
