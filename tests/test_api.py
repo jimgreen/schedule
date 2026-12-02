@@ -128,6 +128,12 @@ def test_module_runs_slim_summary_and_gzip_compression(tmp_path):
         assert full.status_code == 200
         assert len(full.json()["runs"][0]["dispatch"]) == 16
 
+        # 验证非 output 页传 include_latest_run=false 不传输巨型 dispatch
+        slim_mode = client.get("/api/modules/intraday/modes/green_h2_priority?include_latest_run=false")
+        assert slim_mode.status_code == 200
+        assert slim_mode.json()["latest_run"] is None
+        assert slim_mode.json()["latest_run_summary"]["status"] == "solved"
+
         # 验证 dashboard/snapshot 透出三层轻量评价对比摘要（零 dispatch 反序列化）
         snap = client.get("/api/dashboard/snapshot")
         assert snap.status_code == 200

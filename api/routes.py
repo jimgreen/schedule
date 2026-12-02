@@ -417,8 +417,9 @@ def dashboard_snapshot() -> dict:
 
     def _pick_tier_plan(plan_list, mod_name: str, kind_val: str):
         p_plan = next((p for p in plan_list if p.status == "solved" and p.dispatch), plan_list[0] if plan_list else None)
-        mod_runs = store.list_module_runs(mod_name, mode_id=None, limit=12)
-        m_run = next((r for r in mod_runs if r.status == "solved" and r.dispatch), mod_runs[0] if mod_runs else None)
+        summaries = store.list_module_run_summaries(mod_name, mode_id=None, limit=12)
+        picked_sm = next((s for s in summaries if s.get("status") == "solved"), summaries[0] if summaries else None)
+        m_run = store.get_module_run(picked_sm["run_id"]) if picked_sm else None
         if m_run is not None and (
             p_plan is None
             or (m_run.status == "solved" and p_plan.status != "solved")
@@ -635,12 +636,18 @@ def list_module_modes(module: str) -> dict:
 
 
 @router.get("/modules/{module}/modes/{mode_id}")
-def get_module_mode(module: str, mode_id: str) -> dict:
+def get_module_mode(module: str, mode_id: str, include_latest_run: bool = True) -> dict:
     mod = _parse_module(module)
     ensure_module_modes(store, mod)
     mode = store.get_module_mode(mod.value, mode_id)
     if mode is None:
         raise HTTPException(status_code=404, detail=f"未找到计算模式: {mode_id}")
+    if not include_latest_run:
+        return {
+            "mode": mode.model_dump(mode="json"),
+            "latest_run": None,
+            "latest_run_summary": store.latest_module_run_summary(mod.value, mode_id),
+        }
     latest = store.latest_module_run(mod.value, mode_id)
     return {
         "mode": mode.model_dump(mode="json"),
@@ -1125,7 +1132,12 @@ async def stream_module_logs(module: str, request: Request, mode_id: str | None 
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "Content-Encoding": "identity",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

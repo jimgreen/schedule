@@ -653,6 +653,12 @@ class ScheduleStore:
             connection.commit()
         return stored
 
+    def get_module_run(self, run_id: str) -> ModuleRunRecord | None:
+        """按主键 run_id 精确读取单条完整运行记录，避免批量反序列化多条大 payload。"""
+        with self._lock, self._connect() as connection:
+            row = connection.execute("SELECT payload FROM module_runs WHERE run_id=?", (run_id,)).fetchone()
+            return None if row is None else ModuleRunRecord.model_validate_json(row["payload"])
+
     def latest_module_run(self, module: str, mode_id: str | None = None) -> ModuleRunRecord | None:
         with self._lock, self._connect() as connection:
             if mode_id:

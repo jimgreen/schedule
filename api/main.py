@@ -12,8 +12,26 @@ from common.manual_export import MANUAL_HTML_PATH, ensure_manual_pdf
 from .routes import router
 
 
+class SSEAwareGZipMiddleware:
+    """对常规 API/页面启用 GZip 压缩，但对 SSE 长连接事件流零缓冲直通，防止连接池卡死。"""
+
+    def __init__(self, app, minimum_size: int = 1024):
+        self.app = app
+        self.gzip_app = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http":
+            path = scope.get("path", "")
+            headers = dict(scope.get("headers") or [])
+            accept = headers.get(b"accept", b"").lower()
+            if path.endswith("/logs/stream") or b"text/event-stream" in accept:
+                await self.app(scope, receive, send)
+                return
+        await self.gzip_app(scope, receive, send)
+
+
 app = FastAPI(title="南极秦岭站高比例新能源微电网 MILP 调度平台", version="2.4.0")
-app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.add_middleware(SSEAwareGZipMiddleware, minimum_size=1024)
 app.include_router(router)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 if WEB_DIR.exists():

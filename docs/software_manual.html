@@ -1415,10 +1415,10 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
           <tbody>
             <tr><td>状态与快照</td><td><span class="pill pill-get">GET</span> <code>/api/health</code> · <code>/api/solver</code> · <code>/api/dashboard/snapshot</code></td><td>查服务健康、求解器清单与全站大屏聚合快照（含三层 <code>evaluations</code> 评价摘要，默认开启 GZip 压缩）</td></tr>
             <tr><td>求解执行</td><td><span class="pill pill-post">POST</span> <code>/api/cascade/solve</code> · <code>/api/intraday-plan/simulate</code></td><td>一键三层联动求解、日内多步闭环滚动仿真</td></tr>
-            <tr><td>计算模式</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span>/<span class="pill pill-put">PUT</span>/<span class="pill pill-del">DEL</span> <code>/api/modules/{module}/modes[/{mode_id}]</code></td><td>查询（含轻量跑分摘要）、新增/复制、改名/改曲线/改安全参数、删除与 <code>/reset</code> 重置</td></tr>
+            <tr><td>计算模式</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span>/<span class="pill pill-put">PUT</span>/<span class="pill pill-del">DEL</span> <code>/api/modules/{module}/modes[/{mode_id}][?include_latest_run=false]</code></td><td>查询（非输出页传 <code>include_latest_run=false</code> 跳过大明细，体积降 97%）、新增/复制、修改参数、删除与 <code>/reset</code> 重置</td></tr>
             <tr><td>模式求解对比</td><td><span class="pill pill-post">POST</span> <code>.../run</code> · <code>.../run-async</code> · <code>.../batch-run-async</code> · <code>.../compare</code></td><td>同步求解、异步启动（防并发重入）、后台异步批量求解全部模式与多模式横向对比</td></tr>
             <tr><td>运行历史</td><td><span class="pill pill-get">GET</span> <code>/api/modules/{module}/runs[?include_dispatch=true]</code></td><td>默认返回轻量运行摘要（体积极速瘦身 99%+），按需开启 <code>include_dispatch=true</code> 获取逐时全量明细</td></tr>
-            <tr><td>独立控制与日志</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/modules/{module}/control[/{action}]</code> · <code>.../logs/stream</code></td><td>按模块独立暂停/恢复/发布/回退，以及 SSE 实时日志推送流</td></tr>
+            <tr><td>独立控制与日志</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/modules/{module}/control[/{action}]</code> · <code>.../logs/stream</code></td><td>按模块独立暂停/恢复/发布/回退，以及 SSE 实时日志流（独立零缓冲直通，不被 GZip 阻塞且切页自动断流）</td></tr>
             <tr><td>RTDB 数据源</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/datasources/status</code> · <code>/sync-model</code> · <code>/api/rtdb/table/{table}</code></td><td>五库诊断、同步模型/预测、直接读写 RTDB 原生表</td></tr>
           </tbody>
         </table>
@@ -1441,7 +1441,7 @@ python -m uvicorn api.main:app --host 0.0.0.0 --port 8000</code></pre>
             <tr><td>打开 <code>http://0.0.0.0:8000</code> 连不上</td><td>Windows 浏览器不允许直接访问监听通配地址 <code>0.0.0.0</code></td><td>改敲 <code>http://127.0.0.1:8000</code> 或 <code>http://localhost:8000</code>。</td></tr>
             <tr><td>界面指标全是 <code>—</code> 或提示没模型</td><td>刚部署还没拷进 <code>devices.db</code>，库里是自动建好的空表</td><td>检查 <code>SCHEDULE_MODEL_DB</code> 路径后点「同步电网模型」，或点「手工录入站区模型」。</td></tr>
             <tr><td>点求解报 422 提示求解器不可用</td><td>选了本机没装的 <code>cplex</code> 或 <code>cbc</code></td><td>顶栏或「算法与安全」里改选内置的 <code>HiGHS</code> 即可。</td></tr>
-            <tr><td>更新后页面样式看着像旧版</td><td>浏览器缓存了旧的 JS/CSS</td><td>按 <code>Ctrl+F5</code> 强刷一次。</td></tr>
+            <tr><td>更新后页面样式看着像旧版或刷新变慢</td><td>浏览器缓存了旧版 JS/CSS 或残留旧长连接</td><td>按 <code>Ctrl+F5</code> 强刷加载新版脚本（后台已内置 SSE 零缓冲透传与切页自动断流释放连接）。</td></tr>
             <tr><td>下载 PDF 报错</td><td>部署机没装 Chrome 或 Edge</td><td>装上 Chrome/Edge，或在 <code>/manual</code> 页右上角点「🖨 打印 → 另存为 PDF」。</td></tr>
           </tbody>
         </table>

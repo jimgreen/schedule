@@ -254,6 +254,7 @@
     }
   }
   window.addEventListener('beforeunload', closeLogStream);
+  window.addEventListener('pagehide', closeLogStream);
 
   function openLogStream(onEntry, modeFilter = '') {
     closeLogStream();
@@ -388,6 +389,12 @@
           window.location.reload();
         } else if (msg.type === 'schedule:refresh') {
           loadModes(st.modeId).catch(() => {});
+        } else if (msg.type === 'schedule:hide') {
+          closeLogStream();
+        } else if (msg.type === 'schedule:show') {
+          if ((pageName === 'run' || pageName === 'logs') && !st.sseSource && st.currentMode) {
+            renderPage();
+          }
         }
       });
     }
@@ -914,9 +921,12 @@
     st.modeId = modeId;
     syncModeLinks();
     renderModeRail();
-    const detail = await api(`/api/modules/${modName}/modes/${encodeURIComponent(modeId)}`);
+    const needFullRun = pageName === 'output';
+    const detail = await api(
+      `/api/modules/${modName}/modes/${encodeURIComponent(modeId)}${needFullRun ? '' : '?include_latest_run=false'}`
+    );
     st.currentMode = detail.mode;
-    st.latestRun = detail.latest_run;
+    st.latestRun = detail.latest_run || null;
     st.undoStack = [];
     renderPage();
   }
@@ -2483,9 +2493,29 @@
         toast(e.message, 'danger');
       }
     });
+    const ensureOutputBatchStream = () => {
+      openLogStream((entry) => {
+        const pct = progressFromLogMessage(entry.message);
+        if (pct !== null) setSolveProgress(pct, true);
+        if (entry.event === 'batch_completed') {
+          setSolveProgress(100, false);
+          closeLogStream();
+          st.outputView = 'compare';
+          loadModes(st.modeId);
+          notifyParent('schedule:data-changed');
+          toast('批量求解与评价对比完成', 'ok');
+        } else if (entry.event === 'run_failed' && entry.mode_id === '__batch__') {
+          setSolveProgress(0, false);
+          closeLogStream();
+          toast(entry.message, 'danger');
+        }
+      });
+    };
+
     $('#btn-out-batch').onclick = () => withBusy($('#btn-out-batch'), async () => {
       try {
         setSolveProgress(10, true);
+        ensureOutputBatchStream();
         const job = await api(`/api/modules/${modName}/batch-run-async`, {
           method: 'POST',
           body: JSON.stringify({ mode_ids: st.modes.map((m) => m.mode_id) }),
@@ -2493,22 +2523,8 @@
         toast(job.deduplicated ? tr('toast.busy') : tr('toast.batch_started'), job.deduplicated ? 'warn' : 'info');
       } catch (e) {
         setSolveProgress(0, false);
+        closeLogStream();
         toast(e.message, 'danger');
-      }
-    });
-
-    openLogStream((entry) => {
-      const pct = progressFromLogMessage(entry.message);
-      if (pct !== null) setSolveProgress(pct, true);
-      if (entry.event === 'batch_completed') {
-        setSolveProgress(100, false);
-        st.outputView = 'compare';
-        loadModes(st.modeId);
-        notifyParent('schedule:data-changed');
-        toast('批量求解与评价对比完成', 'ok');
-      } else if (entry.event === 'run_failed' && entry.mode_id === '__batch__') {
-        setSolveProgress(0, false);
-        toast(entry.message, 'danger');
       }
     });
 

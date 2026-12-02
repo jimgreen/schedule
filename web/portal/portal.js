@@ -554,8 +554,11 @@
       qs.set('embed', '1');
       const nextSrc = `/${mod}/${sub}?${qs.toString()}`;
       if (frame.dataset.loadedSrc !== nextSrc) {
+        frame.contentWindow?.postMessage({ type: 'schedule:hide' }, '*');
         frame.dataset.loadedSrc = nextSrc;
         frame.src = nextSrc;
+      } else {
+        frame.contentWindow?.postMessage({ type: 'schedule:show' }, '*');
       }
     }
     if (updateUrl) {
@@ -572,6 +575,9 @@
       return;
     }
     if (!VALID_VIEWS.includes(view) || view === 'module') view = 'home';
+    if (st.view === 'module') {
+      $('#module-frame')?.contentWindow?.postMessage({ type: 'schedule:hide' }, '*');
+    }
     if (view !== 'home' && view !== 'system') stopPlayback();
     st.view = view;
     st.modRoute = null;
@@ -2039,9 +2045,12 @@
   window.ScheduleTheme?.initVerticalSplitters(() => renderActiveView());
   applyI18n();
   switchView(st.view, false);
-  loadSnapshot().catch((e) => {
+  const bootSnapshot = () => loadSnapshot().catch((e) => {
     $('#conn-pill').textContent = t('status.offline');
     $('#conn-pill').className = 'pill pill-danger';
     toast(e.message, 'danger');
   });
+  // 首屏若直接进入模块子页，让子页先独占首屏连接池，错峰加载门户大屏快照
+  if (st.view === 'module') setTimeout(bootSnapshot, 600);
+  else bootSnapshot();
 })();
