@@ -758,7 +758,7 @@ def build_manual_html() -> str:
         color: #64748b;
       }}
       @top-right {{
-        content: "v2.4.0";
+        content: "v2.5.0";
         font-size: 8.5pt;
         color: #64748b;
       }}
@@ -818,7 +818,7 @@ def build_manual_html() -> str:
     <div class="tb-brand">
       <span class="tb-logo">Q</span>
       <span class="tb-title">南极秦岭站微电网 MILP 调度平台 · 软件使用说明书</span>
-      <span class="tb-ver">v2.4 · A4 打印版 · 43 图</span>
+      <span class="tb-ver">v2.5 · A4 打印版 · 43 图</span>
     </div>
     <div class="tb-actions">
       <a href="/" class="btn online-only">← 返回调度中心</a>
@@ -857,7 +857,8 @@ def build_manual_html() -> str:
         <a class="toc-link sub" href="#tut6">示例 6：侧栏折叠、浮出菜单与换肤</a>
         <a class="toc-link sub" href="#tut7">示例 7：储能/氢能细调与初态重置</a>
         <a class="toc-link sub" href="#tut8">示例 8：CSV 导入、总账核查与 API 集成</a>
-        <a class="toc-link" href="#ch7">第 7 章 常用接口与页面网址速查</a>
+        <a class="toc-link" href="#ch7">第 7 章 常用接口、网址与 MCP 服务</a>
+        <a class="toc-link sub" href="#sec7-3">7.3 标准 MCP 服务（AI 调用与安全门禁）</a>
         <a class="toc-link" href="#ch8">第 8 章 安装部署、测试与常见排错</a>
         <a class="toc-link" href="#ch9">第 9 章 项目总结</a>
       </nav>
@@ -873,7 +874,7 @@ def build_manual_html() -> str:
           并附带 8 个从头到尾的实战示例，每一步都配有真实界面截图。
         </p>
         <div class="cover-meta">
-          <div class="cm-box"><span>软件版本</span><strong>v2.4.0 (A4 打印版)</strong></div>
+          <div class="cm-box"><span>软件版本</span><strong>v2.5.0 (A4 打印版)</strong></div>
           <div class="cm-box"><span>核心求解器</span><strong>HiGHS / CPLEX / CBC</strong></div>
           <div class="cm-box"><span>全书实景截图</span><strong>43 张（含 31 步分步图解）</strong></div>
           <div class="cm-box"><span>更新日期</span><strong>{build_date}</strong></div>
@@ -1215,21 +1216,71 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
             <tr><td>模式求解对比</td><td><span class="pill pill-post">POST</span> <code>.../run</code> · <code>.../run-async</code> · <code>.../batch-run-async</code> · <code>.../compare</code></td><td>同步求解、异步启动（防并发重入）、后台异步批量求解全部模式与多模式横向对比</td></tr>
             <tr><td>运行历史</td><td><span class="pill pill-get">GET</span> <code>/api/modules/{{module}}/runs[?include_dispatch=true]</code></td><td>默认返回轻量运行摘要（体积极速瘦身 99%+），按需开启 <code>include_dispatch=true</code> 获取逐时全量明细</td></tr>
             <tr><td>独立控制与日志</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/modules/{{module}}/control[/{{action}}]</code> · <code>.../logs/stream</code></td><td>按模块独立暂停/恢复/发布/回退，以及 SSE 实时日志流（独立零缓冲直通，不被 GZip 阻塞且切页自动断流）</td></tr>
-            <tr><td>RTDB 数据源</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/datasources/status</code> · <code>/sync-model</code> · <code>/api/case/sync-to-modules</code> · <code>/api/rtdb/table/{{table}}</code></td><td>五库诊断、同步电网模型、将配置台台账/安全基线一键同步至三层计算模式、直接读写 RTDB 原生表</td></tr>
+            <tr><td>RTDB 数据源</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/datasources/status</code> · <code>/sync-model</code> · <code>/api/case/sync-to-modules</code> · <code>/api/rtdb/table/{{table}}</code></td><td>五库诊断、同步电网模型、将站区台账/安全基线一键同步至三层计算模式、直接读写 RTDB 原生表</td></tr>
           </tbody>
         </table>
       </div>
 
+      <h3 id="sec7-3">7.3 标准 MCP 服务（Streamable HTTP，供 AI 与智能体调用）</h3>
+      <p>
+        为方便大语言模型、AI 调度助手及多模块 MCP 网关直接调用本平台，系统已内置标准 <strong>MCP (Model Context Protocol)</strong> 服务（服务名 <code>qinling-microgrid-schedule</code>），与 Web 平台同源共享数据库和求解引擎。
+        推荐统一使用 <strong>Streamable HTTP</strong> 协议：启动主 Web 服务后直接暴露 <code>POST /mcp</code> 与 <code>POST /api/mcp</code> 两个等价入口（零 307 重定向、绕过 GZip 缓冲），原生支持 <code>initialize</code>、<code>tools/list</code>、<code>tools/call</code>、<code>resources/list</code>、<code>resources/read</code>、<code>prompts/list</code> 与 <code>prompts/get</code>。
+      </p>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>能力分组</th><th>工具 / 资源清单（统一 <code>schedule_</code> 前缀）</th><th>安全等级与门禁说明</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>只读查询（12 工具）</strong></td>
+              <td><code>schedule_system_overview</code> · <code>schedule_datasources_status</code> · <code>schedule_station_model_get</code> · <code>schedule_runtime_state_get</code> · <code>schedule_plan_dispatch_steps</code> · <code>schedule_mode_list</code> · <code>schedule_mode_get</code> · <code>schedule_mode_compare</code> · <code>schedule_control_status</code> · <code>schedule_logs_list</code> · <code>schedule_rtdb_tables</code> · <code>schedule_rtdb_read</code></td>
+              <td><code>readOnlyHint=true</code>，无副作用，AI 可随时巡检与分页读数</td>
+            </tr>
+            <tr>
+              <td><strong>求解与隔离仿真（5 工具）</strong></td>
+              <td><code>schedule_plan_solve</code> · <code>schedule_cascade_solve</code> · <code>schedule_intraday_simulate</code> · <code>schedule_mode_clone</code> · <code>schedule_mode_run</code></td>
+              <td><code>destructiveHint=false</code>，严格 MILP 求解与隔离对照实验</td>
+            </tr>
+            <tr>
+              <td><strong>写配置（1 工具）</strong></td>
+              <td><code>schedule_mode_update</code>（改算法开关、安全边界、油价或风/光/荷预测缩放）</td>
+              <td>标注 <code>[写配置]</code>，仅更新指定模式配置</td>
+            </tr>
+            <tr>
+              <td><strong>高危写/控机（5 工具）</strong></td>
+              <td><code>schedule_control_module</code>（pause/resume/publish/execute/rollback）· <code>schedule_mode_reset</code> · <code>schedule_mode_delete</code> · <code>schedule_model_sync_from_db</code> · <code>schedule_case_sync_to_modules</code></td>
+              <td><strong><code>destructiveHint=true</code> + 强制 <code>confirm=true</code> 门禁</strong>：未确认一律阻断并返回影响范围确认单</td>
+            </tr>
+            <tr>
+              <td><strong>只读资源 &amp; 模板</strong></td>
+              <td>Resources：<code>schedule://overview</code> · <code>schedule://station/model</code> · <code>schedule://station/runtime</code> · <code>schedule://datasources/status</code> · <code>schedule://modules/{{module}}/modes</code><br>Prompts：<code>schedule_daily_briefing</code> · <code>schedule_extreme_weather_stress_test</code> · <code>schedule_diesel_reduction_diagnosis</code></td>
+              <td>开箱即用的运行简报、极地暴雪压测与降柴诊断提示词</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <pre><code>// AI 客户端 Streamable HTTP 接入配置（亦可改用 http://127.0.0.1:8000/api/mcp）
+{{
+  "mcpServers": {{
+    "qinling-schedule": {{
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:8000/mcp"
+    }}
+  }}
+}}</code></pre>
+
       <!-- 第 8 章 -->
       <h2 id="ch8"><span class="ch-num">第 8 章</span> 安装部署、测试与常见排错</h2>
-      <pre><code># 1. 安装依赖（Python 3.11+）
+      <pre><code># 1. 安装依赖（Python 3.11+，含官方 mcp SDK）
 python -m pip install -r requirements.txt
 
-# 2. 跑一遍全量自动化测试，确认求解器、五库读写与网页都正常
+# 2. 跑一遍全量自动化测试，确认求解器、五库读写、网页与 MCP 协议都正常
 python -m pytest -v
 
-# 3. 启动 Web 服务
-python -m uvicorn api.main:app --host 0.0.0.0 --port 8000</code></pre>
+# 3. 启动主 Web 服务（同步开放 http://127.0.0.1:8000/mcp 与 /api/mcp）
+python -m uvicorn api.main:app --host 0.0.0.0 --port 8000
+
+# 4. 可选：独立进程启动 MCP 服务（默认 Streamable HTTP，亦支持 --transport stdio）
+python -m mcp_server --transport streamable-http --host 0.0.0.0 --port 8001</code></pre>
       <div class="tbl-wrap">
         <table>
           <thead><tr><th>碰到什么情况</th><th>多半是什么原因</th><th>怎么最快解决</th></tr></thead>
@@ -1252,7 +1303,7 @@ python -m uvicorn api.main:app --host 0.0.0.0 --port 8000</code></pre>
         <li><strong>算得真、守得住</strong>：柴油机分段油耗、储能日循环次数、氢能电-氢-电互斥与最小开机时间、孤岛动态备用和构网占比全部按严格 MILP 建模并带独立后验校核，结果经得起工程推敲，不靠假数据、不靠松弛凑数。</li>
         <li><strong>分得清、接得上</strong>：周前、日前、日内三层在存储、安全边界、计算模式和启停发布控制上彻底分开，互不干扰；同时通过跨层储氢/SOC 引导与「三层联动」把长、中、短三个时间尺度串成一条顺畅的运行链。</li>
         <li><strong>看得明白、改得顺手</strong>：砍掉了零散重复的旧界面，首页通栏三分页把时空走廊、实时拓扑遥测舱与三层减柴评价总账一次展开，三大屏用分日日历、24h 热力图、液位舱和弧表替代单调折线；子页里用左侧模式栏 + 鼠标拖曲线 + 无框表格 + SSE 实时日志，让调参对比和排查故障都省心省力。</li>
-        <li><strong>留得下、交得出去</strong>：全部数据严格走五大 RTDB/SQLite 真实库并输出标准宽表（含 GZip 压缩与历史滚动清理保障 7×24 长期稳定）；配套 41 项全量自动化回归测试，以及这份内嵌 43 张实景截图、支持 HTML/PDF 双格式一键下载的 A4 离线说明书，方便团队交接、培训和长期维护。</li>
+        <li><strong>留得下、交得出去、接得上 AI</strong>：全部数据严格走五大 RTDB/SQLite 真实库并输出标准宽表（含 GZip 压缩与历史滚动清理保障 7×24 长期稳定）；原生内置 Streamable HTTP 协议 MCP 服务（23 个统一前缀工具 + 高危控机 <code>confirm=true</code> 门禁）；配套 43 项全量自动化回归测试，以及这份内嵌 43 张实景截图、支持 HTML/PDF 双格式一键下载的 A4 离线说明书，方便团队交接、AI 协同运维与长期演进。</li>
       </ol>
       <div class="callout is-ok">
         <strong>后续值得继续打磨的方向</strong>
@@ -1264,7 +1315,7 @@ python -m uvicorn api.main:app --host 0.0.0.0 --port 8000</code></pre>
       </div>
 
       <footer class="doc-footer">
-        <span>南极秦岭站高比例新能源微电网 MILP 调度平台 · 软件使用说明书 v2.4.0（A4 打印版）</span>
+        <span>南极秦岭站高比例新能源微电网 MILP 调度平台 · 软件使用说明书 v2.5.0（A4 打印版）</span>
         <span>标准 A4 (210×297mm) HTML / PDF 同源构建（含 43 张实景图） · {build_date}</span>
       </footer>
     </main>

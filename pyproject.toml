@@ -15,6 +15,7 @@ dependencies = [
   "pyomo>=6.7",
   "scipy>=1.12",
   "highspy>=1.7",
+  "mcp>=1.10",
 ]
 
 [project.optional-dependencies]
@@ -25,4 +26,4 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.setuptools.packages.find]
-include = ["common*", "weekly_plan*", "daily_plan*", "hourly_plan*", "api*"]
+include = ["common*", "weekly_plan*", "daily_plan*", "hourly_plan*", "api*", "mcp_server*"]

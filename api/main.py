@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 
@@ -7,13 +8,16 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.routing import Route
 
 from common.manual_export import MANUAL_HTML_PATH, ensure_manual_pdf
+from mcp_server import mcp as schedule_mcp
+from mcp_server import mcp_streamable_http_endpoint
 from .routes import router
 
 
 class SSEAwareGZipMiddleware:
-    """对常规 API/页面启用 GZip 压缩，但对 SSE 长连接事件流零缓冲直通，防止连接池卡死。"""
+    """对常规 API/页面启用 GZip 压缩，但对 SSE 与 MCP Streamable HTTP 零缓冲直通，防止连接池卡死。"""
 
     def __init__(self, app, minimum_size: int = 1024):
         self.app = app
@@ -24,15 +28,33 @@ class SSEAwareGZipMiddleware:
             path = scope.get("path", "")
             headers = dict(scope.get("headers") or [])
             accept = headers.get(b"accept", b"").lower()
-            if path.endswith("/logs/stream") or b"text/event-stream" in accept:
+            if (
+                path.endswith("/logs/stream")
+                or path in ("/mcp", "/mcp/", "/api/mcp", "/api/mcp/")
+                or b"text/event-stream" in accept
+            ):
                 await self.app(scope, receive, send)
                 return
         await self.gzip_app(scope, receive, send)
 
 
-app = FastAPI(title="南极秦岭站高比例新能源微电网 MILP 调度平台", version="2.4.0")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """托管 MCP Streamable HTTP 会话管理器生命周期，使 /mcp 与 /api/mcp 随主 Web 同步启停。"""
+    async with mcp_streamable_http_endpoint.lifespan():
+        yield
+
+
+app = FastAPI(
+    title="南极秦岭站高比例新能源微电网 MILP 调度平台",
+    version="2.5.0",
+    lifespan=_lifespan,
+)
 app.add_middleware(SSEAwareGZipMiddleware, minimum_size=1024)
 app.include_router(router)
+# 直接注册 Streamable HTTP MCP 路由（同时兼容 POST /mcp 与 POST /api/mcp，零 307 重定向）
+app.router.routes.append(Route("/mcp", endpoint=mcp_streamable_http_endpoint, methods=["GET", "POST", "DELETE"]))
+app.router.routes.append(Route("/api/mcp", endpoint=mcp_streamable_http_endpoint, methods=["GET", "POST", "DELETE"]))
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 if WEB_DIR.exists():
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
