@@ -1,22 +1,36 @@
-"""DeepSeek + Agent Harness 核心执行引擎（多轮工具编排、高危控机审批闭环、本地直连降级）。"""
+"""DeepSeek + Agent Harness 核心执行引擎（指令账本、多轮编排、实时插队 Steer、优雅中止与高危审批闭环）。"""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 from .config import AIConfig, CONFIG_PATH, load_ai_config, resolve_chat_endpoint
-from .session_store import AISessionStore, DEFAULT_SESSIONS_DB
+from .session_store import AISessionStore, DEFAULT_SESSIONS_DB, normalize_client_id
 from .tools_bridge import (
-    UI_NAVIGATE_TOOL_NAME,
     build_openai_tools,
     compact_json_for_llm,
     invoke_harness_tool,
 )
+
+# 共享高并发异步 HTTP 连接池（支持 ≥50 人同时流式调用 DeepSeek API 零排队阻塞）
+_SHARED_HTTP_LIMITS = httpx.Limits(max_connections=200, max_keepalive_connections=100, keepalive_expiry=30.0)
+_shared_http_client: httpx.AsyncClient | None = None
+
+
+def _get_shared_http_client() -> httpx.AsyncClient:
+    global _shared_http_client
+    if _shared_http_client is None or _shared_http_client.is_closed:
+        _shared_http_client = httpx.AsyncClient(limits=_SHARED_HTTP_LIMITS)
+    return _shared_http_client
 
 # 内置实用场景 Playbook 定义（前端快捷胶囊与本地直连模式共用）
 QUICK_PLAYBOOKS: list[dict[str, str]] = [
@@ -81,8 +95,30 @@ SYSTEM_PROMPT_BASE = """你是「南极秦岭站高比例新能源微电网三�
 2. 严守工程表达：回复简洁、专业、高密度，优先使用紧凑 Markdown 表格和短要点，不写客套话或冗长说教；数值带明确单位（kW / kWh / L / kg / %）。
 3. 隔离压测优先：当用户要求调参试算、风电骤降/暴雪压测或对比实验时，必须先用 `schedule_mode_clone` 克隆隔离计算模式再修改和求解，绝不擅自覆盖生产默认模式。
 4. 高危控机安全边界：涉及模块控制（发布/暂停/回退）、重置默认、删除模式、覆写模型或全层级同步等 5 类高危工具时，Harness 会自动拦截并弹出人工审批卡片，你只需客观说明影响范围，绝不可催促或绕过确认。
-5. 界面协同联动：在给出核心分析或求解结果后，适时调用 `schedule_ui_navigate`（通常 `auto_open=false`）附上 1–2 个直达按钮（如打开周前评价对比页 `weekly/output?view=compare` 或对应大屏），仅在用户明确说“帮我打开/切到某页”时将 `auto_open=true`。
+5. 实时响应补充/修正指令：若执行过程中收到标注【运行中插入补充/修正】的用户消息，必须立即采纳并在当前结论中落实。
+6. 界面协同联动：在给出核心分析或求解结果后，适时调用 `schedule_ui_navigate`（通常 `auto_open=false`）附上 1–2 个直达按钮（如打开周前评价对比页 `weekly/output?view=compare` 或对应大屏），仅在用户明确说“帮我打开/切到某页”时将 `auto_open=true`。
 """
+
+
+@dataclass
+class ActiveRunControl:
+    """运行中指令的实时控制句柄（按 client_id + run_id 双键隔离，支持 Steer 与 Cancel）。"""
+
+    run_id: str
+    session_id: str
+    client_id: str = "default"
+    started_at: float = field(default_factory=time.perf_counter)
+    cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
+    steer_queue: list[dict[str, Any]] = field(default_factory=list)
+    applied_steers: list[dict[str, Any]] = field(default_factory=list)
+    steps: list[dict[str, Any]] = field(default_factory=list)
+    ui_actions: list[dict[str, Any]] = field(default_factory=list)
+    reasoning_parts: list[str] = field(default_factory=list)
+    content_parts: list[str] = field(default_factory=list)
+
+
+def _now_hhmmss() -> str:
+    return datetime.now().strftime("%H:%M:%S")
 
 
 def _build_system_prompt(page_context: dict[str, Any] | None) -> str:
@@ -111,7 +147,6 @@ def _history_to_openai_messages(
 ) -> list[dict[str, Any]]:
     """将数据库历史消息清洗为合法的 OpenAI messages 序列（确保 tool_calls 与 tool 严格成对）。"""
     recent = history[-max_messages:] if len(history) > max_messages else list(history)
-    # 丢弃开头残留的孤立 tool 消息
     while recent and recent[0].get("role") == "tool":
         recent.pop(0)
 
@@ -121,7 +156,6 @@ def _history_to_openai_messages(
     for row in recent:
         role = row.get("role")
         if role == "user":
-            # 若之前存在未闭合的 tool_calls，先收尾避免 400
             if pending_tool_ids:
                 for tid in sorted(pending_tool_ids):
                     messages.append(
@@ -203,33 +237,32 @@ async def default_deepseek_streamer(
         "Accept": "text/event-stream",
     }
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(cfg.timeout_seconds, connect=15.0)) as client:
-        async with client.stream("POST", endpoint, headers=headers, json=payload) as resp:
-            if resp.status_code != 200:
-                raw_err = (await resp.aread()).decode("utf-8", errors="replace")
-                err_msg = raw_err[:320]
-                try:
-                    err_obj = json.loads(raw_err)
-                    err_msg = (err_obj.get("error") or {}).get("message") or err_msg
-                except Exception:
-                    pass
-                raise RuntimeError(f"DeepSeek API HTTP {resp.status_code}: {err_msg}")
+    client = _get_shared_http_client()
+    req_timeout = httpx.Timeout(cfg.timeout_seconds, connect=15.0)
+    async with client.stream("POST", endpoint, headers=headers, json=payload, timeout=req_timeout) as resp:
+        if resp.status_code != 200:
+            raw_err = (await resp.aread()).decode("utf-8", errors="replace")
+            err_msg = raw_err[:320]
+            try:
+                err_obj = json.loads(raw_err)
+                err_msg = (err_obj.get("error") or {}).get("message") or err_msg
+            except Exception:
+                pass
+            raise RuntimeError(f"DeepSeek API HTTP {resp.status_code}: {err_msg}")
 
-            async for line in resp.aiter_lines():
-                if not line:
-                    continue
-                if not line.startswith("data:"):
-                    continue
-                chunk_str = line[5:].strip()
-                if not chunk_str:
-                    continue
-                if chunk_str == "[DONE]":
-                    break
-                try:
-                    chunk = json.loads(chunk_str)
-                except Exception:
-                    continue
-                yield chunk
+        async for line in resp.aiter_lines():
+            if not line or not line.startswith("data:"):
+                continue
+            chunk_str = line[5:].strip()
+            if not chunk_str:
+                continue
+            if chunk_str == "[DONE]":
+                break
+            try:
+                chunk = json.loads(chunk_str)
+            except Exception:
+                continue
+            yield chunk
 
 
 LLMStreamer = Callable[
@@ -239,7 +272,7 @@ LLMStreamer = Callable[
 
 
 class AgentHarness:
-    """秦岭站调度智能体 Harness：统筹 DeepSeek 流式推理、23+1 工具编排、高危审批与本地直连模式。"""
+    """秦岭站调度智能体 Harness：统筹 DeepSeek 流式推理、23+1 工具编排、实时插队、优雅中止与高危审批。"""
 
     def __init__(
         self,
@@ -251,6 +284,7 @@ class AgentHarness:
         self.sessions = session_store or AISessionStore(DEFAULT_SESSIONS_DB)
         self.config_path = config_path
         self._llm_streamer = llm_streamer or default_deepseek_streamer
+        self._active_runs: dict[str, ActiveRunControl] = {}
 
     def _effective_config(self, model_override: str | None = None) -> AIConfig:
         cfg = load_ai_config(self.config_path)
@@ -258,16 +292,134 @@ class AgentHarness:
             cfg = cfg.model_copy(update={"model": model_override.strip()})
         return cfg
 
+    # =========================================================================
+    # 运行中实时控制：插队注入（Steer）与优雅中止（Cancel）
+    # =========================================================================
+
+    def steer_run(self, run_id: str, text: str, *, client_id: str = "default") -> dict[str, Any]:
+        """向本人的运行中指令实时注入补充/修正指令（严格校验 client_id 防越权串台）。"""
+        cid = normalize_client_id(client_id)
+        clean = (text or "").strip()
+        if not clean:
+            return {"injected": False, "detail": "插入内容不能为空"}
+        ctrl = self._active_runs.get(run_id)
+        if ctrl is None or ctrl.client_id != cid:
+            return {"injected": False, "run_id": run_id, "detail": "目标指令未在运行中或无权操作"}
+        entry = {
+            "text": clean,
+            "status": "injected",
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "time": _now_hhmmss(),
+        }
+        ctrl.steer_queue.append(entry)
+        ctrl.applied_steers.append(entry)
+        self.sessions.update_run(run_id, steers=ctrl.applied_steers)
+        return {"injected": True, "run_id": run_id, "steer": entry, "steer_count": len(ctrl.applied_steers)}
+
+    def cancel_run(self, run_id: str | None = None, *, client_id: str = "default") -> dict[str, Any]:
+        """优雅中止当前 client_id 名下指定（或全部）运行中指令，绝不干扰其他在线用户。"""
+        cid = normalize_client_id(client_id)
+        cancelled: list[str] = []
+        if run_id:
+            ctrl = self._active_runs.get(run_id)
+            if ctrl and ctrl.client_id == cid:
+                ctrl.cancel_event.set()
+                cancelled.append(run_id)
+            else:
+                row = self.sessions.get_run(run_id, client_id=cid)
+                if row and row.get("status") == "working":
+                    self.sessions.update_run(run_id, status="cancelled")
+                    cancelled.append(run_id)
+        else:
+            for rid, ctrl in list(self._active_runs.items()):
+                if ctrl.client_id == cid:
+                    ctrl.cancel_event.set()
+                    cancelled.append(rid)
+        return {"cancelled": bool(cancelled), "cancelled_run_ids": cancelled}
+
+    def active_status(self, client_id: str = "default") -> dict[str, Any]:
+        """返回全站并发活跃任务数与当前客户端活跃任务数。"""
+        cid = normalize_client_id(client_id)
+        all_active = list(self._active_runs.values())
+        own_active = [c.run_id for c in all_active if c.client_id == cid]
+        active_clients = {c.client_id for c in all_active}
+        return {
+            "client_id": cid,
+            "client_active_runs": own_active,
+            "total_active_runs": len(all_active),
+            "active_client_count": len(active_clients),
+            "max_supported_concurrency": 64,
+        }
+
+    def _drain_pending_steers(self, ctrl: ActiveRunControl) -> list[dict[str, Any]]:
+        """把等待注入的补充指令正式落入会话消息流，并返回需要推送给前端的事件。"""
+        if not ctrl.steer_queue:
+            return []
+        drained = list(ctrl.steer_queue)
+        ctrl.steer_queue.clear()
+        events: list[dict[str, Any]] = []
+        for entry in drained:
+            self.sessions.append_message(
+                ctrl.session_id,
+                "user",
+                f"【运行中插入补充/修正】{entry['text']}",
+                run_id=ctrl.run_id,
+                meta={"steer": True},
+            )
+            step_item = {
+                "time": entry.get("time") or _now_hhmmss(),
+                "kind": "steer",
+                "text": f"↳ 已注入补充指令：{entry['text']}",
+                "ok": True,
+            }
+            ctrl.steps.append(step_item)
+            events.append({"event": "steer_applied", "run_id": ctrl.run_id, "steer": entry})
+        self.sessions.update_run(ctrl.run_id, steers=ctrl.applied_steers, steps=ctrl.steps)
+        return events
+
+    def _finalize_run(
+        self,
+        ctrl: ActiveRunControl,
+        *,
+        status: str,
+        reply: str = "",
+        usage: dict[str, Any] | None = None,
+        error: str = "",
+    ) -> None:
+        elapsed_ms = round((time.perf_counter() - ctrl.started_at) * 1000.0, 1)
+        if status == "done" and ctrl.applied_steers:
+            for st in ctrl.applied_steers:
+                st["status"] = "done"
+        self.sessions.update_run(
+            ctrl.run_id,
+            status=status,
+            steers=ctrl.applied_steers,
+            steps=ctrl.steps,
+            reasoning="".join(ctrl.reasoning_parts),
+            reply=reply or "".join(ctrl.content_parts),
+            ui_actions=ctrl.ui_actions,
+            usage=usage or {},
+            error=error,
+            elapsed_ms=elapsed_ms,
+        )
+
+    # =========================================================================
+    # 主流式执行入口
+    # =========================================================================
+
     async def run_chat_stream(
         self,
         *,
         session_id: str | None,
         message: str,
+        client_id: str = "default",
         model: str | None = None,
         page_context: dict[str, Any] | None = None,
         playbook_id: str | None = None,
+        display_title: str | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
-        """执行一轮完整的流式对话与多步工具编排。"""
+        """执行一轮完整的指令流式推理与多步工具编排（严格按 client_id 隔离）。"""
+        cid = normalize_client_id(client_id)
         cfg = self._effective_config(model)
         clean_msg = (message or "").strip()
         if not clean_msg:
@@ -278,40 +430,63 @@ class AgentHarness:
             (pb["label_zh"] for pb in QUICK_PLAYBOOKS if playbook_id and pb["id"] == playbook_id),
             None,
         )
-        first_title = (pb_title or clean_msg.replace("\n", " "))[:36]
-        sess = self.sessions.ensure_session(session_id, model=cfg.model, title=first_title)
+        first_title = (display_title or pb_title or clean_msg.replace("\n", " "))[:48]
+        sess = self.sessions.ensure_session(session_id, model=cfg.model, title=first_title, client_id=cid)
         sid = sess["session_id"]
         if sess.get("title") in ("新对话", "") and first_title:
             self.sessions.touch_session(sid, title=first_title, model=cfg.model)
         else:
             self.sessions.touch_session(sid, model=cfg.model)
 
-        self.sessions.append_message(sid, "user", clean_msg, meta={"page_context": page_context or {}})
+        mode = "deepseek" if cfg.api_key else "local_harness"
+        run_rec = self.sessions.create_run(
+            session_id=sid,
+            client_id=cid,
+            prompt=clean_msg,
+            display_title=first_title,
+            model=cfg.model,
+            mode=mode,
+        )
+        rid = run_rec["run_id"]
+        ctrl = ActiveRunControl(run_id=rid, session_id=sid, client_id=cid)
+        self._active_runs[rid] = ctrl
+
+        self.sessions.append_message(
+            sid,
+            "user",
+            clean_msg,
+            run_id=rid,
+            meta={"page_context": page_context or {}, "display_title": first_title, "client_id": cid},
+        )
         yield {
             "event": "session",
             "session_id": sid,
-            "title": first_title if sess.get("title") in ("新对话", "") else sess["title"],
+            "client_id": cid,
+            "run_id": rid,
+            "title": first_title,
             "model": cfg.model,
-            "mode": "deepseek" if cfg.api_key else "local_harness",
+            "mode": mode,
         }
 
-        # 未配置 DeepSeek API Key 时，走本地实用 Harness 工具直连模式，保证弹窗立即可用
-        if not cfg.api_key:
-            async for ev in self._run_local_harness_stream(
-                session_id=sid,
-                message=clean_msg,
-                playbook_id=playbook_id,
+        try:
+            if not cfg.api_key:
+                async for ev in self._run_local_harness_stream(
+                    ctrl=ctrl,
+                    message=clean_msg,
+                    playbook_id=playbook_id,
+                    page_context=page_context,
+                ):
+                    yield ev
+                return
+
+            async for ev in self._run_deepseek_loop(
+                ctrl=ctrl,
+                cfg=cfg,
                 page_context=page_context,
             ):
                 yield ev
-            return
-
-        async for ev in self._run_deepseek_loop(
-            session_id=sid,
-            cfg=cfg,
-            page_context=page_context,
-        ):
-            yield ev
+        finally:
+            self._active_runs.pop(rid, None)
 
     async def resume_approval_stream(
         self,
@@ -319,13 +494,15 @@ class AgentHarness:
         session_id: str,
         approval_id: str,
         approved: bool,
+        client_id: str = "default",
         model: str | None = None,
         page_context: dict[str, Any] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
-        """人工点击高危操作审批卡片后，执行或取消该高危工具并续跑 Agent Harness。"""
-        pending = self.sessions.get_pending_approval(approval_id)
+        """人工点击高危操作审批卡片后，执行或取消该高危工具并续跑 Agent Harness（强校验 client_id 归属）。"""
+        cid = normalize_client_id(client_id)
+        pending = self.sessions.get_pending_approval(approval_id, client_id=cid)
         if not pending or pending.get("session_id") != session_id:
-            yield {"event": "error", "detail": f"未找到对应的审批记录: {approval_id}"}
+            yield {"event": "error", "detail": f"未找到对应的审批记录或无权操作: {approval_id}"}
             return
         if pending.get("status") != "pending":
             yield {"event": "error", "detail": f"审批记录 {approval_id} 已处理（{pending.get('status')}）"}
@@ -337,116 +514,162 @@ class AgentHarness:
         saved_ctx = dict(pending.get("context") or {})
         effective_ctx = page_context or saved_ctx
         cfg = self._effective_config(model)
+        rid = pending.get("run_id") or f"run-{approval_id[-8:]}"
 
-        if not approved:
-            self.sessions.resolve_approval(approval_id, "rejected")
-            cancel_payload = {
-                "status": "cancelled_by_user",
+        existing_run = self.sessions.get_run(rid, client_id=cid)
+        ctrl = ActiveRunControl(
+            run_id=rid,
+            session_id=session_id,
+            client_id=cid,
+            applied_steers=list((existing_run or {}).get("steers") or []),
+            steps=list((existing_run or {}).get("steps") or []),
+            ui_actions=list((existing_run or {}).get("ui_actions") or []),
+            reasoning_parts=[(existing_run or {}).get("reasoning") or ""],
+            content_parts=[(existing_run or {}).get("reply") or ""],
+        )
+        self._active_runs[rid] = ctrl
+        if existing_run:
+            self.sessions.update_run(rid, status="working")
+
+        try:
+            if not approved:
+                self.sessions.resolve_approval(approval_id, "rejected")
+                cancel_payload = {
+                    "status": "cancelled_by_user",
+                    "tool": tool_name,
+                    "target": pending.get("target") or tool_name,
+                    "message": "值班工程师已取消本次高危操作，系统状态保持不变。",
+                }
+                self.sessions.append_message(
+                    session_id,
+                    "tool",
+                    json.dumps(cancel_payload, ensure_ascii=False),
+                    run_id=rid,
+                    tool_call_id=tool_call_id,
+                    tool_name=tool_name,
+                    meta={"approved": False, "approval_id": approval_id},
+                )
+                yield {
+                    "event": "approval_resolved",
+                    "approval_id": approval_id,
+                    "run_id": rid,
+                    "approved": False,
+                    "tool": tool_name,
+                    "summary": "已取消高危操作",
+                }
+                cancel_text = f"已取消高危操作 `{tool_name}`（目标：`{pending.get('target') or '—'}`），当前运行状态未作任何变更。"
+                ctrl.content_parts.append(cancel_text)
+                self.sessions.append_message(session_id, "assistant", cancel_text, run_id=rid)
+                self._finalize_run(ctrl, status="cancelled", reply=cancel_text)
+                yield {"event": "delta", "content": cancel_text}
+                yield {"event": "done", "session_id": session_id, "run_id": rid, "status": "cancelled"}
+                return
+
+            # 用户已显式确认：解锁 confirm=True 执行高危工具
+            self.sessions.resolve_approval(approval_id, "approved")
+            yield {
+                "event": "tool_start",
+                "step": 1,
+                "run_id": rid,
                 "tool": tool_name,
-                "target": pending.get("target") or tool_name,
-                "message": "值班工程师已取消本次高危操作，系统状态保持不变。",
+                "arguments": {**arguments, "confirm": True},
+                "risk_level": "high_risk_control",
+                "approved": True,
             }
+            result = await invoke_harness_tool(tool_name, arguments, allow_high_risk=True)
+            serialized = compact_json_for_llm(result["data"])
             self.sessions.append_message(
                 session_id,
                 "tool",
-                json.dumps(cancel_payload, ensure_ascii=False),
+                serialized,
+                run_id=rid,
                 tool_call_id=tool_call_id,
                 tool_name=tool_name,
-                meta={"approved": False, "approval_id": approval_id},
+                meta={
+                    "approved": True,
+                    "approval_id": approval_id,
+                    "elapsed_ms": result["elapsed_ms"],
+                    "ok": result["ok"],
+                    "summary": result["summary"],
+                },
             )
+            ctrl.steps.append(
+                {
+                    "time": _now_hhmmss(),
+                    "tool": tool_name,
+                    "text": result["summary"],
+                    "ok": result["ok"],
+                    "elapsed_ms": result["elapsed_ms"],
+                }
+            )
+            yield {
+                "event": "tool_result",
+                "step": 1,
+                "run_id": rid,
+                "tool": tool_name,
+                "ok": result["ok"],
+                "risk_level": "high_risk_control",
+                "elapsed_ms": result["elapsed_ms"],
+                "summary": result["summary"],
+            }
             yield {
                 "event": "approval_resolved",
                 "approval_id": approval_id,
-                "approved": False,
-                "tool": tool_name,
-                "summary": "已取消高危操作",
-            }
-            cancel_text = f"已取消高危操作 `{tool_name}`（目标：`{pending.get('target') or '—'}`），当前运行状态未作任何变更。"
-            self.sessions.append_message(session_id, "assistant", cancel_text)
-            yield {"event": "delta", "content": cancel_text}
-            yield {"event": "done", "session_id": session_id, "status": "cancelled"}
-            return
-
-        # 用户已显式确认：解锁 confirm=True 执行高危工具
-        self.sessions.resolve_approval(approval_id, "approved")
-        yield {
-            "event": "tool_start",
-            "step": 1,
-            "tool": tool_name,
-            "arguments": {**arguments, "confirm": True},
-            "risk_level": "high_risk_control",
-            "approved": True,
-        }
-        result = await invoke_harness_tool(tool_name, arguments, allow_high_risk=True)
-        serialized = compact_json_for_llm(result["data"])
-        self.sessions.append_message(
-            session_id,
-            "tool",
-            serialized,
-            tool_call_id=tool_call_id,
-            tool_name=tool_name,
-            meta={
+                "run_id": rid,
                 "approved": True,
-                "approval_id": approval_id,
-                "elapsed_ms": result["elapsed_ms"],
+                "tool": tool_name,
                 "ok": result["ok"],
                 "summary": result["summary"],
-            },
-        )
-        yield {
-            "event": "tool_result",
-            "step": 1,
-            "tool": tool_name,
-            "ok": result["ok"],
-            "risk_level": "high_risk_control",
-            "elapsed_ms": result["elapsed_ms"],
-            "summary": result["summary"],
-        }
-        yield {
-            "event": "approval_resolved",
-            "approval_id": approval_id,
-            "approved": True,
-            "tool": tool_name,
-            "ok": result["ok"],
-            "summary": result["summary"],
-        }
-        # 高危写操作执行完成后通知前端刷新当前视图数据
-        yield {
-            "event": "ui_action",
-            "action": {"type": "navigate", "target": "refresh", "label": "刷新当前视图", "auto_open": True},
-        }
+            }
+            refresh_act = {"type": "navigate", "target": "refresh", "label": "刷新当前视图", "auto_open": True}
+            ctrl.ui_actions.append(refresh_act)
+            yield {"event": "ui_action", "action": refresh_act}
 
-        if not cfg.api_key:
-            done_text = f"已按人工确认执行 `{tool_name}`：{result['summary']}。"
-            self.sessions.append_message(session_id, "assistant", done_text)
-            yield {"event": "delta", "content": done_text}
-            yield {"event": "done", "session_id": session_id, "status": "completed"}
-            return
+            if not cfg.api_key:
+                done_text = f"已按人工确认执行 `{tool_name}`：{result['summary']}。"
+                ctrl.content_parts.append(done_text)
+                self.sessions.append_message(session_id, "assistant", done_text, run_id=rid)
+                self._finalize_run(ctrl, status="done", reply=done_text)
+                yield {"event": "delta", "content": done_text}
+                yield {"event": "done", "session_id": session_id, "run_id": rid, "status": "completed"}
+                return
 
-        # 续跑 DeepSeek 循环，汇总执行后状态与建议
-        async for ev in self._run_deepseek_loop(
-            session_id=session_id,
-            cfg=cfg,
-            page_context=effective_ctx,
-        ):
-            yield ev
+            async for ev in self._run_deepseek_loop(
+                ctrl=ctrl,
+                cfg=cfg,
+                page_context=effective_ctx,
+            ):
+                yield ev
+        finally:
+            self._active_runs.pop(rid, None)
 
     async def _run_deepseek_loop(
         self,
         *,
-        session_id: str,
+        ctrl: ActiveRunControl,
         cfg: AIConfig,
         page_context: dict[str, Any] | None,
     ) -> AsyncIterator[dict[str, Any]]:
-        """标准多轮 ReAct / Tool-Use Harness 循环。"""
+        """标准多轮 ReAct / Tool-Use Harness 循环（支持每步前实时注入 Steer 与响应 Cancel）。"""
         openai_tools, tool_meta = await build_openai_tools()
         system_prompt = _build_system_prompt(page_context)
         total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        sid = ctrl.session_id
+        rid = ctrl.run_id
 
         for step in range(1, cfg.max_steps + 1):
-            history = self.sessions.get_messages(session_id)
+            if ctrl.cancel_event.is_set():
+                self._finalize_run(ctrl, status="cancelled", usage=total_usage)
+                yield {"event": "done", "session_id": sid, "run_id": rid, "status": "cancelled", "steps": step, "usage": total_usage}
+                return
+
+            # 每步开始前消费运行中插入的补充/修正指令
+            for steer_ev in self._drain_pending_steers(ctrl):
+                yield steer_ev
+
+            history = self.sessions.get_messages(sid)
             messages = _history_to_openai_messages(history, system_prompt)
-            yield {"event": "step_start", "step": step, "max_steps": cfg.max_steps, "model": cfg.model}
+            yield {"event": "step_start", "run_id": rid, "step": step, "max_steps": cfg.max_steps, "model": cfg.model}
 
             content_parts: list[str] = []
             reasoning_parts: list[str] = []
@@ -454,6 +677,10 @@ class AgentHarness:
 
             try:
                 async for chunk in self._llm_streamer(cfg, messages, openai_tools):
+                    if ctrl.cancel_event.is_set():
+                        self._finalize_run(ctrl, status="cancelled", usage=total_usage)
+                        yield {"event": "done", "session_id": sid, "run_id": rid, "status": "cancelled", "steps": step, "usage": total_usage}
+                        return
                     usage = chunk.get("usage")
                     if isinstance(usage, dict):
                         for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
@@ -467,11 +694,13 @@ class AgentHarness:
                     rc = delta.get("reasoning_content")
                     if rc:
                         reasoning_parts.append(rc)
+                        ctrl.reasoning_parts.append(rc)
                         yield {"event": "reasoning_delta", "content": rc, "step": step}
 
                     txt = delta.get("content")
                     if txt:
                         content_parts.append(txt)
+                        ctrl.content_parts.append(txt)
                         yield {"event": "delta", "content": txt, "step": step}
 
                     tcs = delta.get("tool_calls") or []
@@ -494,7 +723,8 @@ class AgentHarness:
                             slot["function"]["arguments"] += fn["arguments"]
             except Exception as exc:
                 err_text = str(exc)
-                yield {"event": "error", "detail": err_text, "step": step}
+                self._finalize_run(ctrl, status="error", error=err_text, usage=total_usage)
+                yield {"event": "error", "run_id": rid, "detail": err_text, "step": step}
                 return
 
             full_content = "".join(content_parts)
@@ -503,26 +733,32 @@ class AgentHarness:
 
             if not ordered_tool_calls:
                 self.sessions.append_message(
-                    session_id,
+                    sid,
                     "assistant",
                     full_content,
+                    run_id=rid,
                     reasoning=full_reasoning,
                     meta={"model": cfg.model, "steps": step, "usage": total_usage},
                 )
+                # 若本轮收尾期间又有新插入的补充指令，追加一轮响应以确保落实！
+                if ctrl.steer_queue and step < cfg.max_steps:
+                    continue
+                self._finalize_run(ctrl, status="done", usage=total_usage)
                 yield {
                     "event": "done",
-                    "session_id": session_id,
+                    "session_id": sid,
+                    "run_id": rid,
                     "status": "completed",
                     "steps": step,
                     "usage": total_usage,
                 }
                 return
 
-            # 持久化带 tool_calls 的 assistant 中间消息
             self.sessions.append_message(
-                session_id,
+                sid,
                 "assistant",
                 full_content,
+                run_id=rid,
                 reasoning=full_reasoning,
                 tool_calls=ordered_tool_calls,
                 meta={"model": cfg.model, "step": step},
@@ -530,6 +766,11 @@ class AgentHarness:
 
             paused_for_approval = False
             for tc_idx, tc in enumerate(ordered_tool_calls):
+                if ctrl.cancel_event.is_set():
+                    self._finalize_run(ctrl, status="cancelled", usage=total_usage)
+                    yield {"event": "done", "session_id": sid, "run_id": rid, "status": "cancelled", "steps": step, "usage": total_usage}
+                    return
+
                 tc_id = tc["id"]
                 t_name = tc["function"]["name"]
                 t_args = _safe_parse_json_args(tc["function"].get("arguments") or "")
@@ -538,13 +779,13 @@ class AgentHarness:
 
                 yield {
                     "event": "tool_start",
+                    "run_id": rid,
                     "step": step,
                     "tool": t_name,
                     "arguments": t_args,
                     "risk_level": risk_level,
                 }
 
-                # 统一经由安全桥接执行（默认 allow_high_risk=False，强制拦截高危控机）
                 res = await invoke_harness_tool(t_name, t_args, allow_high_risk=False)
 
                 if res.get("requires_approval"):
@@ -552,7 +793,9 @@ class AgentHarness:
                     target = str(data.get("target") or t_name)
                     impact = str(data.get("impact") or "高危写/控机操作，将修改站区配置或调度控制状态。")
                     approval = self.sessions.create_pending_approval(
-                        session_id=session_id,
+                        session_id=sid,
+                        client_id=ctrl.client_id,
+                        run_id=rid,
                         tool_call_id=tc_id,
                         tool_name=t_name,
                         arguments=t_args,
@@ -560,22 +803,33 @@ class AgentHarness:
                         impact=impact,
                         context=page_context,
                     )
-                    # 若同批次中后面还有其他未执行的 tool_calls，写入 deferred 占位以保持 OpenAI 消息配对合法
                     for rest_tc in ordered_tool_calls[tc_idx + 1 :]:
                         self.sessions.append_message(
-                            session_id,
+                            sid,
                             "tool",
                             json.dumps(
                                 {"status": "deferred_pending_approval", "message": "等待前置高危操作人工审批"},
                                 ensure_ascii=False,
                             ),
+                            run_id=rid,
                             tool_call_id=rest_tc["id"],
                             tool_name=rest_tc["function"]["name"],
                         )
+                    ctrl.steps.append(
+                        {
+                            "time": _now_hhmmss(),
+                            "tool": t_name,
+                            "text": f"待人工确认：{target}",
+                            "ok": False,
+                            "elapsed_ms": res["elapsed_ms"],
+                        }
+                    )
+                    self._finalize_run(ctrl, status="awaiting_approval", usage=total_usage)
                     yield {
                         "event": "approval_required",
                         "approval_id": approval["approval_id"],
-                        "session_id": session_id,
+                        "session_id": sid,
+                        "run_id": rid,
                         "tool": t_name,
                         "arguments": t_args,
                         "target": target,
@@ -583,7 +837,8 @@ class AgentHarness:
                     }
                     yield {
                         "event": "done",
-                        "session_id": session_id,
+                        "session_id": sid,
+                        "run_id": rid,
                         "status": "awaiting_approval",
                         "approval_id": approval["approval_id"],
                         "steps": step,
@@ -592,11 +847,11 @@ class AgentHarness:
                     paused_for_approval = True
                     break
 
-                # 普通工具或 UI 导航动作落盘并推送结果
                 self.sessions.append_message(
-                    session_id,
+                    sid,
                     "tool",
                     compact_json_for_llm(res["data"]),
+                    run_id=rid,
                     tool_call_id=tc_id,
                     tool_name=t_name,
                     meta={
@@ -606,8 +861,19 @@ class AgentHarness:
                         "summary": res["summary"],
                     },
                 )
+                ctrl.steps.append(
+                    {
+                        "time": _now_hhmmss(),
+                        "tool": t_name,
+                        "text": res["summary"],
+                        "ok": res["ok"],
+                        "elapsed_ms": res["elapsed_ms"],
+                    }
+                )
+                self.sessions.update_run(rid, steps=ctrl.steps)
                 yield {
                     "event": "tool_result",
+                    "run_id": rid,
                     "step": step,
                     "tool": t_name,
                     "ok": res["ok"],
@@ -616,26 +882,30 @@ class AgentHarness:
                     "summary": res["summary"],
                 }
                 if res.get("ui_action"):
+                    ctrl.ui_actions.append(res["ui_action"])
                     yield {"event": "ui_action", "action": res["ui_action"]}
 
             if paused_for_approval:
                 return
 
-        # 达到最大步数保护，输出收敛提示
         limit_msg = f"已达到 Harness 单轮最大工具步数上限（{cfg.max_steps} 步），以上为已完成步骤的数据结果；如需继续深入请补充指令。"
-        self.sessions.append_message(session_id, "assistant", limit_msg, meta={"limit_reached": True})
+        ctrl.content_parts.append(limit_msg)
+        self.sessions.append_message(sid, "assistant", limit_msg, run_id=rid, meta={"limit_reached": True})
+        self._finalize_run(ctrl, status="done", usage=total_usage)
         yield {"event": "delta", "content": limit_msg}
-        yield {"event": "done", "session_id": session_id, "status": "max_steps_reached", "steps": cfg.max_steps, "usage": total_usage}
+        yield {"event": "done", "session_id": sid, "run_id": rid, "status": "max_steps_reached", "steps": cfg.max_steps, "usage": total_usage}
 
     async def _run_local_harness_stream(
         self,
         *,
-        session_id: str,
+        ctrl: ActiveRunControl,
         message: str,
         playbook_id: str | None,
         page_context: dict[str, Any] | None,
     ) -> AsyncIterator[dict[str, Any]]:
         """未配置 DeepSeek API Key 时的本地实用直连模式：自动调度真实 MCP 工具返回结构化真源报告。"""
+        sid = ctrl.session_id
+        rid = ctrl.run_id
         lower = message.lower()
         chosen = playbook_id or ""
         if not chosen:
@@ -652,24 +922,28 @@ class AgentHarness:
 
         ui_actions: list[dict[str, Any]] = []
 
-        async def _call(tool_name: str, args: dict[str, Any] | None = None, step_no: int = 1):
-            yield {
-                "event": "tool_start",
-                "step": step_no,
-                "tool": tool_name,
-                "arguments": args or {},
-                "risk_level": "read_only",
-            }
+        async def _exec_step(step_no: int, tool_name: str, args: dict[str, Any]):
+            r = await invoke_harness_tool(tool_name, args)
+            ctrl.steps.append(
+                {
+                    "time": _now_hhmmss(),
+                    "tool": tool_name,
+                    "text": r["summary"],
+                    "ok": r["ok"],
+                    "elapsed_ms": r["elapsed_ms"],
+                }
+            )
+            self.sessions.update_run(rid, steps=ctrl.steps)
+            return r
 
-        # 逐步调用真实工具并拼装高密度 Markdown 报告
         if chosen == "datasource_check":
-            yield {"event": "tool_start", "step": 1, "tool": "schedule_datasources_status", "arguments": {}, "risk_level": "read_only"}
-            ds = await invoke_harness_tool("schedule_datasources_status", {})
-            yield {"event": "tool_result", "step": 1, "tool": "schedule_datasources_status", "ok": ds["ok"], "risk_level": "read_only", "elapsed_ms": ds["elapsed_ms"], "summary": ds["summary"]}
+            yield {"event": "tool_start", "run_id": rid, "step": 1, "tool": "schedule_datasources_status", "arguments": {}, "risk_level": "read_only"}
+            ds = await _exec_step(1, "schedule_datasources_status", {})
+            yield {"event": "tool_result", "run_id": rid, "step": 1, "tool": "schedule_datasources_status", "ok": ds["ok"], "risk_level": "read_only", "elapsed_ms": ds["elapsed_ms"], "summary": ds["summary"]}
 
-            yield {"event": "tool_start", "step": 2, "tool": "schedule_system_overview", "arguments": {}, "risk_level": "read_only"}
-            ov = await invoke_harness_tool("schedule_system_overview", {})
-            yield {"event": "tool_result", "step": 2, "tool": "schedule_system_overview", "ok": ov["ok"], "risk_level": "read_only", "elapsed_ms": ov["elapsed_ms"], "summary": ov["summary"]}
+            yield {"event": "tool_start", "run_id": rid, "step": 2, "tool": "schedule_system_overview", "arguments": {}, "risk_level": "read_only"}
+            ov = await _exec_step(2, "schedule_system_overview", {})
+            yield {"event": "tool_result", "run_id": rid, "step": 2, "tool": "schedule_system_overview", "ok": ov["ok"], "risk_level": "read_only", "elapsed_ms": ov["elapsed_ms"], "summary": ov["summary"]}
 
             report = _format_datasource_report(ds["data"], ov["data"])
             ui_actions.append({"type": "navigate", "target": "home", "label": "返回系统首页", "auto_open": False})
@@ -677,31 +951,35 @@ class AgentHarness:
         elif chosen == "diesel_compare":
             comp_map: dict[str, Any] = {}
             for idx, mod in enumerate(("weekly", "daily", "intraday"), start=1):
-                yield {"event": "tool_start", "step": idx, "tool": "schedule_mode_compare", "arguments": {"module": mod}, "risk_level": "read_only"}
-                r = await invoke_harness_tool("schedule_mode_compare", {"module": mod})
-                yield {"event": "tool_result", "step": idx, "tool": "schedule_mode_compare", "ok": r["ok"], "risk_level": "read_only", "elapsed_ms": r["elapsed_ms"], "summary": r["summary"]}
+                if ctrl.cancel_event.is_set():
+                    self._finalize_run(ctrl, status="cancelled")
+                    yield {"event": "done", "session_id": sid, "run_id": rid, "status": "cancelled"}
+                    return
+                yield {"event": "tool_start", "run_id": rid, "step": idx, "tool": "schedule_mode_compare", "arguments": {"module": mod}, "risk_level": "read_only"}
+                r = await _exec_step(idx, "schedule_mode_compare", {"module": mod})
+                yield {"event": "tool_result", "run_id": rid, "step": idx, "tool": "schedule_mode_compare", "ok": r["ok"], "risk_level": "read_only", "elapsed_ms": r["elapsed_ms"], "summary": r["summary"]}
                 comp_map[mod] = r["data"]
             report = _format_compare_report(comp_map)
             ui_actions.append({"type": "navigate", "target": "weekly/output?view=compare", "label": "周前评价对比", "auto_open": False})
             ui_actions.append({"type": "navigate", "target": "daily/output?view=compare", "label": "日前评价对比", "auto_open": False})
 
         elif chosen == "security_diagnosis":
-            yield {"event": "tool_start", "step": 1, "tool": "schedule_system_overview", "arguments": {}, "risk_level": "read_only"}
-            ov = await invoke_harness_tool("schedule_system_overview", {})
-            yield {"event": "tool_result", "step": 1, "tool": "schedule_system_overview", "ok": ov["ok"], "risk_level": "read_only", "elapsed_ms": ov["elapsed_ms"], "summary": ov["summary"]}
+            yield {"event": "tool_start", "run_id": rid, "step": 1, "tool": "schedule_system_overview", "arguments": {}, "risk_level": "read_only"}
+            ov = await _exec_step(1, "schedule_system_overview", {})
+            yield {"event": "tool_result", "run_id": rid, "step": 1, "tool": "schedule_system_overview", "ok": ov["ok"], "risk_level": "read_only", "elapsed_ms": ov["elapsed_ms"], "summary": ov["summary"]}
 
-            yield {"event": "tool_start", "step": 2, "tool": "schedule_runtime_state_get", "arguments": {}, "risk_level": "read_only"}
-            rt = await invoke_harness_tool("schedule_runtime_state_get", {})
-            yield {"event": "tool_result", "step": 2, "tool": "schedule_runtime_state_get", "ok": rt["ok"], "risk_level": "read_only", "elapsed_ms": rt["elapsed_ms"], "summary": rt["summary"]}
+            yield {"event": "tool_start", "run_id": rid, "step": 2, "tool": "schedule_runtime_state_get", "arguments": {}, "risk_level": "read_only"}
+            rt = await _exec_step(2, "schedule_runtime_state_get", {})
+            yield {"event": "tool_result", "run_id": rid, "step": 2, "tool": "schedule_runtime_state_get", "ok": rt["ok"], "risk_level": "read_only", "elapsed_ms": rt["elapsed_ms"], "summary": rt["summary"]}
 
             report = _format_security_report(ov["data"], rt["data"])
             ui_actions.append({"type": "navigate", "target": "system", "label": "打开整站大屏", "auto_open": False})
             ui_actions.append({"type": "navigate", "target": "intraday", "label": "打开日内大屏", "auto_open": False})
 
         elif chosen == "blizzard_stress":
-            yield {"event": "tool_start", "step": 1, "tool": "schedule_mode_list", "arguments": {"module": "intraday"}, "risk_level": "read_only"}
-            ml = await invoke_harness_tool("schedule_mode_list", {"module": "intraday"})
-            yield {"event": "tool_result", "step": 1, "tool": "schedule_mode_list", "ok": ml["ok"], "risk_level": "read_only", "elapsed_ms": ml["elapsed_ms"], "summary": ml["summary"]}
+            yield {"event": "tool_start", "run_id": rid, "step": 1, "tool": "schedule_mode_list", "arguments": {"module": "intraday"}, "risk_level": "read_only"}
+            ml = await _exec_step(1, "schedule_mode_list", {"module": "intraday"})
+            yield {"event": "tool_result", "run_id": rid, "step": 1, "tool": "schedule_mode_list", "ok": ml["ok"], "risk_level": "read_only", "elapsed_ms": ml["elapsed_ms"], "summary": ml["summary"]}
 
             modes = (ml["data"].get("modes") or []) if isinstance(ml["data"], dict) else []
             mode_cnt = len(modes)
@@ -714,28 +992,39 @@ class AgentHarness:
             ui_actions.append({"type": "navigate", "target": "intraday/run", "label": "打开日内算法页", "auto_open": False})
 
         else:
-            yield {"event": "tool_start", "step": 1, "tool": "schedule_system_overview", "arguments": {}, "risk_level": "read_only"}
-            ov = await invoke_harness_tool("schedule_system_overview", {})
-            yield {"event": "tool_result", "step": 1, "tool": "schedule_system_overview", "ok": ov["ok"], "risk_level": "read_only", "elapsed_ms": ov["elapsed_ms"], "summary": ov["summary"]}
+            yield {"event": "tool_start", "run_id": rid, "step": 1, "tool": "schedule_system_overview", "arguments": {}, "risk_level": "read_only"}
+            ov = await _exec_step(1, "schedule_system_overview", {})
+            yield {"event": "tool_result", "run_id": rid, "step": 1, "tool": "schedule_system_overview", "ok": ov["ok"], "risk_level": "read_only", "elapsed_ms": ov["elapsed_ms"], "summary": ov["summary"]}
 
-            yield {"event": "tool_start", "step": 2, "tool": "schedule_runtime_state_get", "arguments": {}, "risk_level": "read_only"}
-            rt = await invoke_harness_tool("schedule_runtime_state_get", {})
-            yield {"event": "tool_result", "step": 2, "tool": "schedule_runtime_state_get", "ok": rt["ok"], "risk_level": "read_only", "elapsed_ms": rt["elapsed_ms"], "summary": rt["summary"]}
+            yield {"event": "tool_start", "run_id": rid, "step": 2, "tool": "schedule_runtime_state_get", "arguments": {}, "risk_level": "read_only"}
+            rt = await _exec_step(2, "schedule_runtime_state_get", {})
+            yield {"event": "tool_result", "run_id": rid, "step": 2, "tool": "schedule_runtime_state_get", "ok": rt["ok"], "risk_level": "read_only", "elapsed_ms": rt["elapsed_ms"], "summary": rt["summary"]}
 
             report = _format_briefing_report(ov["data"], rt["data"])
             ui_actions.append({"type": "navigate", "target": "weekly/output?view=compare", "label": "周前评价对比", "auto_open": False})
             ui_actions.append({"type": "navigate", "target": "system", "label": "整站大屏", "auto_open": False})
+
+        # 消费运行中可能插入的补充指令并体现在报告尾部
+        for steer_ev in self._drain_pending_steers(ctrl):
+            yield steer_ev
+        if ctrl.applied_steers:
+            steer_lines = "\n".join(f"- ↳ {s['text']}" for s in ctrl.applied_steers)
+            report += f"\n\n#### 附带补充/修正指令\n{steer_lines}"
 
         report += (
             "\n\n---\n"
             "*本地 Harness 工具直连模式（已读取站区真源数据）。在右上角 **⚙ 配置** 中填写 DeepSeek API Key 即可解锁全自由自然语言推理、自动压测编排与控机审批。*"
         )
 
-        self.sessions.append_message(session_id, "assistant", report, meta={"mode": "local_harness", "playbook": chosen})
+        ctrl.content_parts.append(report)
+        ctrl.ui_actions.extend(ui_actions)
+        self.sessions.append_message(sid, "assistant", report, run_id=rid, meta={"mode": "local_harness", "playbook": chosen})
+        self._finalize_run(ctrl, status="done", reply=report)
+
         yield {"event": "delta", "content": report}
         for act in ui_actions:
             yield {"event": "ui_action", "action": act}
-        yield {"event": "done", "session_id": session_id, "status": "completed", "mode": "local_harness"}
+        yield {"event": "done", "session_id": sid, "run_id": rid, "status": "completed", "mode": "local_harness"}
 
 
 def _fmt_num(val: Any, digits: int = 1, suffix: str = "") -> str:
@@ -765,6 +1054,7 @@ def _format_briefing_report(ov: Any, rt: Any) -> str:
             f"| {_fmt_num(p.get('renewable_utilization_pct'), 1, '%')} | {_fmt_num(p.get('diesel_liters'), 1, ' L')} "
             f"| {_fmt_num(p.get('zero_diesel_ratio_pct'), 1, '%')} | {sec} | {best} |"
         )
+
     rt_state = rt.get("runtime_state") if isinstance(rt.get("runtime_state"), dict) else rt
     soc = None
     bat_map = rt_state.get("battery_soc")
@@ -852,21 +1142,27 @@ def _format_compare_report(comp_map: dict[str, Any]) -> str:
 def _format_datasource_report(ds: Any, ov: Any) -> str:
     ds = ds if isinstance(ds, dict) else {}
     ov = ov if isinstance(ov, dict) else {}
-    dbs = ds.get("databases") or ds.get("sources") or []
+    dbs = ds.get("databases") or ds.get("sources") or ds
     rows = []
     if isinstance(dbs, dict):
         for name, info in dbs.items():
-            info = info if isinstance(info, dict) else {}
+            if not isinstance(info, dict) or ("path" not in info and "exists" not in info):
+                continue
             ok = "在线" if info.get("exists", info.get("ok", True)) else "离线"
-            rows.append(f"| `{name}` | {ok} | {info.get('table_count', info.get('tables', '—'))} | `{info.get('path', '—')}` |")
+            tbls = info.get("tables")
+            tbl_cnt = len(tbls) if isinstance(tbls, list) else info.get("table_count", "—")
+            lbl = info.get("database_label") or info.get("database_name") or name
+            rows.append(f"| `{name}` ({lbl}) | {ok} | {tbl_cnt} | `{info.get('path', '—')}` |")
     elif isinstance(dbs, list):
         for info in dbs:
             if not isinstance(info, dict):
                 continue
             ok = "在线" if info.get("exists", info.get("ok", True)) else "离线"
+            tbls = info.get("tables")
+            tbl_cnt = len(tbls) if isinstance(tbls, list) else info.get("table_count", "—")
             rows.append(
                 f"| `{info.get('key') or info.get('name') or '—'}` | {ok} "
-                f"| {info.get('table_count', '—')} | `{info.get('path', '—')}` |"
+                f"| {tbl_cnt} | `{info.get('path', '—')}` |"
             )
     solvers = ov.get("solvers") or {}
     solver_line = ", ".join(

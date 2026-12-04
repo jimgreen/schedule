@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import json
 from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
 from fastapi.testclient import TestClient
 
 from ai_assistant.config import AIConfig
@@ -290,6 +292,207 @@ def test_ai_deepseek_multi_step_and_high_risk_approval_loop(tmp_path, monkeypatc
             assert res4["approved"] is False
             done4 = next(d for n, d in evs4 if n == "done")
             assert done4["status"] == "cancelled"
+    finally:
+        api_routes.store = orig_store
+        ai_router_mod.harness = orig_harness
+
+
+def test_ai_runs_steer_cancel_and_cross_user_isolation(tmp_path, monkeypatch):
+    """验证运行中实时插入指令（Steer）、跨用户越权防护与历史指令定点删除/清空隔离。"""
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    gates: dict[str, asyncio.Event] = {}
+
+    async def slow_steer_streamer(
+        cfg: AIConfig,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> AsyncIterator[dict[str, Any]]:
+        has_steer = any(
+            m.get("role") == "user" and "【运行中插入补充/修正】" in (m.get("content") or "")
+            for m in messages
+        )
+        if not has_steer:
+            gates["started"].set()
+            await asyncio.wait_for(gates["continue"].wait(), timeout=5.0)
+            yield {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_s1",
+                                    "type": "function",
+                                    "function": {"name": "schedule_runtime_state_get", "arguments": "{}"},
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+            return
+
+        steer_msg = next(
+            m["content"]
+            for m in reversed(messages)
+            if m.get("role") == "user" and "【运行中插入补充/修正】" in (m.get("content") or "")
+        )
+        yield {"choices": [{"delta": {"content": f"已采纳插队要求：{steer_msg}"}}]}
+
+    orig_store, orig_harness, _ = _setup_isolated_env(tmp_path, llm_streamer=slow_steer_streamer)
+    try:
+        async def _run_scenario():
+            gates["started"] = asyncio.Event()
+            gates["continue"] = asyncio.Event()
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                await client.put("/api/ai/config", json={"api_key": "sk-mock-steer", "model": "deepseek-chat"})
+
+                # 用户 B 先留下一条历史记录（测试隔离性）
+                ai_router_mod.harness.sessions.create_run(
+                    session_id=ai_router_mod.harness.sessions.ensure_session(None, "deepseek-chat", "B任务", client_id="user-b")["session_id"],
+                    client_id="user-b",
+                    prompt="用户B的独立任务",
+                    model="deepseek-chat",
+                )
+                b_runs_init = (await client.get("/api/ai/runs", headers={"X-AI-Client-Id": "user-b"})).json()["runs"]
+                assert len(b_runs_init) == 1
+                ai_router_mod.harness.sessions.update_run(b_runs_init[0]["run_id"], status="done", reply="B完成")
+
+                # 用户 A 启动流式任务并在运行中插入补充指令
+                stream_task = asyncio.create_task(
+                    client.post(
+                        "/api/ai/chat/stream",
+                        headers={"X-AI-Client-Id": "user-a"},
+                        json={"message": "检查当前能量初态"},
+                    )
+                )
+                await asyncio.wait_for(gates["started"].wait(), timeout=5.0)
+                st_a = (await client.get("/api/ai/status", headers={"X-AI-Client-Id": "user-a"})).json()
+                assert len(st_a["client_active_runs"]) == 1
+                run_id_a = st_a["client_active_runs"][0]
+
+                # 跨用户越权防护：用户 B 试图对用户 A 的运行任务 steer / cancel / delete 必须被拒绝
+                b_steer = (
+                    await client.post(
+                        f"/api/ai/runs/{run_id_a}/steer",
+                        headers={"X-AI-Client-Id": "user-b"},
+                        json={"text": "越权插入"},
+                    )
+                ).json()
+                assert b_steer["injected"] is False
+
+                b_del = await client.delete(f"/api/ai/runs/{run_id_a}", headers={"X-AI-Client-Id": "user-b"})
+                assert b_del.status_code == 404
+
+                # 用户 A 本人实时插入补充指令成功
+                a_steer = (
+                    await client.post(
+                        f"/api/ai/runs/{run_id_a}/steer",
+                        headers={"X-AI-Client-Id": "user-a"},
+                        json={"text": "顺便重点标出储氢余量"},
+                    )
+                ).json()
+                assert a_steer["injected"] is True
+
+                gates["continue"].set()
+                resp_a = await stream_task
+                assert resp_a.status_code == 200
+                evs = _parse_sse(resp_a.text)
+                assert any(n == "steer_applied" for n, _ in evs)
+                full_reply = "".join(d.get("content", "") for n, d in evs if n == "delta")
+                assert "顺便重点标出储氢余量" in full_reply
+
+                # 用户 A 清空全部历史，不得影响用户 B
+                clr = (await client.delete("/api/ai/runs", headers={"X-AI-Client-Id": "user-a"})).json()
+                assert clr["deleted_count"] == 1
+                assert len((await client.get("/api/ai/runs", headers={"X-AI-Client-Id": "user-a"})).json()["runs"]) == 0
+                assert len((await client.get("/api/ai/runs", headers={"X-AI-Client-Id": "user-b"})).json()["runs"]) == 1
+
+        asyncio.run(_run_scenario())
+    finally:
+        api_routes.store = orig_store
+        ai_router_mod.harness = orig_harness
+
+
+def test_ai_concurrent_60_independent_users_zero_conflict(tmp_path, monkeypatch):
+    """60 位独立用户（>50 人目标）同时并发发起流式 AI 交互、查历史与清空隔离压力测试。"""
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    user_count = 60
+
+    async def multi_user_streamer(
+        cfg: AIConfig,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> AsyncIterator[dict[str, Any]]:
+        user_msg = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
+        has_tool = any(m.get("role") == "tool" for m in messages)
+        if not has_tool:
+            await asyncio.sleep(0.01)
+            yield {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": f"tc_{abs(hash(user_msg)) % 100000}",
+                                    "type": "function",
+                                    "function": {"name": "schedule_runtime_state_get", "arguments": "{}"},
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+            return
+        yield {"choices": [{"delta": {"content": f"独立完成响应::{user_msg}"}}]}
+
+    orig_store, orig_harness, _ = _setup_isolated_env(tmp_path, llm_streamer=multi_user_streamer)
+    try:
+        async def _run_60_users():
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                await client.put("/api/ai/config", json={"api_key": "sk-mock-60-users", "model": "deepseek-chat"})
+
+                async def one_user(idx: int):
+                    cid = f"eng-{idx:02d}"
+                    tag = f"UID={cid}"
+                    resp = await client.post(
+                        "/api/ai/chat/stream",
+                        headers={"X-AI-Client-Id": cid},
+                        json={"message": f"请巡检站区状态 [{tag}]"},
+                    )
+                    assert resp.status_code == 200
+                    evs = _parse_sse(resp.text)
+                    done = next((d for n, d in evs if n == "done"), None)
+                    assert done is not None and done["status"] == "completed"
+                    reply = "".join(d.get("content", "") for n, d in evs if n == "delta")
+                    assert tag in reply
+
+                    # 每位用户拉取历史，确认 100% 仅看到自己的 1 条指令且无串台
+                    runs = (await client.get("/api/ai/runs", headers={"X-AI-Client-Id": cid})).json()["runs"]
+                    assert len(runs) == 1
+                    assert tag in runs[0]["prompt"]
+                    assert tag in runs[0]["reply"]
+                    return cid, runs[0]["run_id"]
+
+                results = await asyncio.gather(*(one_user(i) for i in range(user_count)))
+                assert len(results) == user_count
+
+                # 前 5 位用户清空/删除自己的历史，其余 55 位用户历史记录必须 100% 完好
+                for i in range(5):
+                    cid = f"eng-{i:02d}"
+                    d = (await client.delete("/api/ai/runs", headers={"X-AI-Client-Id": cid})).json()
+                    assert d["deleted_count"] == 1
+                    assert len((await client.get("/api/ai/runs", headers={"X-AI-Client-Id": cid})).json()["runs"]) == 0
+
+                for i in range(5, user_count):
+                    cid = f"eng-{i:02d}"
+                    runs = (await client.get("/api/ai/runs", headers={"X-AI-Client-Id": cid})).json()["runs"]
+                    assert len(runs) == 1 and f"UID={cid}" in runs[0]["prompt"]
+
+        asyncio.run(_run_60_users())
     finally:
         api_routes.store = orig_store
         ai_router_mod.harness = orig_harness

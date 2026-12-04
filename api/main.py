@@ -50,7 +50,7 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="南极秦岭站高比例新能源微电网 MILP 调度平台",
-    version="2.6.0",
+    version="2.7.0",
     lifespan=_lifespan,
 )
 app.add_middleware(SSEAwareGZipMiddleware, minimum_size=1024)

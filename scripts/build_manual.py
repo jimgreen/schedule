@@ -222,8 +222,8 @@ def build_manual_html() -> str:
             "与首页时空走廊、多能流拓扑共享顶部周前/日前/日内切换与时间游标，一屏汇总三层负荷、绿电、弃电、制氢、柴油、节油、减碳、多模式评价及一键直达子页。",
         ),
         "ai_assistant": _figure(
-            "11_ai_assistant.png", "图 5-13", "内置 DeepSeek + Agent Harness 交互式 AI 助手弹窗（24 个分级工具 + 快捷指令 + 真源简报）",
-            "顶栏「AI 助手」或 Alt+A 一键呼出，支持浮窗/右侧停靠/胶囊切换、模型与历史会话切换、24 个 MCP+界面联动工具分级清单、流式工具轨迹条、高危控机二次审批卡片及一键跳转大屏。",
+            "11_ai_assistant.png", "图 5-13", "内置 DeepSeek + Agent Harness 全功能 AI 工作台（左侧历史 + 分屏日志/结果 + 独立 Client ID）",
+            "顶栏「AI 助手」或 Alt+A 一键呼出，支持 8 向自由调节窗口尺寸、风格跟随 14 套主画面、左侧历史筛选与删除、独立结果页/分屏、指令排队与实时插入，以及 ≥50 人独立并发隔离。",
         ),
     }
 
@@ -469,6 +469,58 @@ def build_manual_html() -> str:
         ),
     ])
 
+    tut9_steps = "".join([
+        _step_card(
+            1, "打开「AI 助手（Alt+A）」，运行快捷指令查站区真源与五大库源",
+            "点击门户顶栏蓝色 <strong>「AI 助手」</strong>（或按 <code>Alt+A</code>）呼出工作台。依次点击底部快捷胶囊 <strong>「值班简报」</strong> 与 <strong>「库源巡检」</strong>，无需先填密钥即可直连本地 MCP 工具读取实时 <code>SOC / 储氢</code> 与五大 RTDB 数据库表状态，左侧自动沉淀历史指令卡片。",
+            "t9_s1_open_briefing.jpg",
+            "示例 9 · 步骤 1：呼出 AI 调度台并执行「值班简报」与「库源巡检」，左侧自动沉淀历史指令记录",
+            "弹窗最底栏居中显示本机隔离 <code>Client ID</code>（如 <code>usr-manual99</code>），点击即可复制；≥50 人同时在线各自拥有独立空间。",
+        ),
+        _step_card(
+            2, "切至独立「结果」直览页，使用上下份切换、复制、打印与下载工具",
+            "点击主区顶栏 <strong>「结果」</strong> 标签，进入独立结果直览页查看完整高密度表格与报告结论；右上角配齐 <strong>上一份 / 下一份</strong>、<strong>复制</strong>、<strong>打印 / PDF</strong>、<strong>结果全屏</strong>、<strong>新窗口</strong> 与 <strong>下载（.md/.html）</strong> 全套工具。",
+            "t9_s2_result_page.jpg",
+            "示例 9 · 步骤 2：在独立「结果」页全幅审阅报告与真源数据表，并用右上角工具栏导出或切换上下份",
+            "若模型输出包含完整交互式 HTML 页面，结果页会自动按主画面主题内嵌渲染，并提供「原文 / 网页」切换。",
+        ),
+        _step_card(
+            3, "8 向自由拖拽调节窗口尺寸，并开启宽窗「分屏（日志 + 结果）」",
+            "拖动弹窗任意四边或四角边缘将窗口拓宽至 <code>≥740px</code>（双击边缘一键复位，顶栏亦支持最大化/右侧停靠），点击 <strong>「分屏」</strong> 标签即可左看实时工具轨迹日志、右看完整结构化结果，中间分隔条同样可左右拖拽。",
+            "t9_s3_split_resize.jpg",
+            "示例 9 · 步骤 3：拖拽放大 AI 工作台并切换「分屏」模式，左侧历史、中间日志、右侧结果同屏联动",
+            "窗口宽高、停靠态、侧栏宽度与分屏比例均会自动记忆到浏览器本地。",
+        ),
+        _step_card(
+            4, "运行中连续发送指令自动进入「等候序列」，支持排序、删除与实时「↳ 插入当前」",
+            "当上一条指令仍在执行时，继续输入或点选新指令会自动排入输入框上方的 <strong>「等候序列」</strong> 托盘（支持拖拽与上/下移排序、撤回编辑、直接删除）；点击任意排队条的 <strong><code>↳ 插入当前</code></strong>（或输入区 <strong>「插入」</strong> 按钮），可立即向运行中的 Harness 注入补充/修正指令；点击红色 <strong>「中止」</strong> 可优雅终止当前任务并自动拉起队列下一条。",
+            "t9_s4_queue_steer.jpg",
+            "示例 9 · 步骤 4：运行中展示「等候序列」排队托盘（上/下移、↳ 插入当前、撤回编辑、删除）与「插入 / 中止 / 排队」按钮",
+            "底部输入框还支持键盘 <code>↑ / ↓</code> 快速翻阅并重用历史指令。",
+        ),
+        _step_card(
+            5, "在左侧「历史指令」栏按关键词/状态筛选，并安全删除单条或批量历史",
+            "在左侧 <strong>「历史指令」</strong> 顶部输入关键词（如 <code>库源</code>）或切状态下拉即时筛选；点条目右上角垃圾桶图标（或右键菜单选「删除当前筛选 / 清空全部历史」），系统会弹出稳居窗口最前方的模态二次确认框，确认后立即安全删除且绝不影响其他在线用户。",
+            "t9_s5_history_delete_modal.jpg",
+            "示例 9 · 步骤 5：左侧按关键词筛选历史指令并点击删除，模态二次确认框稳居最前方无遮挡",
+            "正在执行中的指令受后端保护禁止删除，防止误删导致状态异常。",
+        ),
+        _step_card(
+            6, "切换主画面 14 套深浅皮肤，AI 工作台与结果页 100% 同步跟随",
+            "在主门户顶栏打开色点主题面板，切换任意浅色或暗色皮肤（例如 <strong>「极简明亮」</strong>），AI 工作台的顶栏、左侧历史栏、日志流、结果直览页及输入框全部瞬间同步配色，零深浅割裂穿帮。",
+            "t9_s6_theme_follow.jpg",
+            "示例 9 · 步骤 6：主门户切换至浅色「极简明亮」皮肤，AI 调度台全界面同步变浅色且高对比度清晰呈现",
+            "简中 / English / Русский 三语切换同样会实时刷新 AI 工作台全部按钮与状态文案。",
+        ),
+        _step_card(
+            7, "展开 ⚙ DeepSeek 配置面板，填入 API Key、测试连接或「换新 ID」切换独立空间",
+            "点击窗口右上角 <strong>⚙ 设置</strong> 图标，填入 <code>DEEPSEEK_API_KEY</code>、选择 <code>deepseek-chat (V3)</code> 或 <code>deepseek-reasoner (R1)</code> 与最大工具步数，先点 <strong>「测试连接」</strong> 验证连通后点 <strong>「保存配置」</strong> 即可启用完整自由推理与自动隔离压测；如需在同一终端开全新隔离空间，点 <strong>「换新 ID」</strong> 保存即可。",
+            "t9_s7_config_clientid.jpg",
+            "示例 9 · 步骤 7：在 ⚙ DeepSeek & Harness 配置抽屉中管理密钥、模型、步数上限与独立 Client ID",
+            "密钥保存在本地 <code>data/ai_config.json</code>（已加入 <code>.gitignore</code>）且下发前端严格脱敏；点 ⚙ 左侧扳手图标可随时查验 24 个工具的风险分级。",
+        ),
+    ])
+
     return f"""<!doctype html>
 <html lang="zh-CN" data-reading-theme="light">
 <head>
@@ -595,12 +647,13 @@ def build_manual_html() -> str:
     .toc-link:hover {{ background: var(--subtle-bg); color: var(--text-primary); }}
     .toc-link.active {{ background: var(--accent-soft); color: var(--accent); font-weight: 700; }}
 
-    /* 标准 A4 纸张幅面（210mm × 297mm）所见即所得排版，便于直接打印装订 */
+    /* 标准 A4 纸张幅面（210mm × 297mm）所见即所得排版，便于直接打印装订，严防图片超宽溢出 */
     .doc-content {{
-      width: 210mm; max-width: 100%; box-sizing: border-box;
+      width: 210mm; max-width: 100%; box-sizing: border-box; overflow-x: hidden;
       background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px;
       padding: 16mm 15mm 18mm; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12); min-width: 0;
     }}
+    .doc-content img {{ max-width: 100% !important; height: auto; box-sizing: border-box; }}
 
     .doc-cover {{
       padding: 22px 24px; border-radius: 10px;
@@ -706,7 +759,10 @@ def build_manual_html() -> str:
       background: var(--accent-soft); border-left: 3px solid var(--accent);
       font-size: 12.2px; color: var(--text-secondary);
     }}
-    .step-shot {{ margin: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--subtle-bg); }}
+    .step-shot {{
+      margin: 0; max-width: 100%; box-sizing: border-box;
+      border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--subtle-bg);
+    }}
     .step-shot figcaption {{ padding: 6px 10px; font-size: 11.8px; color: var(--text-secondary); font-weight: 600; }}
 
     .tut-check {{
@@ -714,13 +770,20 @@ def build_manual_html() -> str:
       border-left: 3px solid var(--ok); color: var(--text-primary); font-size: 12.6px; margin-top: 10px;
     }}
 
-    .arch-svg {{ width: 100%; height: auto; display: block; margin: 12px 0 18px; }}
+    .arch-svg {{ width: 100%; max-width: 100%; height: auto; display: block; margin: 12px 0 18px; }}
     .shot-card {{
-      margin: 14px 0 20px; border: 1px solid var(--border-strong); border-radius: 10px;
+      margin: 14px 0 20px; max-width: 100%; box-sizing: border-box;
+      border: 1px solid var(--border-strong); border-radius: 10px;
       overflow: hidden; background: var(--subtle-bg); break-inside: avoid;
     }}
-    .shot-frame {{ background: #040812; padding: 5px; border-bottom: 1px solid var(--border); }}
-    .shot-frame img {{ width: 100%; height: auto; display: block; border-radius: 4px; }}
+    .shot-frame {{
+      width: 100%; max-width: 100%; box-sizing: border-box; overflow: hidden;
+      background: #040812; padding: 5px; border-bottom: 1px solid var(--border);
+    }}
+    .shot-frame img {{
+      width: 100%; max-width: 100% !important; height: auto; display: block;
+      object-fit: contain; border-radius: 4px;
+    }}
     .shot-card figcaption {{
       padding: 9px 12px; font-size: 12.5px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
     }}
@@ -762,7 +825,7 @@ def build_manual_html() -> str:
         color: #64748b;
       }}
       @top-right {{
-        content: "v2.6.0";
+        content: "v2.7.0";
         font-size: 8.5pt;
         color: #64748b;
       }}
@@ -802,8 +865,17 @@ def build_manual_html() -> str:
       table, tr, .shot-card, .step-card, .callout, .feat-card, .arch-svg, .formula-box {{
         break-inside: avoid; page-break-inside: avoid;
       }}
-      .shot-frame img {{ max-height: 102mm; width: 100%; object-fit: contain; }}
-      .step-shot .shot-frame img {{ max-height: 82mm; width: 100%; object-fit: contain; }}
+      figure, .shot-card, .step-shot, .shot-frame {{
+        max-width: 100% !important; width: 100% !important; box-sizing: border-box !important; overflow: hidden !important;
+      }}
+      .shot-frame img {{
+        max-width: 100% !important; width: auto !important; height: auto !important;
+        max-height: 98mm; margin: 0 auto; object-fit: contain;
+      }}
+      .step-shot .shot-frame img {{
+        max-width: 100% !important; width: auto !important; height: auto !important;
+        max-height: 76mm; margin: 0 auto; object-fit: contain;
+      }}
       .tutorial-section {{
         border-color: #cbd5e1 !important; background: #ffffff !important;
         padding: 10px 12px !important; margin: 12px 0 16px !important;
@@ -822,7 +894,7 @@ def build_manual_html() -> str:
     <div class="tb-brand">
       <span class="tb-logo">Q</span>
       <span class="tb-title">南极秦岭站微电网 MILP 调度平台 · 软件使用说明书</span>
-      <span class="tb-ver">v2.6 · A4 打印版 · 44 图</span>
+      <span class="tb-ver">v2.7 · A4 打印版 · 51 图</span>
     </div>
     <div class="tb-actions">
       <a href="/" class="btn online-only">← 返回调度中心</a>
@@ -853,7 +925,7 @@ def build_manual_html() -> str:
         <a class="toc-link sub" href="#sec5-8">5.8 控制与日志台（SSE 实时流）</a>
         <a class="toc-link sub" href="#sec5-9">5.9 首页三层轨迹与评价总账</a>
         <a class="toc-link sub" href="#sec5-10">5.10 AI 助手弹窗（DeepSeek + Harness）</a>
-        <a class="toc-link" href="#ch6">第 6 章 手把手实战教学（8 例 31 图）</a>
+        <a class="toc-link" href="#ch6">第 6 章 手把手实战教学（9 例 38 图）</a>
         <a class="toc-link sub" href="#tut1">示例 1：新手 5 分钟跑通三层联动</a>
         <a class="toc-link sub" href="#tut2">示例 2：周前暴雪压测与多模式比省油</a>
         <a class="toc-link sub" href="#tut3">示例 3：日前承接周前 D3 与热力分析</a>
@@ -862,6 +934,7 @@ def build_manual_html() -> str:
         <a class="toc-link sub" href="#tut6">示例 6：侧栏折叠、浮出菜单与换肤</a>
         <a class="toc-link sub" href="#tut7">示例 7：储能/氢能细调与初态重置</a>
         <a class="toc-link sub" href="#tut8">示例 8：CSV 导入、总账核查与 API 集成</a>
+        <a class="toc-link sub" href="#tut9">示例 9：AI 调度台全功能实战（7 步 7 图）</a>
         <a class="toc-link" href="#ch7">第 7 章 常用接口、网址与 MCP 服务</a>
         <a class="toc-link sub" href="#sec7-3">7.3 标准 MCP 服务（AI 调用与安全门禁）</a>
         <a class="toc-link" href="#ch8">第 8 章 安装部署、测试与常见排错</a>
@@ -879,9 +952,9 @@ def build_manual_html() -> str:
           并附带 8 个从头到尾的实战示例，每一步都配有真实界面截图。
         </p>
         <div class="cover-meta">
-          <div class="cm-box"><span>软件版本</span><strong>v2.6.0 (A4 打印版)</strong></div>
+          <div class="cm-box"><span>软件版本</span><strong>v2.7.0 (A4 打印版)</strong></div>
           <div class="cm-box"><span>核心求解器</span><strong>HiGHS / CPLEX / CBC</strong></div>
-          <div class="cm-box"><span>全书实景截图</span><strong>44 张（含 31 步分步图解）</strong></div>
+          <div class="cm-box"><span>全书实景截图</span><strong>51 张（含 38 步分步图解）</strong></div>
           <div class="cm-box"><span>更新日期</span><strong>{build_date}</strong></div>
         </div>
       </section>
@@ -1091,21 +1164,22 @@ def build_manual_html() -> str:
       <p>原有重复的独立配置台页签已全部去重下线，其中最具价值的运行评价与减柴总账已无缝融入系统首页第 3 分页：上半区左绘 <code>储能 SOC (%) / 储氢 (kg) / 柴油 (L/步)</code> 双轴轨迹（随顶栏周前/日前/日内切换与游标联动），右置发电结构环图、绿电渗透/零柴时段双弧表及弃电/制氢/减碳/运行成本指标卡；下半区用高密度 3 行总表汇总周前、日前、日内的全量能耗、节油、减碳、安全校核、多模式评价结论，并附「输入 / 算法 / 输出 / 对比」一键直达按钮。</p>
       {figs["console"]}
 
-      <h3 id="sec5-10">5.10 内置 DeepSeek + Agent Harness 交互式 AI 助手弹窗（<code>Alt+A</code>）</h3>
+      <h3 id="sec5-10">5.10 内置 DeepSeek + Agent Harness 全功能 AI 工作台（<code>Alt+A</code> · ≥50 人独立并发）</h3>
       <p>
-        点击门户顶栏右侧的 <strong>「AI 助手」</strong> 按钮（或按快捷键 <code>Alt+A</code> / 在 <code>Ctrl+K</code> 命令面板选择），即可呼出面向现场值班工程师的实用化智能调度助手。弹窗原生支持 14 套皮肤、简中/EN/RU 三语切换，并可在<strong>自由悬浮窗（拖拽移动与缩放）↔ 右侧停靠抽屉 ↔ 右下角悬浮胶囊</strong>三种形态间一键切换，不遮挡核心曲线与数据表：
+        点击门户顶栏右侧的 <strong>「AI 助手」</strong> 按钮（或按快捷键 <code>Alt+A</code> / 在 <code>Ctrl+K</code> 命令面板选择），即可呼出面向现场值班工程师的全功能智能调度工作台，完整支持以下生产级特性（具体 7 步逐项实景操作参见第 6 章 <a href="#tut9">示例 9</a>）：
       </p>
       <ul>
-        <li><strong>DeepSeek 双模型 + 多会话管理</strong>：顶条直接切换 <code>DeepSeek-V3 (deepseek-chat)</code> 与 <code>DeepSeek-R1 (deepseek-reasoner，支持深度推理过程折叠流式展示)</code>；历史对话自动持久化在本地 SQLite，可随时新建、切换或清理会话；右侧实时徽标自动感知当前所处大屏或子模块上下文。</li>
-        <li><strong>Agent Harness 24 工具编排与页面联动</strong>：直接挂载平台全部 <strong>23 个 <code>schedule_*</code> MCP 工具</strong>（12 只读 + 5 严格 MILP 求解 + 1 写配置 + 5 高危控机）与 1 个前端联动工具 <code>schedule_ui_navigate</code>；每轮流式展示工具调用轨迹（工具名、耗时 ms 与真源摘要），并在结果下方附带可点击直达按钮（如「↗ 周前评价对比」「↗ 整站大屏」）。</li>
-        <li><strong>高危写/控机强审批门禁（Human-in-the-Loop）</strong>：Harness 在执行前强制剥离大模型可能自行传入的 <code>confirm=true</code>；凡触发暂停/发布/回退、重置、删除模式或同步覆盖等 5 类高危工具，一律挂起循环并弹出红框审批确认卡片（列明目标、影响与入参，默认聚焦安全「取消」），仅在值班人员点击<strong>「确认执行」</strong>后解锁执行并续跑复核。</li>
-        <li><strong>开箱即用的 5 大快捷指令与未配 Key 本地兜底</strong>：内置 <code>值班简报 / 安全诊断 / 三层减柴对比 / 风电骤降压测 / 库源巡检</code> 胶囊按钮；即使尚未填写 <code>DEEPSEEK_API_KEY</code>，点击快捷指令仍可直连本地 MCP 工具实时读取站区真源数据（含 SOC、储氢余量与三层油耗对比表）；点击右上角 <strong>⚙ 设置</strong> 填入密钥并「测试连接 → 保存配置」（或配置环境变量 <code>DEEPSEEK_API_KEY</code>）即可解锁全自由自然语言多步推理与自动隔离压测。</li>
+        <li><strong>8 向自由调尺寸 + 风格 100% 跟随主画面</strong>：支持四边与四角自由拖拽缩放（双击边缘复位）、标题栏拖拽移动与双击最大化、一键右侧停靠抽屉与右下角悬浮胶囊；全量跟随主画面 14 套深浅 <code>data-theme</code> 皮肤与简中/EN/RU 三语（含结果页内嵌 HTML 报告实时主题同步），且层级严格低于全站模态确认框与主题浮层，零遮挡。</li>
+        <li><strong>左侧历史指令栏（浏览 / 筛选 / 安全删除）</strong>：支持显隐、嵌入/悬浮切换、拖拽调宽与滑动选中指示条；支持关键词搜索与状态过滤（已完成/处理中/失败/已中止）、单条定点删除、右键菜单（填入编辑重发 / 结果页打开 / 删除当前筛选 / 清空全部历史，均带二次确认并保护运行中任务），底部输入框支持键盘 <code>↑ / ↓</code> 翻阅历史。</li>
+        <li><strong>独立「结果」直览页 + 宽窗「分屏」视图</strong>：主区顶栏支持 <code>日志 | 结果 | 分屏</code> 切换（窗口宽度 <code>≥740px</code> 自动支持左右分屏及可拖拽中缝分隔条）；结果页配齐上一份/下一份、复制、打印/PDF、新窗口、导出下载（<code>.md/.html</code>）与结果全屏按钮。</li>
+        <li><strong>指令自动排队 + 实时「↳ 插入当前」+ 优雅中止</strong>：上一条指令执行中继续发送新指令会自动排入输入框上方「等候序列」托盘，支持拖拽与上下移排序、撤回编辑、直接删除，以及点击 <code>↳ 插入当前</code>（或输入区「插入」）实时向运行中的 Harness 注入补充/修正指令；点击红色「中止」可干净停止当前任务并自动拉起下一条排队指令。</li>
+        <li><strong>24 工具编排 + 高危审批门禁 + ≥50 人独立并发无冲突</strong>：直接复用全部 23 个 <code>schedule_*</code> MCP 工具与 1 个前端联动工具，5 类高危控机强制拦截弹出二次审批卡片；后端采用 <strong>每机独立 <code>X-AI-Client-Id</code> 全链路隔离 + 200 异步 HTTP 连接池 + 64 线程 MCP 工作池 + WAL 无锁并发读</strong>，经 60 用户同时并发压测验证零串台、零锁冲突（未配 Key 时快捷指令仍可本地直连查真源）。</li>
       </ul>
       {figs["ai_assistant"]}
 
-      <!-- 第 6 章：手把手实战教学（8 个示例，每一步均有真实截图） -->
-      <h2 id="ch6"><span class="ch-num">第 6 章</span> 手把手实战教学（8 个场景 · 31 步全图解）</h2>
-      <p>下面 8 个实战案例覆盖了日常值班、策略对比、应急仿真、参数细调和外部集成的全部常用活。<strong>每一个操作步骤下面都直接贴了真实系统截图</strong>，照着点一遍就能完全上手。</p>
+      <!-- 第 6 章：手把手实战教学（9 个示例，每一步均有真实截图） -->
+      <h2 id="ch6"><span class="ch-num">第 6 章</span> 手把手实战教学（9 个场景 · 38 步全图解）</h2>
+      <p>下面 9 个实战案例覆盖了日常值班、策略对比、应急仿真、参数细调、外部集成与 AI 调度台全功能操作。<strong>每一项操作步骤下面都直接贴了高清真实系统截图（且全部强制防超宽适配 A4 版心）</strong>，照着点一遍就能完全上手。</p>
 
       <section class="tutorial-section" id="tut1">
         <div class="tut-header">
@@ -1205,6 +1279,16 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
         <div class="tut-check"><strong>完成标志</strong>：CSV 批量录入、柴发油耗核查、首页三层总账与 Python 读写 RTDB 宽表全部打通。</div>
       </section>
 
+      <section class="tutorial-section" id="tut9">
+        <div class="tut-header">
+          <h3>示例 9：AI 调度台全功能实战——可调尺寸、结果/分屏、指令排队插队、历史删改与换肤配置</h3>
+          <span class="tut-tag">7 步 · 7 张实景图 · DeepSeek + Harness</span>
+        </div>
+        <p class="tut-goal"><strong>场景说明</strong>：值班工程师在多用户并发环境下（支持 ≥50 人独立不冲突），全程体验打开 AI 工作台、查真源简报与五大库源、在独立结果页/分屏看表、运行中排队与 <code>↳ 插入当前</code>、按关键词筛选安全删除历史、跟随主画面换肤以及配置 DeepSeek 与独立 Client ID。</p>
+        {tut9_steps}
+        <div class="tut-check"><strong>完成标志</strong>：AI 工作台 8 向调尺寸、独立结果页/分屏、等候序列排队与实时插入、历史筛选安全删除、14 皮肤实时同步及 DeepSeek/Client ID 独立配置 7 项核心操作全部有图有真相、顺畅闭环。</div>
+      </section>
+
       <!-- 第 7 章 -->
       <h2 id="ch7"><span class="ch-num">第 7 章</span> 常用接口与页面网址速查</h2>
       <h3>7.1 浏览器页面与说明书下载地址</h3>
@@ -1216,7 +1300,7 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/{{module}}/{{subpage}}</code></td><td>周前/日前/日内 12 个独立子页（<code>input / run / output / logs</code>；旧 <code>security</code> 自动 307 跳到 <code>run</code>）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/console</code></td><td>旧独立配置台路由（已去重并入系统首页第 3 分页与三层子页，自动 307 跳转至 <code>/#home</code>）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual</code></td><td>在线阅读本《软件使用说明书》</td></tr>
-            <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual/download/html</code></td><td>下载单文件离线 HTML 说明书（含全部 44 张实景图，断网可读）</td></tr>
+            <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual/download/html</code></td><td>下载单文件离线 HTML 说明书（含全部 51 张实景图，断网可读）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual/download/pdf</code></td><td>下载 A4 中文排版 PDF 说明书</td></tr>
           </tbody>
         </table>
@@ -1234,7 +1318,7 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
             <tr><td>运行历史</td><td><span class="pill pill-get">GET</span> <code>/api/modules/{{module}}/runs[?include_dispatch=true]</code></td><td>默认返回轻量运行摘要（体积极速瘦身 99%+），按需开启 <code>include_dispatch=true</code> 获取逐时全量明细</td></tr>
             <tr><td>独立控制与日志</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/modules/{{module}}/control[/{{action}}]</code> · <code>.../logs/stream</code></td><td>按模块独立暂停/恢复/发布/回退，以及 SSE 实时日志流（独立零缓冲直通，不被 GZip 阻塞且切页自动断流）</td></tr>
             <tr><td>RTDB 数据源</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/datasources/status</code> · <code>/sync-model</code> · <code>/api/case/sync-to-modules</code> · <code>/api/rtdb/table/{{table}}</code></td><td>五库诊断、同步电网模型、将站区台账/安全基线一键同步至三层计算模式、直接读写 RTDB 原生表</td></tr>
-            <tr><td>AI 助手 (Harness)</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-put">PUT</span> <code>/api/ai/config</code> · <span class="pill pill-post">POST</span> <code>/api/ai/config/test</code> · <code>/api/ai/chat/stream</code> · <code>/api/ai/sessions/{{id}}/approve</code> · <span class="pill pill-get">GET</span> <code>/api/ai/tools</code></td><td>DeepSeek 脱敏配置与连通测试、SSE 零缓冲多轮工具流式对话、高危控机人工审批续跑、多会话管理与 24 工具风险清单</td></tr>
+            <tr><td>AI 助手 (≥50并发)</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-put">PUT</span> <code>/api/ai/config</code> · <span class="pill pill-post">POST</span> <code>/api/ai/chat/stream</code> · <span class="pill pill-get">GET</span>/<span class="pill pill-del">DEL</span> <code>/api/ai/runs[/{{id}}]</code> · <span class="pill pill-post">POST</span> <code>/api/ai/runs/{{id}}/steer</code> · <code>/cancel</code> · <code>/api/ai/sessions/{{id}}/approve</code> · <span class="pill pill-get">GET</span> <code>/api/ai/status</code></td><td>全接口通过 <code>X-AI-Client-Id</code> 实现 ≥50 人独立并发隔离；支持历史指令浏览/筛选/定点与批量删除、运行中实时插队（Steer）、优雅中止、高危审批续跑、24 工具清单与并发状态监测</td></tr>
           </tbody>
         </table>
       </div>
@@ -1326,7 +1410,7 @@ $env:DEEPSEEK_API_KEY = "sk-your-deepseek-key"
         <li><strong>算得真、守得住</strong>：柴油机分段油耗、储能日循环次数、氢能电-氢-电互斥与最小开机时间、孤岛动态备用和构网占比全部按严格 MILP 建模并带独立后验校核，结果经得起工程推敲，不靠假数据、不靠松弛凑数。</li>
         <li><strong>分得清、接得上</strong>：周前、日前、日内三层在存储、安全边界、计算模式和启停发布控制上彻底分开，互不干扰；同时通过跨层储氢/SOC 引导与「三层联动」把长、中、短三个时间尺度串成一条顺畅的运行链。</li>
         <li><strong>看得明白、改得顺手</strong>：砍掉了零散重复的旧界面，首页通栏三分页把时空走廊、实时拓扑遥测舱与三层减柴评价总账一次展开，三大屏用分日日历、24h 热力图、液位舱和弧表替代单调折线；子页里用左侧模式栏 + 鼠标拖曲线 + 无框表格 + SSE 实时日志，让调参对比和排查故障都省心省力。</li>
-        <li><strong>留得下、交得出去、接得上 AI</strong>：全量依赖标准化至 <strong>Python 3.11</strong>（<code>.python-version</code> 锁定 3.11，实测 3.11.9 全兼容）；数据严格走五大 RTDB/SQLite 真实库并输出标准宽表（含 GZip 压缩与历史滚动清理保障 7×24 长期稳定）；原生内置 Streamable HTTP 协议 MCP 服务（23 个统一前缀工具 + 高危控机 <code>confirm=true</code> 门禁）与 <strong>DeepSeek + Agent Harness 交互式 AI 助手弹窗</strong>（多轮工具编排、R1 推理轨迹、人工审批闭环与界面一键联动）；配套自动化回归测试及这份内嵌 44 张实景截图、支持 HTML/PDF 双格式一键下载的 A4 离线说明书，方便团队交接、AI 协同运维与长期演进。</li>
+        <li><strong>留得下、交得出去、接得上 AI</strong>：全量依赖标准化至 <strong>Python 3.11</strong>（<code>.python-version</code> 锁定 3.11，实测 3.11.9 全兼容）；数据严格走五大 RTDB/SQLite 真实库并输出标准宽表（含 GZip 压缩与历史滚动清理保障 7×24 长期稳定）；原生内置 Streamable HTTP 协议 MCP 服务（23 个统一前缀工具 + 高危控机 <code>confirm=true</code> 门禁）与 <strong>DeepSeek + Agent Harness 全功能 AI 工作台</strong>（8 向可调尺寸、14 皮肤跟随、左侧历史筛选与删除、独立结果页/分屏、指令排队与实时 <code>↳ 插入当前</code>、≥50 人独立 <code>Client ID</code> 并发零冲突，已通过 60 人并发压测）；配套这份内嵌 51 张防超宽实景截图、支持 HTML/PDF 双格式一键下载的 A4 离线说明书，方便团队交接、多人 AI 协同运维与长期演进。</li>
       </ol>
       <div class="callout is-ok">
         <strong>后续值得继续打磨的方向</strong>
@@ -1338,8 +1422,8 @@ $env:DEEPSEEK_API_KEY = "sk-your-deepseek-key"
       </div>
 
       <footer class="doc-footer">
-        <span>南极秦岭站高比例新能源微电网 MILP 调度平台 · 软件使用说明书 v2.6.0（A4 打印版）</span>
-        <span>标准 A4 (210×297mm) HTML / PDF 同源构建（含 44 张实景图） · {build_date}</span>
+        <span>南极秦岭站高比例新能源微电网 MILP 调度平台 · 软件使用说明书 v2.7.0（A4 打印版）</span>
+        <span>标准 A4 (210×297mm) HTML / PDF 同源构建（含 51 张防超宽实景图） · {build_date}</span>
       </footer>
     </main>
   </div>

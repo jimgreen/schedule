@@ -2,11 +2,31 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from mcp_server import mcp as schedule_mcp
+
+# 专用 64 线程工作池，支撑 ≥50 人同时并发调用 MCP 只读/分析工具而零阻塞主事件循环
+_MCP_EXECUTOR = ThreadPoolExecutor(max_workers=64, thread_name_prefix="ai-mcp-worker")
+# 针对高 CPU 占用的 MILP 求解类工具限制同时求解数，防止突发 50 人同点求解打满 CPU
+_MILP_SEMAPHORE = asyncio.Semaphore(8)
+_HEAVY_COMPUTE_TOOLS = frozenset(
+    {
+        "schedule_plan_solve",
+        "schedule_cascade_solve",
+        "schedule_intraday_simulate",
+        "schedule_mode_run",
+    }
+)
+
+
+def _call_mcp_tool_in_worker(tool_name: str, args: dict[str, Any]) -> Any:
+    """在独立工作线程中执行 MCP 工具，避免同步 SQLite/HiGHS MILP 计算阻塞主事件循环。"""
+    return asyncio.run(schedule_mcp.call_tool(tool_name, args))
 
 HIGH_RISK_TOOL_NAMES = frozenset(
     {
@@ -232,9 +252,13 @@ def summarize_tool_output(tool_name: str, data: Any) -> str:
         h2_txt = f"{sum(float(v) for v in h2m.values()):.1f} kg" if h2m else "—"
         return f"实时初态：SOC {soc_txt} · 储氢 {h2_txt}"
     if tool_name == "schedule_datasources_status":
-        dbs = data.get("databases") or data.get("sources") or []
+        dbs = data.get("databases") or data.get("sources") or data
+        if isinstance(dbs, dict):
+            vals = [v for v in dbs.values() if isinstance(v, dict) and ("exists" in v or "path" in v)]
+            ok_cnt = sum(1 for v in vals if v.get("exists", v.get("ok", True)))
+            return f"库源巡检完成（在线 {ok_cnt}/{len(vals)}）"
         ok_cnt = sum(1 for d in dbs if isinstance(d, dict) and d.get("exists", d.get("ok", True)))
-        return f"库源巡检完成（可用 {ok_cnt}/{len(dbs)}）"
+        return f"库源巡检完成（在线 {ok_cnt}/{len(dbs)}）"
     if "plan_id" in data:
         return f"计划 {data.get('plan_id')} · 状态 {data.get('status', 'ok')}"
     if "mode_id" in data:
@@ -277,7 +301,12 @@ async def invoke_harness_tool(
         args["confirm"] = bool(allow_high_risk)
 
     try:
-        raw = await schedule_mcp.call_tool(tool_name, args)
+        loop = asyncio.get_running_loop()
+        if tool_name in _HEAVY_COMPUTE_TOOLS:
+            async with _MILP_SEMAPHORE:
+                raw = await loop.run_in_executor(_MCP_EXECUTOR, _call_mcp_tool_in_worker, tool_name, args)
+        else:
+            raw = await loop.run_in_executor(_MCP_EXECUTOR, _call_mcp_tool_in_worker, tool_name, args)
         data = _unwrap_mcp_result(raw)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
         requires_approval = isinstance(data, dict) and data.get("status") == "confirmation_required"
