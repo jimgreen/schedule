@@ -221,6 +221,10 @@ def build_manual_html() -> str:
             "10_console.png", "图 5-12", "系统首页第 3 分页（储氢 / SOC / 柴油轨迹 + 三连仪表 + 三层多能减柴评价总账）",
             "与首页时空走廊、多能流拓扑共享顶部周前/日前/日内切换与时间游标，一屏汇总三层负荷、绿电、弃电、制氢、柴油、节油、减碳、多模式评价及一键直达子页。",
         ),
+        "ai_assistant": _figure(
+            "11_ai_assistant.png", "图 5-13", "内置 DeepSeek + Agent Harness 交互式 AI 助手弹窗（24 个分级工具 + 快捷指令 + 真源简报）",
+            "顶栏「AI 助手」或 Alt+A 一键呼出，支持浮窗/右侧停靠/胶囊切换、模型与历史会话切换、24 个 MCP+界面联动工具分级清单、流式工具轨迹条、高危控机二次审批卡片及一键跳转大屏。",
+        ),
     }
 
     # ==================== 8 个实战示例 × 31 步全分步图解 ====================
@@ -758,7 +762,7 @@ def build_manual_html() -> str:
         color: #64748b;
       }}
       @top-right {{
-        content: "v2.5.0";
+        content: "v2.6.0";
         font-size: 8.5pt;
         color: #64748b;
       }}
@@ -818,7 +822,7 @@ def build_manual_html() -> str:
     <div class="tb-brand">
       <span class="tb-logo">Q</span>
       <span class="tb-title">南极秦岭站微电网 MILP 调度平台 · 软件使用说明书</span>
-      <span class="tb-ver">v2.5 · A4 打印版 · 43 图</span>
+      <span class="tb-ver">v2.6 · A4 打印版 · 44 图</span>
     </div>
     <div class="tb-actions">
       <a href="/" class="btn online-only">← 返回调度中心</a>
@@ -848,6 +852,7 @@ def build_manual_html() -> str:
         <a class="toc-link sub" href="#sec5-7">5.7 输出结果与多模式对比</a>
         <a class="toc-link sub" href="#sec5-8">5.8 控制与日志台（SSE 实时流）</a>
         <a class="toc-link sub" href="#sec5-9">5.9 首页三层轨迹与评价总账</a>
+        <a class="toc-link sub" href="#sec5-10">5.10 AI 助手弹窗（DeepSeek + Harness）</a>
         <a class="toc-link" href="#ch6">第 6 章 手把手实战教学（8 例 31 图）</a>
         <a class="toc-link sub" href="#tut1">示例 1：新手 5 分钟跑通三层联动</a>
         <a class="toc-link sub" href="#tut2">示例 2：周前暴雪压测与多模式比省油</a>
@@ -874,9 +879,9 @@ def build_manual_html() -> str:
           并附带 8 个从头到尾的实战示例，每一步都配有真实界面截图。
         </p>
         <div class="cover-meta">
-          <div class="cm-box"><span>软件版本</span><strong>v2.5.0 (A4 打印版)</strong></div>
+          <div class="cm-box"><span>软件版本</span><strong>v2.6.0 (A4 打印版)</strong></div>
           <div class="cm-box"><span>核心求解器</span><strong>HiGHS / CPLEX / CBC</strong></div>
-          <div class="cm-box"><span>全书实景截图</span><strong>43 张（含 31 步分步图解）</strong></div>
+          <div class="cm-box"><span>全书实景截图</span><strong>44 张（含 31 步分步图解）</strong></div>
           <div class="cm-box"><span>更新日期</span><strong>{build_date}</strong></div>
         </div>
       </section>
@@ -1023,7 +1028,7 @@ def build_manual_html() -> str:
       <p>不管你点进首页、四大屏，还是周前/日前/日内下面哪一个子页，<strong>顶栏和左侧导航栏永远固定在原位不变样</strong>，不会像老系统那样点个子菜单整套页面风格全换了。</p>
       <ul>
         <li><strong>顶栏左边</strong>：选全局求解器（HiGHS/CPLEX/CBC）、刷新数据、看孤岛/并网状态、看秦岭站极昼/极夜坐标、看 SQLite 是否在线。</li>
-        <li><strong>顶栏右边</strong>：一键「三层联动」；紧凑三合一「主题+语言」小按钮（14 套深浅皮肤 + 简中/EN/RU）；<code>⌘K</code> 快捷命令板；全屏；以及打开本页的「说明书」。</li>
+        <li><strong>顶栏右边</strong>：一键「三层联动」；<strong>「AI 助手」（<code>Alt+A</code>）</strong>实时调度智能体弹窗；紧凑三合一「主题+语言」小按钮（14 套深浅皮肤 + 简中/EN/RU）；<code>⌘K</code> 快捷命令板；全屏；以及打开本页的「说明书」。</li>
         <li><strong>左侧导航栏 6 项实用交互</strong>：
           <ol>
             <li><strong>滑动指示条</strong>：点哪一项，左侧蓝色竖条就顺滑滑到哪一项，不会生硬乱跳；</li>
@@ -1085,6 +1090,18 @@ def build_manual_html() -> str:
       <h3 id="sec5-9">5.9 首页第 3 分页：储氢 / SOC / 柴油轨迹与三层评价总账</h3>
       <p>原有重复的独立配置台页签已全部去重下线，其中最具价值的运行评价与减柴总账已无缝融入系统首页第 3 分页：上半区左绘 <code>储能 SOC (%) / 储氢 (kg) / 柴油 (L/步)</code> 双轴轨迹（随顶栏周前/日前/日内切换与游标联动），右置发电结构环图、绿电渗透/零柴时段双弧表及弃电/制氢/减碳/运行成本指标卡；下半区用高密度 3 行总表汇总周前、日前、日内的全量能耗、节油、减碳、安全校核、多模式评价结论，并附「输入 / 算法 / 输出 / 对比」一键直达按钮。</p>
       {figs["console"]}
+
+      <h3 id="sec5-10">5.10 内置 DeepSeek + Agent Harness 交互式 AI 助手弹窗（<code>Alt+A</code>）</h3>
+      <p>
+        点击门户顶栏右侧的 <strong>「AI 助手」</strong> 按钮（或按快捷键 <code>Alt+A</code> / 在 <code>Ctrl+K</code> 命令面板选择），即可呼出面向现场值班工程师的实用化智能调度助手。弹窗原生支持 14 套皮肤、简中/EN/RU 三语切换，并可在<strong>自由悬浮窗（拖拽移动与缩放）↔ 右侧停靠抽屉 ↔ 右下角悬浮胶囊</strong>三种形态间一键切换，不遮挡核心曲线与数据表：
+      </p>
+      <ul>
+        <li><strong>DeepSeek 双模型 + 多会话管理</strong>：顶条直接切换 <code>DeepSeek-V3 (deepseek-chat)</code> 与 <code>DeepSeek-R1 (deepseek-reasoner，支持深度推理过程折叠流式展示)</code>；历史对话自动持久化在本地 SQLite，可随时新建、切换或清理会话；右侧实时徽标自动感知当前所处大屏或子模块上下文。</li>
+        <li><strong>Agent Harness 24 工具编排与页面联动</strong>：直接挂载平台全部 <strong>23 个 <code>schedule_*</code> MCP 工具</strong>（12 只读 + 5 严格 MILP 求解 + 1 写配置 + 5 高危控机）与 1 个前端联动工具 <code>schedule_ui_navigate</code>；每轮流式展示工具调用轨迹（工具名、耗时 ms 与真源摘要），并在结果下方附带可点击直达按钮（如「↗ 周前评价对比」「↗ 整站大屏」）。</li>
+        <li><strong>高危写/控机强审批门禁（Human-in-the-Loop）</strong>：Harness 在执行前强制剥离大模型可能自行传入的 <code>confirm=true</code>；凡触发暂停/发布/回退、重置、删除模式或同步覆盖等 5 类高危工具，一律挂起循环并弹出红框审批确认卡片（列明目标、影响与入参，默认聚焦安全「取消」），仅在值班人员点击<strong>「确认执行」</strong>后解锁执行并续跑复核。</li>
+        <li><strong>开箱即用的 5 大快捷指令与未配 Key 本地兜底</strong>：内置 <code>值班简报 / 安全诊断 / 三层减柴对比 / 风电骤降压测 / 库源巡检</code> 胶囊按钮；即使尚未填写 <code>DEEPSEEK_API_KEY</code>，点击快捷指令仍可直连本地 MCP 工具实时读取站区真源数据（含 SOC、储氢余量与三层油耗对比表）；点击右上角 <strong>⚙ 设置</strong> 填入密钥并「测试连接 → 保存配置」（或配置环境变量 <code>DEEPSEEK_API_KEY</code>）即可解锁全自由自然语言多步推理与自动隔离压测。</li>
+      </ul>
+      {figs["ai_assistant"]}
 
       <!-- 第 6 章：手把手实战教学（8 个示例，每一步均有真实截图） -->
       <h2 id="ch6"><span class="ch-num">第 6 章</span> 手把手实战教学（8 个场景 · 31 步全图解）</h2>
@@ -1199,7 +1216,7 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/{{module}}/{{subpage}}</code></td><td>周前/日前/日内 12 个独立子页（<code>input / run / output / logs</code>；旧 <code>security</code> 自动 307 跳到 <code>run</code>）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/console</code></td><td>旧独立配置台路由（已去重并入系统首页第 3 分页与三层子页，自动 307 跳转至 <code>/#home</code>）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual</code></td><td>在线阅读本《软件使用说明书》</td></tr>
-            <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual/download/html</code></td><td>下载单文件离线 HTML 说明书（含全部 43 张实景图，断网可读）</td></tr>
+            <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual/download/html</code></td><td>下载单文件离线 HTML 说明书（含全部 44 张实景图，断网可读）</td></tr>
             <tr><td><span class="pill pill-get">GET</span></td><td><code>/manual/download/pdf</code></td><td>下载 A4 中文排版 PDF 说明书</td></tr>
           </tbody>
         </table>
@@ -1217,6 +1234,7 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
             <tr><td>运行历史</td><td><span class="pill pill-get">GET</span> <code>/api/modules/{{module}}/runs[?include_dispatch=true]</code></td><td>默认返回轻量运行摘要（体积极速瘦身 99%+），按需开启 <code>include_dispatch=true</code> 获取逐时全量明细</td></tr>
             <tr><td>独立控制与日志</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/modules/{{module}}/control[/{{action}}]</code> · <code>.../logs/stream</code></td><td>按模块独立暂停/恢复/发布/回退，以及 SSE 实时日志流（独立零缓冲直通，不被 GZip 阻塞且切页自动断流）</td></tr>
             <tr><td>RTDB 数据源</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-post">POST</span> <code>/api/datasources/status</code> · <code>/sync-model</code> · <code>/api/case/sync-to-modules</code> · <code>/api/rtdb/table/{{table}}</code></td><td>五库诊断、同步电网模型、将站区台账/安全基线一键同步至三层计算模式、直接读写 RTDB 原生表</td></tr>
+            <tr><td>AI 助手 (Harness)</td><td><span class="pill pill-get">GET</span>/<span class="pill pill-put">PUT</span> <code>/api/ai/config</code> · <span class="pill pill-post">POST</span> <code>/api/ai/config/test</code> · <code>/api/ai/chat/stream</code> · <code>/api/ai/sessions/{{id}}/approve</code> · <span class="pill pill-get">GET</span> <code>/api/ai/tools</code></td><td>DeepSeek 脱敏配置与连通测试、SSE 零缓冲多轮工具流式对话、高危控机人工审批续跑、多会话管理与 24 工具风险清单</td></tr>
           </tbody>
         </table>
       </div>
@@ -1270,17 +1288,22 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
 
       <!-- 第 8 章 -->
       <h2 id="ch8"><span class="ch-num">第 8 章</span> 安装部署、测试与常见排错</h2>
-      <pre><code># 1. 安装依赖（Python 3.11+，含官方 mcp SDK）
-python -m pip install -r requirements.txt
+      <pre><code># 1. 创建 Python 3.11 虚拟环境并安装依赖（要求 Python 3.11.x，实测 3.11.9，含 mcp 与 httpx）
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# 2. 跑一遍全量自动化测试，确认求解器、五库读写、网页与 MCP 协议都正常
-python -m pytest -v
+# 2. 可选：配置 DeepSeek API 环境变量（亦可在网页 AI 助手右上角 ⚙ 设置中可视化配置）
+$env:DEEPSEEK_API_KEY = "sk-your-deepseek-key"
+# $env:DEEPSEEK_MODEL = "deepseek-chat"      # 默认 DeepSeek-V3，可切换 deepseek-reasoner (R1)
 
-# 3. 启动主 Web 服务（同步开放 http://127.0.0.1:8000/mcp 与 /api/mcp）
-python -m uvicorn api.main:app --host 0.0.0.0 --port 8000
+# 3. 跑一遍全量自动化测试，确认求解器、五库读写、网页、MCP 与 AI 助手全部正常
+.\.venv\Scripts\python.exe -m pytest -v
 
-# 4. 可选：独立进程启动 MCP 服务（默认 Streamable HTTP，亦支持 --transport stdio）
-python -m mcp_server --transport streamable-http --host 0.0.0.0 --port 8001</code></pre>
+# 4. 启动主 Web 服务（同步开放 http://127.0.0.1:8000/mcp、/api/mcp 与 AI 助手接口）
+.\.venv\Scripts\python.exe -m uvicorn api.main:app --host 0.0.0.0 --port 8000
+
+# 5. 可选：独立进程启动 MCP 服务（默认 Streamable HTTP，亦支持 --transport stdio）
+.\.venv\Scripts\python.exe -m mcp_server --transport streamable-http --host 0.0.0.0 --port 8001</code></pre>
       <div class="tbl-wrap">
         <table>
           <thead><tr><th>碰到什么情况</th><th>多半是什么原因</th><th>怎么最快解决</th></tr></thead>
@@ -1303,7 +1326,7 @@ python -m mcp_server --transport streamable-http --host 0.0.0.0 --port 8001</cod
         <li><strong>算得真、守得住</strong>：柴油机分段油耗、储能日循环次数、氢能电-氢-电互斥与最小开机时间、孤岛动态备用和构网占比全部按严格 MILP 建模并带独立后验校核，结果经得起工程推敲，不靠假数据、不靠松弛凑数。</li>
         <li><strong>分得清、接得上</strong>：周前、日前、日内三层在存储、安全边界、计算模式和启停发布控制上彻底分开，互不干扰；同时通过跨层储氢/SOC 引导与「三层联动」把长、中、短三个时间尺度串成一条顺畅的运行链。</li>
         <li><strong>看得明白、改得顺手</strong>：砍掉了零散重复的旧界面，首页通栏三分页把时空走廊、实时拓扑遥测舱与三层减柴评价总账一次展开，三大屏用分日日历、24h 热力图、液位舱和弧表替代单调折线；子页里用左侧模式栏 + 鼠标拖曲线 + 无框表格 + SSE 实时日志，让调参对比和排查故障都省心省力。</li>
-        <li><strong>留得下、交得出去、接得上 AI</strong>：全部数据严格走五大 RTDB/SQLite 真实库并输出标准宽表（含 GZip 压缩与历史滚动清理保障 7×24 长期稳定）；原生内置 Streamable HTTP 协议 MCP 服务（23 个统一前缀工具 + 高危控机 <code>confirm=true</code> 门禁）；配套 43 项全量自动化回归测试，以及这份内嵌 43 张实景截图、支持 HTML/PDF 双格式一键下载的 A4 离线说明书，方便团队交接、AI 协同运维与长期演进。</li>
+        <li><strong>留得下、交得出去、接得上 AI</strong>：全量依赖标准化至 <strong>Python 3.11</strong>（<code>.python-version</code> 锁定 3.11，实测 3.11.9 全兼容）；数据严格走五大 RTDB/SQLite 真实库并输出标准宽表（含 GZip 压缩与历史滚动清理保障 7×24 长期稳定）；原生内置 Streamable HTTP 协议 MCP 服务（23 个统一前缀工具 + 高危控机 <code>confirm=true</code> 门禁）与 <strong>DeepSeek + Agent Harness 交互式 AI 助手弹窗</strong>（多轮工具编排、R1 推理轨迹、人工审批闭环与界面一键联动）；配套自动化回归测试及这份内嵌 44 张实景截图、支持 HTML/PDF 双格式一键下载的 A4 离线说明书，方便团队交接、AI 协同运维与长期演进。</li>
       </ol>
       <div class="callout is-ok">
         <strong>后续值得继续打磨的方向</strong>
@@ -1315,8 +1338,8 @@ python -m mcp_server --transport streamable-http --host 0.0.0.0 --port 8001</cod
       </div>
 
       <footer class="doc-footer">
-        <span>南极秦岭站高比例新能源微电网 MILP 调度平台 · 软件使用说明书 v2.5.0（A4 打印版）</span>
-        <span>标准 A4 (210×297mm) HTML / PDF 同源构建（含 43 张实景图） · {build_date}</span>
+        <span>南极秦岭站高比例新能源微电网 MILP 调度平台 · 软件使用说明书 v2.6.0（A4 打印版）</span>
+        <span>标准 A4 (210×297mm) HTML / PDF 同源构建（含 44 张实景图） · {build_date}</span>
       </footer>
     </main>
   </div>

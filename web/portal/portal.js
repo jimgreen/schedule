@@ -579,6 +579,7 @@
       const qStr = cleanQs.toString();
       window.history.replaceState(null, '', `/#mod:${mod}/${sub}${qStr ? `?${qStr}` : ''}`);
     }
+    window.dispatchEvent(new CustomEvent('schedule:portal-context'));
   }
 
   function switchView(view, updateUrl = true) {
@@ -604,6 +605,7 @@
       if (window.location.pathname.startsWith('/screen')) window.history.replaceState(null, '', `/screen/${['system', 'weekly', 'daily', 'intraday'].includes(view) ? view : 'system'}`);
       else window.history.replaceState(null, '', target);
     }
+    window.dispatchEvent(new CustomEvent('schedule:portal-context'));
     requestAnimationFrame(() => {
       renderActiveView();
       syncNavIndicator(false);
@@ -2150,9 +2152,39 @@
     st.lang = nextLang;
     applyI18n();
     $('#module-frame')?.contentWindow?.postMessage({ type: 'schedule:lang', lang: st.lang }, '*');
+    window.dispatchEvent(new CustomEvent('schedule:langchange', { detail: { lang: st.lang } }));
   });
 
+  // 暴露给 AI 助手弹窗的门户上下文与安全导航桥接
+  window.SchedulePortalBridge = {
+    getContext() {
+      return {
+        view: st.view,
+        module: st.modRoute?.module || null,
+        subpage: st.modRoute?.subpage || null,
+        solver: $('#global-solver')?.value || 'highs',
+        lang: st.lang,
+      };
+    },
+    navigate(rawTarget) {
+      const target = String(rawTarget || '').trim().replace(/^\/+/, '');
+      if (!target || target === 'refresh') {
+        loadSnapshot().catch(() => {});
+        return;
+      }
+      if (VALID_VIEWS.includes(target) && target !== 'module') {
+        switchView(target, true);
+        return;
+      }
+      const m = /^(weekly|daily|intraday)\/(input|security|run|output|logs)(?:\?(.*))?$/.exec(target);
+      if (m) {
+        openModuleSubpage(m[1], m[2] === 'security' ? 'run' : m[2], true, m[3] || '');
+      }
+    },
+  };
+
   const palette = window.ScheduleTheme?.createCommandPalette(() => [
+    { group: 'AI', title: st.lang === 'en-US' ? 'AI Dispatch Copilot' : st.lang === 'ru-RU' ? 'ИИ-помощник' : 'AI 调度助手 (DeepSeek + Harness)', sub: 'Alt+A', action: () => window.ScheduleAIAssistant?.toggle() },
     ...['home', 'system', 'weekly', 'daily', 'intraday'].map((v, i) => ({ group: st.lang === 'en-US' ? 'View' : st.lang === 'ru-RU' ? 'Экран' : '视图', title: t(`nav.${v}`), sub: String(i + 1), action: () => switchView(v) })),
     { group: st.lang === 'en-US' ? 'Docs' : st.lang === 'ru-RU' ? 'Док.' : '文档', title: t('act.manual'), sub: '/manual', action: () => window.open('/manual', '_blank', 'noopener') },
     { group: st.lang === 'en-US' ? 'Docs' : st.lang === 'ru-RU' ? 'Док.' : '文档', title: '下载软件说明书 (HTML)', sub: '.html', action: () => (window.location.href = '/manual/download/html') },

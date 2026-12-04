@@ -8,6 +8,10 @@ __pycache__/
 data/schedule.db
 data/schedule.db-shm
 data/schedule.db-wal
+data/ai_config.json
+data/ai_sessions.db
+data/ai_sessions.db-shm
+data/ai_sessions.db-wal
 *.log
 .superpowers/brainstorm/
 

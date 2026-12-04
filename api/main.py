@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
+from ai_assistant import router as ai_assistant_router
 from common.manual_export import MANUAL_HTML_PATH, ensure_manual_pdf
 from mcp_server import mcp as schedule_mcp
 from mcp_server import mcp_streamable_http_endpoint
@@ -17,7 +18,7 @@ from .routes import router
 
 
 class SSEAwareGZipMiddleware:
-    """对常规 API/页面启用 GZip 压缩，但对 SSE 与 MCP Streamable HTTP 零缓冲直通，防止连接池卡死。"""
+    """对常规 API/页面启用 GZip 压缩，但对 SSE、AI 流式对话与 MCP Streamable HTTP 零缓冲直通，防止连接池卡死。"""
 
     def __init__(self, app, minimum_size: int = 1024):
         self.app = app
@@ -30,6 +31,8 @@ class SSEAwareGZipMiddleware:
             accept = headers.get(b"accept", b"").lower()
             if (
                 path.endswith("/logs/stream")
+                or path == "/api/ai/chat/stream"
+                or (path.startswith("/api/ai/sessions/") and path.endswith("/approve"))
                 or path in ("/mcp", "/mcp/", "/api/mcp", "/api/mcp/")
                 or b"text/event-stream" in accept
             ):
@@ -47,11 +50,12 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="南极秦岭站高比例新能源微电网 MILP 调度平台",
-    version="2.5.0",
+    version="2.6.0",
     lifespan=_lifespan,
 )
 app.add_middleware(SSEAwareGZipMiddleware, minimum_size=1024)
 app.include_router(router)
+app.include_router(ai_assistant_router)
 # 直接注册 Streamable HTTP MCP 路由（同时兼容 POST /mcp 与 POST /api/mcp，零 307 重定向）
 app.router.routes.append(Route("/mcp", endpoint=mcp_streamable_http_endpoint, methods=["GET", "POST", "DELETE"]))
 app.router.routes.append(Route("/api/mcp", endpoint=mcp_streamable_http_endpoint, methods=["GET", "POST", "DELETE"]))
