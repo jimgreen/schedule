@@ -765,6 +765,74 @@ class AgentHarness:
             )
 
             paused_for_approval = False
+            can_parallel_read = len(ordered_tool_calls) > 1 and all(
+                tool_meta.get(tc["function"]["name"], {}).get("risk_level") in ("read_only", "ui_action")
+                for tc in ordered_tool_calls
+            )
+
+            if can_parallel_read:
+                if ctrl.cancel_event.is_set():
+                    self._finalize_run(ctrl, status="cancelled", usage=total_usage)
+                    yield {"event": "done", "session_id": sid, "run_id": rid, "status": "cancelled", "steps": step, "usage": total_usage}
+                    return
+                prepared: list[tuple[str, str, dict[str, Any], str]] = []
+                for tc in ordered_tool_calls:
+                    tc_id = tc["id"]
+                    t_name = tc["function"]["name"]
+                    t_args = _safe_parse_json_args(tc["function"].get("arguments") or "")
+                    risk_level = tool_meta.get(t_name, {}).get("risk_level", "read_only")
+                    prepared.append((tc_id, t_name, t_args, risk_level))
+                    yield {
+                        "event": "tool_start",
+                        "run_id": rid,
+                        "step": step,
+                        "tool": t_name,
+                        "arguments": t_args,
+                        "risk_level": risk_level,
+                    }
+                parallel_results = await asyncio.gather(
+                    *(invoke_harness_tool(t_name, t_args, allow_high_risk=False) for _, t_name, t_args, _ in prepared)
+                )
+                for (tc_id, t_name, _t_args, risk_level), res in zip(prepared, parallel_results):
+                    self.sessions.append_message(
+                        sid,
+                        "tool",
+                        compact_json_for_llm(res["data"]),
+                        run_id=rid,
+                        tool_call_id=tc_id,
+                        tool_name=t_name,
+                        meta={
+                            "elapsed_ms": res["elapsed_ms"],
+                            "ok": res["ok"],
+                            "risk_level": risk_level,
+                            "summary": res["summary"],
+                        },
+                    )
+                    ctrl.steps.append(
+                        {
+                            "time": _now_hhmmss(),
+                            "tool": t_name,
+                            "text": res["summary"],
+                            "ok": res["ok"],
+                            "elapsed_ms": res["elapsed_ms"],
+                        }
+                    )
+                    yield {
+                        "event": "tool_result",
+                        "run_id": rid,
+                        "step": step,
+                        "tool": t_name,
+                        "ok": res["ok"],
+                        "risk_level": risk_level,
+                        "elapsed_ms": res["elapsed_ms"],
+                        "summary": res["summary"],
+                    }
+                    if res.get("ui_action"):
+                        ctrl.ui_actions.append(res["ui_action"])
+                        yield {"event": "ui_action", "action": res["ui_action"]}
+                self.sessions.update_run(rid, steps=ctrl.steps)
+                continue
+
             for tc_idx, tc in enumerate(ordered_tool_calls):
                 if ctrl.cancel_event.is_set():
                     self._finalize_run(ctrl, status="cancelled", usage=total_usage)
@@ -938,39 +1006,45 @@ class AgentHarness:
 
         if chosen == "datasource_check":
             yield {"event": "tool_start", "run_id": rid, "step": 1, "tool": "schedule_datasources_status", "arguments": {}, "risk_level": "read_only"}
-            ds = await _exec_step(1, "schedule_datasources_status", {})
-            yield {"event": "tool_result", "run_id": rid, "step": 1, "tool": "schedule_datasources_status", "ok": ds["ok"], "risk_level": "read_only", "elapsed_ms": ds["elapsed_ms"], "summary": ds["summary"]}
-
             yield {"event": "tool_start", "run_id": rid, "step": 2, "tool": "schedule_system_overview", "arguments": {}, "risk_level": "read_only"}
-            ov = await _exec_step(2, "schedule_system_overview", {})
-            yield {"event": "tool_result", "run_id": rid, "step": 2, "tool": "schedule_system_overview", "ok": ov["ok"], "risk_level": "read_only", "elapsed_ms": ov["elapsed_ms"], "summary": ov["summary"]}
+            ds, ov = await asyncio.gather(
+                invoke_harness_tool("schedule_datasources_status", {}),
+                invoke_harness_tool("schedule_system_overview", {}),
+            )
+            for idx, (t_nm, res_item) in enumerate((("schedule_datasources_status", ds), ("schedule_system_overview", ov)), start=1):
+                ctrl.steps.append({"time": _now_hhmmss(), "tool": t_nm, "text": res_item["summary"], "ok": res_item["ok"], "elapsed_ms": res_item["elapsed_ms"]})
+                yield {"event": "tool_result", "run_id": rid, "step": idx, "tool": t_nm, "ok": res_item["ok"], "risk_level": "read_only", "elapsed_ms": res_item["elapsed_ms"], "summary": res_item["summary"]}
+            self.sessions.update_run(rid, steps=ctrl.steps)
 
             report = _format_datasource_report(ds["data"], ov["data"])
             ui_actions.append({"type": "navigate", "target": "home", "label": "返回系统首页", "auto_open": False})
 
         elif chosen == "diesel_compare":
-            comp_map: dict[str, Any] = {}
-            for idx, mod in enumerate(("weekly", "daily", "intraday"), start=1):
-                if ctrl.cancel_event.is_set():
-                    self._finalize_run(ctrl, status="cancelled")
-                    yield {"event": "done", "session_id": sid, "run_id": rid, "status": "cancelled"}
-                    return
+            mods = ("weekly", "daily", "intraday")
+            for idx, mod in enumerate(mods, start=1):
                 yield {"event": "tool_start", "run_id": rid, "step": idx, "tool": "schedule_mode_compare", "arguments": {"module": mod}, "risk_level": "read_only"}
-                r = await _exec_step(idx, "schedule_mode_compare", {"module": mod})
+            comp_results = await asyncio.gather(*(invoke_harness_tool("schedule_mode_compare", {"module": mod}) for mod in mods))
+            comp_map: dict[str, Any] = {}
+            for idx, (mod, r) in enumerate(zip(mods, comp_results), start=1):
+                ctrl.steps.append({"time": _now_hhmmss(), "tool": "schedule_mode_compare", "text": r["summary"], "ok": r["ok"], "elapsed_ms": r["elapsed_ms"]})
                 yield {"event": "tool_result", "run_id": rid, "step": idx, "tool": "schedule_mode_compare", "ok": r["ok"], "risk_level": "read_only", "elapsed_ms": r["elapsed_ms"], "summary": r["summary"]}
                 comp_map[mod] = r["data"]
+            self.sessions.update_run(rid, steps=ctrl.steps)
             report = _format_compare_report(comp_map)
             ui_actions.append({"type": "navigate", "target": "weekly/output?view=compare", "label": "周前评价对比", "auto_open": False})
             ui_actions.append({"type": "navigate", "target": "daily/output?view=compare", "label": "日前评价对比", "auto_open": False})
 
         elif chosen == "security_diagnosis":
             yield {"event": "tool_start", "run_id": rid, "step": 1, "tool": "schedule_system_overview", "arguments": {}, "risk_level": "read_only"}
-            ov = await _exec_step(1, "schedule_system_overview", {})
-            yield {"event": "tool_result", "run_id": rid, "step": 1, "tool": "schedule_system_overview", "ok": ov["ok"], "risk_level": "read_only", "elapsed_ms": ov["elapsed_ms"], "summary": ov["summary"]}
-
             yield {"event": "tool_start", "run_id": rid, "step": 2, "tool": "schedule_runtime_state_get", "arguments": {}, "risk_level": "read_only"}
-            rt = await _exec_step(2, "schedule_runtime_state_get", {})
-            yield {"event": "tool_result", "run_id": rid, "step": 2, "tool": "schedule_runtime_state_get", "ok": rt["ok"], "risk_level": "read_only", "elapsed_ms": rt["elapsed_ms"], "summary": rt["summary"]}
+            ov, rt = await asyncio.gather(
+                invoke_harness_tool("schedule_system_overview", {}),
+                invoke_harness_tool("schedule_runtime_state_get", {}),
+            )
+            for idx, (t_nm, res_item) in enumerate((("schedule_system_overview", ov), ("schedule_runtime_state_get", rt)), start=1):
+                ctrl.steps.append({"time": _now_hhmmss(), "tool": t_nm, "text": res_item["summary"], "ok": res_item["ok"], "elapsed_ms": res_item["elapsed_ms"]})
+                yield {"event": "tool_result", "run_id": rid, "step": idx, "tool": t_nm, "ok": res_item["ok"], "risk_level": "read_only", "elapsed_ms": res_item["elapsed_ms"], "summary": res_item["summary"]}
+            self.sessions.update_run(rid, steps=ctrl.steps)
 
             report = _format_security_report(ov["data"], rt["data"])
             ui_actions.append({"type": "navigate", "target": "system", "label": "打开整站大屏", "auto_open": False})
@@ -993,12 +1067,15 @@ class AgentHarness:
 
         else:
             yield {"event": "tool_start", "run_id": rid, "step": 1, "tool": "schedule_system_overview", "arguments": {}, "risk_level": "read_only"}
-            ov = await _exec_step(1, "schedule_system_overview", {})
-            yield {"event": "tool_result", "run_id": rid, "step": 1, "tool": "schedule_system_overview", "ok": ov["ok"], "risk_level": "read_only", "elapsed_ms": ov["elapsed_ms"], "summary": ov["summary"]}
-
             yield {"event": "tool_start", "run_id": rid, "step": 2, "tool": "schedule_runtime_state_get", "arguments": {}, "risk_level": "read_only"}
-            rt = await _exec_step(2, "schedule_runtime_state_get", {})
-            yield {"event": "tool_result", "run_id": rid, "step": 2, "tool": "schedule_runtime_state_get", "ok": rt["ok"], "risk_level": "read_only", "elapsed_ms": rt["elapsed_ms"], "summary": rt["summary"]}
+            ov, rt = await asyncio.gather(
+                invoke_harness_tool("schedule_system_overview", {}),
+                invoke_harness_tool("schedule_runtime_state_get", {}),
+            )
+            for idx, (t_nm, res_item) in enumerate((("schedule_system_overview", ov), ("schedule_runtime_state_get", rt)), start=1):
+                ctrl.steps.append({"time": _now_hhmmss(), "tool": t_nm, "text": res_item["summary"], "ok": res_item["ok"], "elapsed_ms": res_item["elapsed_ms"]})
+                yield {"event": "tool_result", "run_id": rid, "step": idx, "tool": t_nm, "ok": res_item["ok"], "risk_level": "read_only", "elapsed_ms": res_item["elapsed_ms"], "summary": res_item["summary"]}
+            self.sessions.update_run(rid, steps=ctrl.steps)
 
             report = _format_briefing_report(ov["data"], rt["data"])
             ui_actions.append({"type": "navigate", "target": "weekly/output?view=compare", "label": "周前评价对比", "auto_open": False})

@@ -16,12 +16,14 @@ RTDB 协议兼容性：
 from __future__ import annotations
 
 from hashlib import sha256
+import copy
 import json
 import math
 import os
 from pathlib import Path
 import re
 import sqlite3
+import threading
 from typing import Any, Mapping, Sequence
 
 DEFAULT_RENEWGEN_DB = Path(
@@ -310,6 +312,43 @@ def sync_rtdb_native_catalog(
         )
 
 
+# ==================== 基于文件指纹的只读查询强一致缓存 ====================
+
+_RTDB_CACHE_LOCK = threading.RLock()
+_INSPECT_CACHE: dict[tuple[str, bool], tuple[tuple[Any, ...], dict[str, Any]]] = {}
+_SERIES_CACHE: dict[tuple[Any, ...], tuple[tuple[Any, ...], list[dict[str, Any]], dict[str, Any]]] = {}
+_MAX_SERIES_CACHE_ITEMS = 128
+
+
+def _file_stat_sig(path: Path) -> tuple[bool, int, int]:
+    try:
+        st = path.stat()
+        return (True, int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        return (False, 0, 0)
+
+
+def _db_file_signature(path: Path) -> tuple[Any, ...]:
+    """采样 SQLite 主文件及其伴生 -wal 文件的 (exists, mtime_ns, size)，任意写入立即失效缓存。"""
+    resolved = path.resolve()
+    wal_path = Path(f"{resolved}-wal")
+    return (_file_stat_sig(resolved), _file_stat_sig(wal_path))
+
+
+def invalidate_rtdb_cache(db_path: str | Path | None = None) -> None:
+    """手动清理 RTDB 只读缓存（写入后可立即触发）。"""
+    with _RTDB_CACHE_LOCK:
+        if db_path is None:
+            _INSPECT_CACHE.clear()
+            _SERIES_CACHE.clear()
+            return
+        target = str(Path(db_path).resolve())
+        for k in [key for key in _INSPECT_CACHE if key[0] == target]:
+            _INSPECT_CACHE.pop(k, None)
+        for k in [key for key in _SERIES_CACHE if key[0] == target]:
+            _SERIES_CACHE.pop(k, None)
+
+
 # ==================== 通用 RTDB 读写客户端（兼容 native 与 rtdb_data_*） ====================
 
 def _connect_ro(path: Path, timeout: float = 5.0) -> sqlite3.Connection:
@@ -344,16 +383,19 @@ def _detect_storage_format(conn: sqlite3.Connection) -> str:
 
 
 def _resolve_physical_table(
-    conn: sqlite3.Connection, logical_table: str
+    conn: sqlite3.Connection,
+    logical_table: str,
+    existing_tables: set[str] | None = None,
 ) -> tuple[str, list[tuple[str, str]], list[str]]:
     """解析逻辑表对应的物理表名、[(物理列名, 逻辑列名)] 及主键列表。"""
     if not IDENTIFIER_RE.match(logical_table):
         raise ValueError(f"非法表名: {logical_table!r}")
 
-    existing_tables = {
-        row[0]
-        for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-    }
+    if existing_tables is None:
+        existing_tables = {
+            row[0]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
 
     # 1. RTDB 托管分表格式：rtdb_data_<table_name> + rtdb_schema_columns (c0, c1, ...)
     managed_name = f"rtdb_data_{logical_table}"
@@ -382,8 +424,8 @@ def _resolve_physical_table(
     raise KeyError(f"未找到表: {logical_table}")
 
 
-def inspect_rtdb_database(db_path: str | Path) -> dict[str, Any]:
-    """检查目标 RTDB/SQLite 库的存在性、目录格式与全部逻辑表摘要。"""
+def inspect_rtdb_database(db_path: str | Path, *, include_row_counts: bool = True) -> dict[str, Any]:
+    """检查目标 RTDB/SQLite 库的存在性、目录格式与全部逻辑表摘要（带主文件+WAL指纹强一致缓存）。"""
     path = Path(db_path)
     if not path.is_file():
         return {
@@ -395,30 +437,45 @@ def inspect_rtdb_database(db_path: str | Path) -> dict[str, Any]:
             "tables": [],
         }
 
+    resolved_str = str(path.resolve())
+    sig = _db_file_signature(path)
+    cache_key = (resolved_str, bool(include_row_counts))
+    with _RTDB_CACHE_LOCK:
+        cached = _INSPECT_CACHE.get(cache_key)
+        if cached is not None and cached[0] == sig:
+            return copy.deepcopy(cached[1])
+        # 若请求免行数版且已有带行数缓存，直接复用避免二次读盘
+        if not include_row_counts:
+            cached_full = _INSPECT_CACHE.get((resolved_str, True))
+            if cached_full is not None and cached_full[0] == sig:
+                return copy.deepcopy(cached_full[1])
+
     conn = _connect_ro(path)
     try:
+        existing_tables = {
+            row[0]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
         fmt = _detect_storage_format(conn)
         db_name, db_label = path.stem, path.stem
         tables_out: list[dict[str, Any]] = []
 
         if fmt in {"native", "rtdb_managed"}:
-            has_db = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rtdb_schema_database'"
-            ).fetchone()
-            if has_db:
+            if "rtdb_schema_database" in existing_tables:
                 row = conn.execute("SELECT eng_name, chn_name FROM rtdb_schema_database WHERE version=1").fetchone()
                 if row:
                     db_name, db_label = str(row[0]), str(row[1])
-            has_tbls = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rtdb_schema_tables'"
-            ).fetchone()
-            if has_tbls:
+            if "rtdb_schema_tables" in existing_tables:
                 for t_name, chn_name in conn.execute(
                     "SELECT table_name, chn_name FROM rtdb_schema_tables ORDER BY ordinal, table_name"
                 ).fetchall():
                     try:
-                        phys, col_map, pks = _resolve_physical_table(conn, str(t_name))
-                        cnt = int(conn.execute(f"SELECT COUNT(*) FROM {_quote(phys)}").fetchone()[0])
+                        phys, col_map, pks = _resolve_physical_table(conn, str(t_name), existing_tables=existing_tables)
+                        cnt = (
+                            int(conn.execute(f"SELECT COUNT(*) FROM {_quote(phys)}").fetchone()[0])
+                            if include_row_counts
+                            else -1
+                        )
                         tables_out.append(
                             {
                                 "table_name": str(t_name),
@@ -433,20 +490,18 @@ def inspect_rtdb_database(db_path: str | Path) -> dict[str, Any]:
                         continue
 
         if not tables_out:
-            for (t_name,) in conn.execute(
-                """
-                SELECT name FROM sqlite_master
-                WHERE type='table'
-                  AND lower(name) NOT GLOB 'sqlite_*'
-                  AND lower(name) NOT GLOB 'rtdb_schema_*'
-                  AND lower(name) NOT GLOB 'rtdb_metadata_*'
-                ORDER BY name
-                """
-            ).fetchall():
+            for t_name in sorted(existing_tables):
+                low = t_name.lower()
+                if low.startswith(("sqlite_", "rtdb_schema_", "rtdb_metadata_")):
+                    continue
                 logical = t_name[len("rtdb_data_") :] if t_name.startswith("rtdb_data_") else t_name
                 try:
-                    phys, col_map, pks = _resolve_physical_table(conn, logical)
-                    cnt = int(conn.execute(f"SELECT COUNT(*) FROM {_quote(phys)}").fetchone()[0])
+                    phys, col_map, pks = _resolve_physical_table(conn, logical, existing_tables=existing_tables)
+                    cnt = (
+                        int(conn.execute(f"SELECT COUNT(*) FROM {_quote(phys)}").fetchone()[0])
+                        if include_row_counts
+                        else -1
+                    )
                     tables_out.append(
                         {
                             "table_name": logical,
@@ -460,7 +515,7 @@ def inspect_rtdb_database(db_path: str | Path) -> dict[str, Any]:
                 except (KeyError, sqlite3.Error):
                     continue
 
-        return {
+        result = {
             "path": str(path),
             "exists": True,
             "storage_format": fmt,
@@ -468,6 +523,9 @@ def inspect_rtdb_database(db_path: str | Path) -> dict[str, Any]:
             "database_label": db_label,
             "tables": tables_out,
         }
+        with _RTDB_CACHE_LOCK:
+            _INSPECT_CACHE[cache_key] = (sig, copy.deepcopy(result))
+        return result
     finally:
         conn.close()
 
@@ -572,6 +630,7 @@ def rtdb_upsert_rows(
                         values,
                     )
                 written += 1
+        invalidate_rtdb_cache(path)
         return written
     finally:
         conn.close()
@@ -955,11 +1014,19 @@ class ForecastDataSourceReader:
         required_any_cols: Sequence[str],
         module: str,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        """从指定预测库读取最新一批次（按 issued_at_utc / run_id）的按时间正序记录。"""
+        """从指定预测库读取最新一批次（按 issued_at_utc / run_id）的按时间正序记录（带文件指纹强一致缓存）。"""
         if not db_path.is_file():
             return [], {"source": "missing", "path": str(db_path), "available": False}
 
-        info = inspect_rtdb_database(db_path)
+        resolved_str = str(db_path.resolve())
+        sig = _db_file_signature(db_path)
+        s_key = (resolved_str, tuple(preferred_tables), tuple(required_any_cols), str(module))
+        with _RTDB_CACHE_LOCK:
+            cached = _SERIES_CACHE.get(s_key)
+            if cached is not None and cached[0] == sig:
+                return [dict(r) for r in cached[1]], dict(cached[2])
+
+        info = inspect_rtdb_database(db_path, include_row_counts=False)
         tables_by_name = {t["table_name"].lower(): t for t in info["tables"]}
         chosen_table: dict[str, Any] | None = None
 
@@ -976,12 +1043,13 @@ class ForecastDataSourceReader:
                     break
 
         if chosen_table is None:
-            return [], {
+            meta_missing = {
                 "source": "no_matching_table",
                 "path": str(db_path),
                 "storage_format": info["storage_format"],
                 "available": False,
             }
+            return [], meta_missing
 
         t_name = chosen_table["table_name"]
         cols = chosen_table["columns"]
@@ -991,24 +1059,40 @@ class ForecastDataSourceReader:
         time_col = _pick_column(cols, ("target_time_utc", "timestamp_utc", "timestamp", "time", "step"))
         point_col = _pick_column(cols, ("point_id", "station_id", "object_id"))
 
-        # 读取候选 horizon 的最新数据
+        # 读取候选 horizon 的最新数据（先用 LIMIT 1 探查存在性，避免对不存在的 horizon 做全表排序扫描）
         rows: list[dict[str, Any]] = []
         matched_horizon: str | None = None
 
         if horizon_col:
-            for h_cand in _horizon_candidates(module):
-                cand_rows = rtdb_read_rows(
+            phys_name = chosen_table.get("physical_table") or t_name
+            try:
+                conn_probe = _connect_ro(db_path)
+                try:
+                    phys_tbl, col_map, _ = _resolve_physical_table(conn_probe, t_name)
+                    l2p = {lg: ph for ph, lg in col_map}
+                    h_phys = l2p.get(horizon_col, horizon_col)
+                    for h_cand in _horizon_candidates(module):
+                        hit = conn_probe.execute(
+                            f"SELECT 1 FROM {_quote(phys_tbl)} WHERE {_quote(h_phys)} = ? LIMIT 1",
+                            (h_cand,),
+                        ).fetchone()
+                        if hit is not None:
+                            matched_horizon = h_cand
+                            break
+                finally:
+                    conn_probe.close()
+            except sqlite3.Error:
+                matched_horizon = None
+
+            if matched_horizon is not None:
+                rows = rtdb_read_rows(
                     db_path,
                     t_name,
-                    where={horizon_col: h_cand},
+                    where={horizon_col: matched_horizon},
                     order_by=issued_col or time_col,
                     descending=True,
                     limit=2000,
                 )
-                if cand_rows:
-                    rows = cand_rows
-                    matched_horizon = h_cand
-                    break
 
         if not rows:
             rows = rtdb_read_rows(
@@ -1075,6 +1159,10 @@ class ForecastDataSourceReader:
             "source_interval_minutes": source_interval,
             "available": True,
         }
+        with _RTDB_CACHE_LOCK:
+            if len(_SERIES_CACHE) >= _MAX_SERIES_CACHE_ITEMS:
+                _SERIES_CACHE.pop(next(iter(_SERIES_CACHE)), None)
+            _SERIES_CACHE[s_key] = (sig, [dict(r) for r in rows], dict(meta))
         return rows, meta
 
     def load_renewgen(self, module: str, steps: int, interval_minutes: int) -> tuple[dict[str, list[float]] | None, dict[str, Any]]:
@@ -1207,16 +1295,18 @@ class ForecastDataSourceReader:
         self,
         schedule_db: str | Path | None = None,
         model_db: str | Path | None = None,
+        *,
+        include_row_counts: bool = True,
     ) -> dict[str, Any]:
         """汇总全部 5 个核心 RTDB/SQLite 数据源连接状态与目录元数据。"""
         sched_path = Path(schedule_db) if schedule_db is not None else DEFAULT_SCHEDULE_DB
         mdl_path = Path(model_db) if model_db is not None else DEFAULT_MODEL_DB
         return {
-            "model": inspect_rtdb_database(mdl_path),
-            "renewgen": inspect_rtdb_database(self.renewgen_db),
-            "load": inspect_rtdb_database(self.load_db),
-            "weather": inspect_rtdb_database(self.weather_db),
-            "schedule": inspect_rtdb_database(sched_path),
+            "model": inspect_rtdb_database(mdl_path, include_row_counts=include_row_counts),
+            "renewgen": inspect_rtdb_database(self.renewgen_db, include_row_counts=include_row_counts),
+            "load": inspect_rtdb_database(self.load_db, include_row_counts=include_row_counts),
+            "weather": inspect_rtdb_database(self.weather_db, include_row_counts=include_row_counts),
+            "schedule": inspect_rtdb_database(sched_path, include_row_counts=include_row_counts),
         }
 
 

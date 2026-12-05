@@ -351,7 +351,7 @@ class ScheduleStore:
             connection.commit()
 
     def load_case(self) -> CaseData | None:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             generator_rows = connection.execute("SELECT payload FROM diesel_generators ORDER BY id").fetchall()
             grid_row = connection.execute("SELECT payload FROM grid_connections WHERE id=1").fetchone()
             forecast_row = connection.execute("SELECT payload FROM forecasts WHERE id=1").fetchone()
@@ -399,7 +399,7 @@ class ScheduleStore:
             connection.commit()
 
     def load_runtime_state(self) -> RuntimeState | None:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             row = connection.execute("SELECT payload FROM runtime_state WHERE id=1").fetchone()
             return None if row is None else RuntimeState.model_validate_json(row["payload"])
 
@@ -437,12 +437,18 @@ class ScheduleStore:
             connection.commit()
 
     def get_plan(self, plan_id: str) -> PlanResult | None:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             row = connection.execute("SELECT payload FROM plans WHERE plan_id=?", (plan_id,)).fetchone()
             return None if row is None else PlanResult.model_validate_json(row["payload"])
 
+    def get_plan_dict(self, plan_id: str) -> dict | None:
+        """零 Pydantic 校验直接读取 plans.payload 字典，供只读摘要与分页切片极速访问。"""
+        with self._connect() as connection:
+            row = connection.execute("SELECT payload FROM plans WHERE plan_id=?", (plan_id,)).fetchone()
+            return None if row is None else json.loads(row["payload"])
+
     def list_plans(self, kind: str | None = None, limit: int = 20) -> list[PlanResult]:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             if kind:
                 rows = connection.execute(
                     "SELECT payload FROM plans WHERE kind=? ORDER BY created_at DESC LIMIT ?", (kind, limit)
@@ -451,8 +457,19 @@ class ScheduleStore:
                 rows = connection.execute("SELECT payload FROM plans ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
             return [PlanResult.model_validate_json(row["payload"]) for row in rows]
 
+    def latest_plan_meta(self, kind: str) -> dict | None:
+        """零 dispatch 反序列化读取 plans 表中指定层级的最新记录元信息。"""
+        with self._connect() as connection:
+            row = connection.execute(
+                """SELECT plan_id,kind,horizon_steps,interval_minutes,status,solver,
+                          objective,mip_gap,elapsed_seconds,total_liters,created_at
+                   FROM plans WHERE kind=? ORDER BY created_at DESC LIMIT 1""",
+                (kind,),
+            ).fetchone()
+            return dict(row) if row is not None else None
+
     def control_state(self) -> ControlState:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             row = connection.execute(
                 "SELECT auto_hourly_enabled,last_published_plan_id,last_executed_plan_id,active_weekly_plan_id,active_daily_plan_id FROM control_state WHERE id=1"
             ).fetchone()
@@ -491,7 +508,7 @@ class ScheduleStore:
             connection.commit()
 
     def list_events(self, limit: int = 100) -> list[ControlEvent]:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             rows = connection.execute(
                 "SELECT action,plan_id,detail,created_at FROM audit_events ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
@@ -513,18 +530,30 @@ class ScheduleStore:
             connection.commit()
 
     def get_module_mode(self, module: str, mode_id: str) -> ModuleModeConfig | None:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             row = connection.execute(
                 "SELECT payload FROM module_modes WHERE module=? AND mode_id=?", (module, mode_id)
             ).fetchone()
             return None if row is None else ModuleModeConfig.model_validate_json(row["payload"])
 
     def list_module_modes(self, module: str) -> list[ModuleModeConfig]:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             rows = connection.execute(
                 "SELECT payload FROM module_modes WHERE module=? ORDER BY rowid ASC", (module,)
             ).fetchall()
             return [ModuleModeConfig.model_validate_json(row["payload"]) for row in rows]
+
+    def list_module_mode_briefs(self, module: str) -> list[dict[str, str]]:
+        """零大 payload 反序列化读取模块计算模式 ID 与名称清单。"""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT mode_id, name, updated_at FROM module_modes WHERE module=? ORDER BY rowid ASC",
+                (module,),
+            ).fetchall()
+            return [
+                {"mode_id": str(row["mode_id"]), "name": str(row["name"]), "updated_at": str(row["updated_at"])}
+                for row in rows
+            ]
 
     def delete_module_mode(self, module: str, mode_id: str) -> bool:
         with self._lock, self._connect() as connection:
@@ -618,7 +647,7 @@ class ScheduleStore:
             connection.commit()
 
     def get_module_control(self, module: str) -> ModuleControlState:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             row = connection.execute(
                 "SELECT module,auto_enabled,active_mode_id,published_run_id,last_executed_run_id,updated_at FROM module_control_state WHERE module=?",
                 (module,),
@@ -655,12 +684,12 @@ class ScheduleStore:
 
     def get_module_run(self, run_id: str) -> ModuleRunRecord | None:
         """按主键 run_id 精确读取单条完整运行记录，避免批量反序列化多条大 payload。"""
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             row = connection.execute("SELECT payload FROM module_runs WHERE run_id=?", (run_id,)).fetchone()
             return None if row is None else ModuleRunRecord.model_validate_json(row["payload"])
 
     def latest_module_run(self, module: str, mode_id: str | None = None) -> ModuleRunRecord | None:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             if mode_id:
                 row = connection.execute(
                     "SELECT payload FROM module_runs WHERE module=? AND mode_id=? ORDER BY created_at DESC LIMIT 1",
@@ -674,41 +703,47 @@ class ScheduleStore:
 
     def latest_module_run_summary(self, module: str, mode_id: str | None = None) -> dict | None:
         """零 dispatch 反序列化读取最新运行轻量摘要，兼容历史旧行并自动回填 summary_json。"""
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             if mode_id:
                 row = connection.execute(
-                    "SELECT run_id, summary_json, payload FROM module_runs WHERE module=? AND mode_id=? ORDER BY created_at DESC LIMIT 1",
+                    "SELECT run_id, summary_json FROM module_runs WHERE module=? AND mode_id=? ORDER BY created_at DESC LIMIT 1",
                     (module, mode_id),
                 ).fetchone()
             else:
                 row = connection.execute(
-                    "SELECT run_id, summary_json, payload FROM module_runs WHERE module=? ORDER BY created_at DESC LIMIT 1",
+                    "SELECT run_id, summary_json FROM module_runs WHERE module=? ORDER BY created_at DESC LIMIT 1",
                     (module,),
                 ).fetchone()
             if row is None:
                 return None
             if row["summary_json"]:
                 return json.loads(row["summary_json"])
-            rec = ModuleRunRecord.model_validate_json(row["payload"])
+            full_row = connection.execute(
+                "SELECT payload FROM module_runs WHERE run_id=?", (row["run_id"],)
+            ).fetchone()
+            if full_row is None:
+                return None
+            rec = ModuleRunRecord.model_validate_json(full_row["payload"])
             summary = self._build_run_summary_dict(rec)
-            connection.execute(
+        with self._lock, self._connect() as wconn:
+            wconn.execute(
                 "UPDATE module_runs SET summary_json=? WHERE run_id=?",
                 (json.dumps(summary, ensure_ascii=False), row["run_id"]),
             )
-            connection.commit()
-            return summary
+            wconn.commit()
+        return summary
 
     def list_module_run_summaries(self, module: str, mode_id: str | None = None, limit: int = 30) -> list[dict]:
         """批量读取历史运行轻量摘要，免去传输与反序列化数 MB 逐时明细。"""
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             if mode_id:
                 rows = connection.execute(
-                    "SELECT run_id, summary_json, payload FROM module_runs WHERE module=? AND mode_id=? ORDER BY created_at DESC LIMIT ?",
+                    "SELECT run_id, summary_json FROM module_runs WHERE module=? AND mode_id=? ORDER BY created_at DESC LIMIT ?",
                     (module, mode_id, limit),
                 ).fetchall()
             else:
                 rows = connection.execute(
-                    "SELECT run_id, summary_json, payload FROM module_runs WHERE module=? ORDER BY created_at DESC LIMIT ?",
+                    "SELECT run_id, summary_json FROM module_runs WHERE module=? ORDER BY created_at DESC LIMIT ?",
                     (module, limit),
                 ).fetchall()
             result: list[dict] = []
@@ -717,17 +752,23 @@ class ScheduleStore:
                 if row["summary_json"]:
                     result.append(json.loads(row["summary_json"]))
                 else:
-                    rec = ModuleRunRecord.model_validate_json(row["payload"])
+                    full_row = connection.execute(
+                        "SELECT payload FROM module_runs WHERE run_id=?", (row["run_id"],)
+                    ).fetchone()
+                    if full_row is None:
+                        continue
+                    rec = ModuleRunRecord.model_validate_json(full_row["payload"])
                     summary = self._build_run_summary_dict(rec)
                     result.append(summary)
                     backfills.append((json.dumps(summary, ensure_ascii=False), row["run_id"]))
-            if backfills:
-                connection.executemany("UPDATE module_runs SET summary_json=? WHERE run_id=?", backfills)
-                connection.commit()
-            return result
+        if backfills:
+            with self._lock, self._connect() as wconn:
+                wconn.executemany("UPDATE module_runs SET summary_json=? WHERE run_id=?", backfills)
+                wconn.commit()
+        return result
 
     def list_module_runs(self, module: str, mode_id: str | None = None, limit: int = 30) -> list[ModuleRunRecord]:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             if mode_id:
                 rows = connection.execute(
                     "SELECT payload FROM module_runs WHERE module=? AND mode_id=? ORDER BY created_at DESC LIMIT ?",
@@ -784,7 +825,7 @@ class ScheduleStore:
         limit: int = 120,
         after_id: int | None = None,
     ) -> list[ModuleLogEntry]:
-        with self._lock, self._connect() as connection:
+        with self._connect() as connection:
             if after_id is not None:
                 if mode_id:
                     rows = connection.execute(

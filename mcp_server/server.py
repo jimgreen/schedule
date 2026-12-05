@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+import functools
 import json
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Callable, Literal, TypeVar
 
 from fastapi import HTTPException
 from mcp.server.fastmcp import FastMCP
@@ -63,6 +66,298 @@ TierLiteral = Literal["weekly", "daily", "hourly"]
 ControlActionLiteral = Literal["pause", "resume", "publish", "execute", "rollback"]
 DbKeyLiteral = Literal["schedule", "model", "renewgen", "load", "weather"]
 SyncScopeLiteral = Literal["all", "assets", "security"]
+
+_T = TypeVar("_T")
+# 读写分离专用线程池：64 路轻量 I/O 与 8 路重型 MILP 求解物理隔离，彻底杜绝同步工具阻塞主事件循环
+_MCP_IO_EXECUTOR = ThreadPoolExecutor(max_workers=64, thread_name_prefix="mcp-io-worker")
+_MCP_SOLVE_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="mcp-milp-worker")
+
+
+async def _run_io(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
+    """在 64 线程只读/轻写工作池中异步执行，确保不阻塞 Uvicorn/FastMCP 主事件循环。"""
+    loop = asyncio.get_running_loop()
+    call = functools.partial(fn, *args, **kwargs) if (args or kwargs) else fn
+    return await loop.run_in_executor(_MCP_IO_EXECUTOR, call)
+
+
+async def _run_milp(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
+    """在独立 8 线程 MILP 求解工作池中异步执行重计算，防止长求解冻结其他 MCP 与 Web 请求。"""
+    loop = asyncio.get_running_loop()
+    call = functools.partial(fn, *args, **kwargs) if (args or kwargs) else fn
+    return await loop.run_in_executor(_MCP_SOLVE_EXECUTOR, call)
+
+
+def _summary_to_compact_plan(sm: dict[str, Any], kind_val: str) -> dict[str, Any]:
+    """直接从 module_runs.summary_json 组装紧凑计划摘要（零 dispatch 反序列化）。"""
+    em = sm.get("energy_metrics") or {}
+    fs = sm.get("fuel_summary") or {}
+    sr = sm.get("security_report") or {}
+    total_load = em.get("total_load_kwh") or sm.get("total_load_kwh") or (
+        float(em.get("total_demand_kwh", 0.0)) + float(em.get("total_flexible_load_kwh", 0.0))
+    )
+    return {
+        "plan_id": sm.get("run_id"),
+        "kind": kind_val,
+        "status": sm.get("status"),
+        "parent_plan_id": sm.get("parent_run_id"),
+        "horizon_steps": sm.get("horizon_steps"),
+        "interval_minutes": sm.get("interval_minutes"),
+        "solver": sm.get("solver"),
+        "elapsed_seconds": sm.get("elapsed_seconds"),
+        "mip_gap": sm.get("mip_gap"),
+        "total_load_kwh": total_load,
+        "total_flexible_load_kwh": em.get("total_flexible_load_kwh"),
+        "renewable_used_kwh": em.get("total_renewable_used_kwh", sm.get("renewable_used_kwh")),
+        "curtailment_kwh": em.get("total_renewable_curtailed_kwh", sm.get("curtailment_kwh")),
+        "renewable_penetration_pct": em.get("renewable_penetration_pct", sm.get("renewable_penetration_pct")),
+        "renewable_utilization_pct": em.get("renewable_utilization_pct", sm.get("renewable_utilization_pct")),
+        "zero_diesel_ratio_pct": em.get("zero_diesel_ratio_pct"),
+        "hydrogen_produced_kg": em.get("hydrogen_produced_kg"),
+        "fuel_cell_generation_kwh": em.get("fuel_cell_generation_kwh"),
+        "diesel_generation_kwh": em.get("diesel_generation_kwh", sm.get("diesel_generation_kwh")),
+        "diesel_liters": fs.get("total_liters", sm.get("diesel_liters")),
+        "estimated_diesel_saved_liters": em.get("estimated_diesel_saved_liters"),
+        "carbon_reduced_kg": em.get("carbon_reduced_kg"),
+        "operating_cost_cny": em.get("operating_cost_cny", sm.get("operating_cost_cny")),
+        "security_passed": sr.get("passed", sm.get("security_passed")),
+        "security_violations": (sr.get("violations") or sm.get("security_violations") or [])[:6],
+        "min_reserve_slack_kw": sr.get("min_reserve_slack_kw"),
+        "min_grid_forming_slack_kw": sr.get("min_grid_forming_slack_kw"),
+        "created_at": sm.get("created_at"),
+    }
+
+
+def _pick_compact_tier_plan(mod_name: str, kind_val: str) -> dict[str, Any] | None:
+    """免 weather 扫描、免大 dispatch 反序列化地选取单层最新有效计划摘要。"""
+    p_meta = api_routes.store.latest_plan_meta(kind_val)
+    summaries = api_routes.store.list_module_run_summaries(mod_name, mode_id=None, limit=12)
+    picked_sm = next((s for s in summaries if s.get("status") == "solved"), summaries[0] if summaries else None)
+
+    use_module_run = False
+    if picked_sm is not None:
+        if p_meta is None:
+            use_module_run = True
+        elif picked_sm.get("status") == "solved" and p_meta.get("status") != "solved":
+            use_module_run = True
+        elif picked_sm.get("status") == p_meta.get("status") and str(picked_sm.get("created_at", "")) >= str(
+            p_meta.get("created_at", "")
+        ):
+            use_module_run = True
+
+    if use_module_run and picked_sm is not None:
+        return _summary_to_compact_plan(picked_sm, kind_val)
+    if p_meta is not None:
+        plan_dict = api_routes.store.get_plan_dict(p_meta["plan_id"])
+        if plan_dict is not None:
+            return _plan_compact_summary(plan_dict)
+    return None
+
+
+def _build_tier_eval_brief(mod_name: str) -> dict[str, Any]:
+    """轻量汇总单层多模式最新有效求解评价（零 case_data/dispatch 反序列化）。"""
+    modes = api_routes.store.list_module_mode_briefs(mod_name)
+    valid_items: list[dict[str, Any]] = []
+    mode_briefs: list[dict[str, Any]] = []
+    for m in modes:
+        sm = api_routes.store.latest_module_run_summary(mod_name, m["mode_id"])
+        is_valid = bool(sm and sm.get("status") == "solved")
+        item = {
+            "mode_id": m["mode_id"],
+            "name": m["name"],
+            "status": sm.get("status") if sm else None,
+            "valid": is_valid,
+            "diesel_liters": round(float(sm.get("diesel_liters", 0.0)), 2) if is_valid else None,
+            "renewable_penetration_pct": round(float(sm.get("renewable_penetration_pct", 0.0)), 1) if is_valid else None,
+            "renewable_utilization_pct": round(float(sm.get("renewable_utilization_pct", 0.0)), 1) if is_valid else None,
+            "operating_cost_cny": round(float(sm.get("operating_cost_cny", 0.0)), 1) if is_valid else None,
+            "security_passed": bool(sm.get("security_passed")) if is_valid else None,
+            "coordination_linked": bool(sm.get("coordination_linked")) if is_valid else False,
+        }
+        mode_briefs.append(item)
+        if is_valid:
+            valid_items.append(item)
+
+    if not valid_items:
+        return {
+            "module": mod_name,
+            "total_count": len(modes),
+            "valid_count": 0,
+            "baseline_mode_id": None,
+            "baseline_mode_name": None,
+            "baseline_diesel_liters": None,
+            "best_diesel_mode_id": None,
+            "best_diesel_mode_name": None,
+            "best_diesel_liters": None,
+            "max_diesel_saving_liters": None,
+            "max_diesel_saving_pct": None,
+            "best_renewable_util_pct": None,
+            "lowest_cost_cny": None,
+            "modes": mode_briefs,
+        }
+
+    baseline = next((x for x in valid_items if "baseline" in x["mode_id"].lower()), None)
+    if baseline is None:
+        baseline = max(valid_items, key=lambda x: x["diesel_liters"])
+    best_diesel = min(valid_items, key=lambda x: x["diesel_liters"])
+    best_util = max(valid_items, key=lambda x: x["renewable_utilization_pct"])
+    lowest_cost = min(valid_items, key=lambda x: x["operating_cost_cny"])
+    base_l = float(baseline["diesel_liters"])
+    best_l = float(best_diesel["diesel_liters"])
+    save_l = round(base_l - best_l, 2)
+    save_pct = round(100.0 * save_l / base_l, 1) if base_l > 1e-6 else 0.0
+    return {
+        "module": mod_name,
+        "total_count": len(modes),
+        "valid_count": len(valid_items),
+        "baseline_mode_id": baseline["mode_id"],
+        "baseline_mode_name": baseline["name"],
+        "baseline_diesel_liters": base_l,
+        "best_diesel_mode_id": best_diesel["mode_id"],
+        "best_diesel_mode_name": best_diesel["name"],
+        "best_diesel_liters": best_l,
+        "max_diesel_saving_liters": save_l,
+        "max_diesel_saving_pct": save_pct,
+        "best_renewable_util_pct": best_util["renewable_utilization_pct"],
+        "lowest_cost_cny": lowest_cost["operating_cost_cny"],
+        "modes": mode_briefs,
+    }
+
+
+def _build_lightweight_overview() -> dict[str, Any]:
+    """构建轻量全站调度总览（跳过 3 次 weather.db 扫描与重型 dispatch 序列化）。"""
+    case = api_routes.store.load_case()
+    if case is None:
+        synced, _ = api_routes._sync_case_from_db_sources()
+        if synced is not None:
+            api_routes.store.save_case(synced)
+            api_routes.store.save_runtime_state(initial_runtime_state(synced))
+            case = synced
+
+    ds_full = api_routes.forecast_reader.status_summary(
+        api_routes.store.db_path,
+        api_routes.model_reader.model_db,
+        include_row_counts=False,
+    )
+    ds_compact = {
+        k: {
+            "path": v["path"],
+            "exists": v["exists"],
+            "storage_format": v["storage_format"],
+            "table_count": len(v["tables"]),
+        }
+        for k, v in ds_full.items()
+    }
+
+    return {
+        "station": case.station_name if case is not None else None,
+        "generated_at": _now(),
+        "islanded": case.grid.islanded if case is not None else None,
+        "solvers": {
+            k: {"available": info.available, "message": info.message}
+            for k, info in SolverFactory.catalog().items()
+        },
+        "plans": {
+            "weekly": _pick_compact_tier_plan("weekly", "weekly"),
+            "daily": _pick_compact_tier_plan("daily", "daily"),
+            "hourly": _pick_compact_tier_plan("intraday", "hourly"),
+        },
+        "evaluations": {
+            "weekly": _build_tier_eval_brief("weekly"),
+            "daily": _build_tier_eval_brief("daily"),
+            "intraday": _build_tier_eval_brief("intraday"),
+        },
+        "module_controls": {
+            m: api_routes.store.get_module_control(m).model_dump(mode="json")
+            for m in ("weekly", "daily", "intraday")
+        },
+        "datasources": ds_compact,
+    }
+
+
+def _fetch_plan_dispatch_steps_sync(
+    tier: TierLiteral,
+    plan_id: str | None,
+    offset: int,
+    limit: int,
+) -> dict[str, Any]:
+    """按 plan_id 或 tier 精准读取单条计划的逐时切片，绝不触发全屏 dashboard_snapshot。"""
+    safe_off = max(0, offset)
+    safe_lim = max(1, min(limit, 96))
+
+    if plan_id:
+        plan_obj = api_routes.store.get_plan(plan_id)
+        if plan_obj is not None:
+            rows = plan_obj.dispatch
+            return {
+                "plan_id": plan_obj.plan_id,
+                "tier": plan_obj.kind.value,
+                "status": plan_obj.status,
+                "total_steps": len(rows),
+                "offset": safe_off,
+                "limit": safe_lim,
+                "steps": rows[safe_off : safe_off + safe_lim],
+            }
+        mod_run = api_routes.store.get_module_run(plan_id)
+        if mod_run is not None:
+            rows = mod_run.dispatch
+            return {
+                "plan_id": mod_run.run_id,
+                "source": "module_runs",
+                "module": mod_run.module.value,
+                "mode_id": mod_run.mode_id,
+                "status": mod_run.status,
+                "total_steps": len(rows),
+                "offset": safe_off,
+                "limit": safe_lim,
+                "steps": rows[safe_off : safe_off + safe_lim],
+            }
+        return {"found": False, "message": f"未找到计划 (tier={tier}, plan_id={plan_id})"}
+
+    mod_name = "intraday" if tier == "hourly" else tier
+    p_meta = api_routes.store.latest_plan_meta(tier)
+    summaries = api_routes.store.list_module_run_summaries(mod_name, mode_id=None, limit=12)
+    picked_sm = next((s for s in summaries if s.get("status") == "solved"), summaries[0] if summaries else None)
+
+    use_module_run = False
+    if picked_sm is not None:
+        if p_meta is None:
+            use_module_run = True
+        elif picked_sm.get("status") == "solved" and p_meta.get("status") != "solved":
+            use_module_run = True
+        elif picked_sm.get("status") == p_meta.get("status") and str(picked_sm.get("created_at", "")) >= str(
+            p_meta.get("created_at", "")
+        ):
+            use_module_run = True
+
+    if use_module_run and picked_sm is not None:
+        mod_run = api_routes.store.get_module_run(picked_sm["run_id"])
+        if mod_run is not None:
+            rows = mod_run.dispatch
+            return {
+                "plan_id": mod_run.run_id,
+                "tier": tier,
+                "status": mod_run.status,
+                "total_steps": len(rows),
+                "offset": safe_off,
+                "limit": safe_lim,
+                "steps": rows[safe_off : safe_off + safe_lim],
+            }
+
+    if p_meta is not None:
+        plan_dict = api_routes.store.get_plan_dict(p_meta["plan_id"])
+        if plan_dict is not None:
+            rows = plan_dict.get("dispatch") or []
+            return {
+                "plan_id": plan_dict.get("plan_id"),
+                "tier": plan_dict.get("kind") or tier,
+                "status": plan_dict.get("status"),
+                "total_steps": len(rows),
+                "offset": safe_off,
+                "limit": safe_lim,
+                "steps": rows[safe_off : safe_off + safe_lim],
+            }
+
+    return {"found": False, "message": f"未找到计划 (tier={tier}, plan_id={plan_id})"}
 
 
 def _now() -> str:
@@ -179,26 +474,8 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_system_overview() -> dict[str, Any]:
-        snap = api_routes.dashboard_snapshot()
-        plans = snap.get("plans") or {}
-        return {
-            "station": snap.get("station"),
-            "generated_at": snap.get("generated_at"),
-            "islanded": (snap.get("case") or {}).get("grid", {}).get("islanded"),
-            "solvers": {
-                k: {"available": v.get("available"), "message": v.get("message")}
-                for k, v in (snap.get("solvers") or {}).items()
-            },
-            "plans": {
-                "weekly": _plan_compact_summary(plans.get("weekly")),
-                "daily": _plan_compact_summary(plans.get("daily")),
-                "hourly": _plan_compact_summary(plans.get("hourly")),
-            },
-            "evaluations": snap.get("evaluations"),
-            "module_controls": snap.get("module_controls"),
-            "datasources": snap.get("datasources"),
-        }
+    async def schedule_system_overview() -> dict[str, Any]:
+        return await _run_io(_build_lightweight_overview)
 
     @server.tool(
         name="schedule_datasources_status",
@@ -207,8 +484,8 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_datasources_status() -> dict[str, Any]:
-        return api_routes.datasources_status()
+    async def schedule_datasources_status() -> dict[str, Any]:
+        return await _run_io(api_routes.datasources_status)
 
     @server.tool(
         name="schedule_station_model_get",
@@ -217,11 +494,14 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_station_model_get() -> dict[str, Any]:
-        case = api_routes.store.load_case()
-        if case is None:
-            return {"loaded": False, "message": "schedule.db 暂无站区电网模型，可先调用 schedule_model_sync_from_db 同步。"}
-        return {"loaded": True, "case": case.model_dump(mode="json")}
+    async def schedule_station_model_get() -> dict[str, Any]:
+        def _sync() -> dict[str, Any]:
+            case = api_routes.store.load_case()
+            if case is None:
+                return {"loaded": False, "message": "schedule.db 暂无站区电网模型，可先调用 schedule_model_sync_from_db 同步。"}
+            return {"loaded": True, "case": case.model_dump(mode="json")}
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_runtime_state_get",
@@ -230,11 +510,14 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_runtime_state_get() -> dict[str, Any]:
-        rt = api_routes.store.load_runtime_state()
-        if rt is None:
-            return {"loaded": False, "runtime_state": None}
-        return {"loaded": True, "runtime_state": rt.model_dump(mode="json")}
+    async def schedule_runtime_state_get() -> dict[str, Any]:
+        def _sync() -> dict[str, Any]:
+            rt = api_routes.store.load_runtime_state()
+            if rt is None:
+                return {"loaded": False, "runtime_state": None}
+            return {"loaded": True, "runtime_state": rt.model_dump(mode="json")}
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_plan_dispatch_steps",
@@ -243,62 +526,13 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_plan_dispatch_steps(
+    async def schedule_plan_dispatch_steps(
         tier: TierLiteral = "weekly",
         plan_id: str | None = None,
         offset: int = 0,
         limit: int = 24,
     ) -> dict[str, Any]:
-        plan_obj = None
-        if plan_id:
-            plan_obj = api_routes.store.get_plan(plan_id)
-            if plan_obj is None:
-                mod_run = api_routes.store.get_module_run(plan_id)
-                if mod_run is not None:
-                    rows = mod_run.dispatch
-                    safe_off = max(0, offset)
-                    safe_lim = max(1, min(limit, 96))
-                    return {
-                        "plan_id": mod_run.run_id,
-                        "source": "module_runs",
-                        "module": mod_run.module.value,
-                        "mode_id": mod_run.mode_id,
-                        "status": mod_run.status,
-                        "total_steps": len(rows),
-                        "offset": safe_off,
-                        "limit": safe_lim,
-                        "steps": rows[safe_off : safe_off + safe_lim],
-                    }
-        else:
-            snap = api_routes.dashboard_snapshot()
-            plan_dict = (snap.get("plans") or {}).get(tier)
-            if plan_dict:
-                rows = plan_dict.get("dispatch") or []
-                safe_off = max(0, offset)
-                safe_lim = max(1, min(limit, 96))
-                return {
-                    "plan_id": plan_dict.get("plan_id"),
-                    "tier": tier,
-                    "status": plan_dict.get("status"),
-                    "total_steps": len(rows),
-                    "offset": safe_off,
-                    "limit": safe_lim,
-                    "steps": rows[safe_off : safe_off + safe_lim],
-                }
-        if plan_obj is None:
-            return {"found": False, "message": f"未找到计划 (tier={tier}, plan_id={plan_id})"}
-        rows = plan_obj.dispatch
-        safe_off = max(0, offset)
-        safe_lim = max(1, min(limit, 96))
-        return {
-            "plan_id": plan_obj.plan_id,
-            "tier": plan_obj.kind.value,
-            "status": plan_obj.status,
-            "total_steps": len(rows),
-            "offset": safe_off,
-            "limit": safe_lim,
-            "steps": rows[safe_off : safe_off + safe_lim],
-        }
+        return await _run_io(_fetch_plan_dispatch_steps_sync, tier, plan_id, offset, limit)
 
     @server.tool(
         name="schedule_mode_list",
@@ -307,8 +541,8 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_mode_list(module: ModuleLiteral) -> dict[str, Any]:
-        return api_routes.list_module_modes(module)
+    async def schedule_mode_list(module: ModuleLiteral) -> dict[str, Any]:
+        return await _run_io(api_routes.list_module_modes, module)
 
     @server.tool(
         name="schedule_mode_get",
@@ -317,39 +551,42 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_mode_get(
+    async def schedule_mode_get(
         module: ModuleLiteral,
         mode_id: str,
         include_forecast_series: bool = False,
     ) -> dict[str, Any]:
-        mod = _parse_mod(module)
-        ensure_module_modes(api_routes.store, mod)
-        mode = api_routes.store.get_module_mode(mod.value, mode_id)
-        if mode is None:
-            raise ValueError(f"未找到计算模式: {module}/{mode_id}")
-        latest_sm = api_routes.store.latest_module_run_summary(mod.value, mode_id)
-        c = mode.case_data
-        return {
-            "module": mod.value,
-            "mode_id": mode.mode_id,
-            "name": mode.name,
-            "description": mode.description,
-            "algo_params": mode.algo_params,
-            "security": c.security.model_dump(mode="json"),
-            "islanded": c.grid.islanded,
-            "fuel_price_per_liter": c.fuel_price_per_liter,
-            "asset_counts": {
-                "generators": len(c.generators),
-                "batteries": len(c.batteries),
-                "hydrogen_systems": len(c.hydrogen_systems),
-                "renewables": len(c.renewables),
-                "flexible_loads": len(c.flexible_loads),
-            },
-            "forecast_summary": _forecast_brief(mode.input_forecast),
-            "input_forecast": mode.input_forecast if include_forecast_series else None,
-            "latest_run_summary": latest_sm,
-            "updated_at": mode.updated_at,
-        }
+        def _sync() -> dict[str, Any]:
+            mod = _parse_mod(module)
+            ensure_module_modes(api_routes.store, mod)
+            mode = api_routes.store.get_module_mode(mod.value, mode_id)
+            if mode is None:
+                raise ValueError(f"未找到计算模式: {module}/{mode_id}")
+            latest_sm = api_routes.store.latest_module_run_summary(mod.value, mode_id)
+            c = mode.case_data
+            return {
+                "module": mod.value,
+                "mode_id": mode.mode_id,
+                "name": mode.name,
+                "description": mode.description,
+                "algo_params": mode.algo_params,
+                "security": c.security.model_dump(mode="json"),
+                "islanded": c.grid.islanded,
+                "fuel_price_per_liter": c.fuel_price_per_liter,
+                "asset_counts": {
+                    "generators": len(c.generators),
+                    "batteries": len(c.batteries),
+                    "hydrogen_systems": len(c.hydrogen_systems),
+                    "renewables": len(c.renewables),
+                    "flexible_loads": len(c.flexible_loads),
+                },
+                "forecast_summary": _forecast_brief(mode.input_forecast),
+                "input_forecast": mode.input_forecast if include_forecast_series else None,
+                "latest_run_summary": latest_sm,
+                "updated_at": mode.updated_at,
+            }
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_mode_compare",
@@ -358,18 +595,21 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_mode_compare(
+    async def schedule_mode_compare(
         module: ModuleLiteral,
         mode_ids: list[str] | None = None,
         baseline_mode_id: str | None = None,
         include_series: bool = False,
     ) -> dict[str, Any]:
-        mod = _parse_mod(module)
-        res = compare_module_modes(api_routes.store, mod, mode_ids=mode_ids, baseline_mode_id=baseline_mode_id)
-        if not include_series:
-            res = dict(res)
-            res.pop("series", None)
-        return res
+        def _sync() -> dict[str, Any]:
+            mod = _parse_mod(module)
+            res = compare_module_modes(api_routes.store, mod, mode_ids=mode_ids, baseline_mode_id=baseline_mode_id)
+            if not include_series:
+                res = dict(res)
+                res.pop("series", None)
+            return res
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_control_status",
@@ -378,14 +618,17 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_control_status(module: ModuleLiteral | None = None) -> dict[str, Any]:
-        if module is not None:
-            mod = _parse_mod(module)
-            return api_routes.store.get_module_control(mod.value).model_dump(mode="json")
-        return {
-            m: api_routes.store.get_module_control(m).model_dump(mode="json")
-            for m in ("weekly", "daily", "intraday")
-        }
+    async def schedule_control_status(module: ModuleLiteral | None = None) -> dict[str, Any]:
+        def _sync() -> dict[str, Any]:
+            if module is not None:
+                mod = _parse_mod(module)
+                return api_routes.store.get_module_control(mod.value).model_dump(mode="json")
+            return {
+                m: api_routes.store.get_module_control(m).model_dump(mode="json")
+                for m in ("weekly", "daily", "intraday")
+            }
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_logs_list",
@@ -394,23 +637,26 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_logs_list(
+    async def schedule_logs_list(
         module: ModuleLiteral,
         mode_id: str | None = None,
         level: str | None = None,
         limit: int = 50,
     ) -> dict[str, Any]:
-        mod = _parse_mod(module)
-        capped = max(1, min(limit, 300))
-        logs = api_routes.store.list_module_logs(mod.value, mode_id=mode_id, limit=capped)
-        if level:
-            lv = level.upper()
-            logs = [x for x in logs if x.level.upper() == lv]
-        return {
-            "module": mod.value,
-            "count": len(logs),
-            "logs": [x.model_dump(mode="json") for x in logs],
-        }
+        def _sync() -> dict[str, Any]:
+            mod = _parse_mod(module)
+            capped = max(1, min(limit, 300))
+            logs = api_routes.store.list_module_logs(mod.value, mode_id=mode_id, limit=capped)
+            if level:
+                lv = level.upper()
+                logs = [x for x in logs if x.level.upper() == lv]
+            return {
+                "module": mod.value,
+                "count": len(logs),
+                "logs": [x.model_dump(mode="json") for x in logs],
+            }
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_rtdb_tables",
@@ -419,9 +665,12 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_rtdb_tables(db: DbKeyLiteral = "schedule") -> dict[str, Any]:
-        _, path = api_routes._resolve_db_path(db)
-        return inspect_rtdb_database(path)
+    async def schedule_rtdb_tables(db: DbKeyLiteral = "schedule") -> dict[str, Any]:
+        def _sync() -> dict[str, Any]:
+            _, path = api_routes._resolve_db_path(db)
+            return inspect_rtdb_database(path)
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_rtdb_read",
@@ -430,22 +679,25 @@ def create_mcp_server() -> FastMCP:
         annotations=READ_ONLY_ANNOT,
         meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
     )
-    def schedule_rtdb_read(
+    async def schedule_rtdb_read(
         table: str,
         db: DbKeyLiteral = "schedule",
         order_by: str | None = None,
         descending: bool = False,
         limit: int = 30,
     ) -> dict[str, Any]:
-        key, path = api_routes._resolve_db_path(db)
-        rows = rtdb_read_rows(
-            path,
-            table,
-            order_by=order_by,
-            descending=descending,
-            limit=max(1, min(limit, 200)),
-        )
-        return {"db": key, "table": table, "count": len(rows), "rows": rows}
+        def _sync() -> dict[str, Any]:
+            key, path = api_routes._resolve_db_path(db)
+            rows = rtdb_read_rows(
+                path,
+                table,
+                order_by=order_by,
+                descending=descending,
+                limit=max(1, min(limit, 200)),
+            )
+            return {"db": key, "table": table, "count": len(rows), "rows": rows}
+
+        return await _run_io(_sync)
 
     # =========================================================================
     # B. 严格 MILP 调度求解与隔离仿真工具（COMPUTE_ANNOT）
@@ -458,7 +710,7 @@ def create_mcp_server() -> FastMCP:
         annotations=COMPUTE_ANNOT,
         meta={"module": "schedule", "risk_level": "compute", "requires_confirm": False},
     )
-    def schedule_plan_solve(
+    async def schedule_plan_solve(
         tier: TierLiteral,
         solver: Literal["highs", "cplex", "cbc"] = "highs",
         mip_gap: float = 0.02,
@@ -466,18 +718,21 @@ def create_mcp_server() -> FastMCP:
         day_index: int = 0,
         use_runtime_state: bool = True,
     ) -> dict[str, Any]:
-        req = PlanRequest(
-            solver=solver,
-            mip_gap=mip_gap,
-            time_limit_seconds=time_limit_seconds,
-            day_index=day_index,
-            use_runtime_state=use_runtime_state,
-        )
-        try:
-            plan = api_routes.solve_plan(tier, req)
-        except HTTPException as exc:
-            raise ValueError(exc.detail) from exc
-        return _plan_compact_summary(plan) or plan
+        def _sync() -> dict[str, Any]:
+            req = PlanRequest(
+                solver=solver,
+                mip_gap=mip_gap,
+                time_limit_seconds=time_limit_seconds,
+                day_index=day_index,
+                use_runtime_state=use_runtime_state,
+            )
+            try:
+                plan = api_routes.solve_plan(tier, req)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from exc
+            return _plan_compact_summary(plan) or plan
+
+        return await _run_milp(_sync)
 
     @server.tool(
         name="schedule_cascade_solve",
@@ -486,32 +741,35 @@ def create_mcp_server() -> FastMCP:
         annotations=COMPUTE_ANNOT,
         meta={"module": "schedule", "risk_level": "compute", "requires_confirm": False},
     )
-    def schedule_cascade_solve(
+    async def schedule_cascade_solve(
         solver: Literal["highs", "cplex", "cbc"] = "highs",
         mip_gap: float = 0.02,
         time_limit_seconds: int = 45,
         day_index: int = 0,
     ) -> dict[str, Any]:
-        req = PlanRequest(
-            solver=solver,
-            mip_gap=mip_gap,
-            time_limit_seconds=time_limit_seconds,
-            day_index=day_index,
-            use_runtime_state=True,
-        )
-        try:
-            res = api_routes.solve_cascade(req)
-        except HTTPException as exc:
-            raise ValueError(exc.detail) from exc
-        return {
-            "weekly": _plan_compact_summary(res.get("weekly")),
-            "daily": _plan_compact_summary(res.get("daily")),
-            "hourly": _plan_compact_summary(res.get("hourly")),
-            "coordination_chain": {
-                "daily_parent_plan_id": (res.get("daily") or {}).get("parent_plan_id"),
-                "hourly_parent_plan_id": (res.get("hourly") or {}).get("parent_plan_id"),
-            },
-        }
+        def _sync() -> dict[str, Any]:
+            req = PlanRequest(
+                solver=solver,
+                mip_gap=mip_gap,
+                time_limit_seconds=time_limit_seconds,
+                day_index=day_index,
+                use_runtime_state=True,
+            )
+            try:
+                res = api_routes.solve_cascade(req)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from exc
+            return {
+                "weekly": _plan_compact_summary(res.get("weekly")),
+                "daily": _plan_compact_summary(res.get("daily")),
+                "hourly": _plan_compact_summary(res.get("hourly")),
+                "coordination_chain": {
+                    "daily_parent_plan_id": (res.get("daily") or {}).get("parent_plan_id"),
+                    "hourly_parent_plan_id": (res.get("hourly") or {}).get("parent_plan_id"),
+                },
+            }
+
+        return await _run_milp(_sync)
 
     @server.tool(
         name="schedule_intraday_simulate",
@@ -520,37 +778,40 @@ def create_mcp_server() -> FastMCP:
         annotations=COMPUTE_ANNOT,
         meta={"module": "schedule", "risk_level": "compute", "requires_confirm": False},
     )
-    def schedule_intraday_simulate(
+    async def schedule_intraday_simulate(
         rolling_steps: int = 8,
         wind_perturbation_pct: float = 0.0,
         solver: Literal["highs", "cplex", "cbc"] = "highs",
         mip_gap: float = 0.02,
         time_limit_seconds: int = 30,
     ) -> dict[str, Any]:
-        req = RollingSimRequest(
-            rolling_steps=max(1, min(rolling_steps, 32)),
-            wind_perturbation_pct=wind_perturbation_pct,
-            solver=solver,
-            mip_gap=mip_gap,
-            time_limit_seconds=time_limit_seconds,
-        )
-        try:
-            sim = api_routes.simulate_intraday_rolling(req)
-        except HTTPException as exc:
-            raise ValueError(exc.detail) from exc
-        em = sim.get("energy_metrics") or {}
-        fs = sim.get("fuel_summary") or {}
-        return {
-            "simulation_id": sim.get("simulation_id"),
-            "rolling_steps": sim.get("rolling_steps"),
-            "wind_perturbation_pct": wind_perturbation_pct,
-            "diesel_liters": fs.get("total_liters"),
-            "renewable_penetration_pct": em.get("renewable_penetration_pct"),
-            "renewable_utilization_pct": em.get("renewable_utilization_pct"),
-            "curtailment_kwh": em.get("total_renewable_curtailed_kwh"),
-            "operating_cost_cny": em.get("operating_cost_cny"),
-            "final_state": sim.get("final_state"),
-        }
+        def _sync() -> dict[str, Any]:
+            req = RollingSimRequest(
+                rolling_steps=max(1, min(rolling_steps, 32)),
+                wind_perturbation_pct=wind_perturbation_pct,
+                solver=solver,
+                mip_gap=mip_gap,
+                time_limit_seconds=time_limit_seconds,
+            )
+            try:
+                sim = api_routes.simulate_intraday_rolling(req)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from exc
+            em = sim.get("energy_metrics") or {}
+            fs = sim.get("fuel_summary") or {}
+            return {
+                "simulation_id": sim.get("simulation_id"),
+                "rolling_steps": sim.get("rolling_steps"),
+                "wind_perturbation_pct": wind_perturbation_pct,
+                "diesel_liters": fs.get("total_liters"),
+                "renewable_penetration_pct": em.get("renewable_penetration_pct"),
+                "renewable_utilization_pct": em.get("renewable_utilization_pct"),
+                "curtailment_kwh": em.get("total_renewable_curtailed_kwh"),
+                "operating_cost_cny": em.get("operating_cost_cny"),
+                "final_state": sim.get("final_state"),
+            }
+
+        return await _run_milp(_sync)
 
     @server.tool(
         name="schedule_mode_clone",
@@ -559,30 +820,33 @@ def create_mcp_server() -> FastMCP:
         annotations=COMPUTE_ANNOT,
         meta={"module": "schedule", "risk_level": "write_isolated", "requires_confirm": False},
     )
-    def schedule_mode_clone(
+    async def schedule_mode_clone(
         module: ModuleLiteral,
         mode_id: str,
         name: str,
         description: str = "",
         clone_from_mode_id: str | None = None,
     ) -> dict[str, Any]:
-        req = ModuleModeCreateRequest(
-            mode_id=mode_id,
-            name=name,
-            description=description,
-            clone_from_mode_id=clone_from_mode_id,
-        )
-        try:
-            created = api_routes.create_module_mode(module, req)
-        except HTTPException as exc:
-            raise ValueError(exc.detail) from exc
-        return {
-            "status": "created",
-            "module": module,
-            "mode_id": created.get("mode_id"),
-            "name": created.get("name"),
-            "description": created.get("description"),
-        }
+        def _sync() -> dict[str, Any]:
+            req = ModuleModeCreateRequest(
+                mode_id=mode_id,
+                name=name,
+                description=description,
+                clone_from_mode_id=clone_from_mode_id,
+            )
+            try:
+                created = api_routes.create_module_mode(module, req)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from exc
+            return {
+                "status": "created",
+                "module": module,
+                "mode_id": created.get("mode_id"),
+                "name": created.get("name"),
+                "description": created.get("description"),
+            }
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_mode_run",
@@ -591,35 +855,38 @@ def create_mcp_server() -> FastMCP:
         annotations=COMPUTE_ANNOT,
         meta={"module": "schedule", "risk_level": "compute", "requires_confirm": False},
     )
-    def schedule_mode_run(module: ModuleLiteral, mode_id: str) -> dict[str, Any]:
-        mod = _parse_mod(module)
-        ensure_module_modes(api_routes.store, mod)
-        if api_routes.store.get_module_mode(mod.value, mode_id) is None:
-            raise ValueError(f"未找到计算模式: {module}/{mode_id}")
-        rec = execute_module_mode(api_routes.store, mod, mode_id)
-        em = rec.energy_metrics
-        return {
-            "run_id": rec.run_id,
-            "module": rec.module.value,
-            "mode_id": rec.mode_id,
-            "mode_name": rec.mode_name,
-            "status": rec.status,
-            "parent_run_id": rec.parent_run_id,
-            "solver": rec.solver,
-            "elapsed_seconds": rec.elapsed_seconds,
-            "total_load_kwh": em.total_load_kwh or (em.total_demand_kwh + em.total_flexible_load_kwh),
-            "total_flexible_load_kwh": em.total_flexible_load_kwh,
-            "renewable_used_kwh": em.total_renewable_used_kwh,
-            "curtailment_kwh": em.total_renewable_curtailed_kwh,
-            "renewable_penetration_pct": em.renewable_penetration_pct,
-            "renewable_utilization_pct": em.renewable_utilization_pct,
-            "zero_diesel_ratio_pct": em.zero_diesel_ratio_pct,
-            "diesel_liters": rec.fuel_summary.total_liters,
-            "operating_cost_cny": em.operating_cost_cny,
-            "security_passed": rec.security_report.passed,
-            "security_violations": rec.security_report.violations[:6],
-            "coordination_metrics": rec.coordination_metrics,
-        }
+    async def schedule_mode_run(module: ModuleLiteral, mode_id: str) -> dict[str, Any]:
+        def _sync() -> dict[str, Any]:
+            mod = _parse_mod(module)
+            ensure_module_modes(api_routes.store, mod)
+            if api_routes.store.get_module_mode(mod.value, mode_id) is None:
+                raise ValueError(f"未找到计算模式: {module}/{mode_id}")
+            rec = execute_module_mode(api_routes.store, mod, mode_id)
+            em = rec.energy_metrics
+            return {
+                "run_id": rec.run_id,
+                "module": rec.module.value,
+                "mode_id": rec.mode_id,
+                "mode_name": rec.mode_name,
+                "status": rec.status,
+                "parent_run_id": rec.parent_run_id,
+                "solver": rec.solver,
+                "elapsed_seconds": rec.elapsed_seconds,
+                "total_load_kwh": em.total_load_kwh or (em.total_demand_kwh + em.total_flexible_load_kwh),
+                "total_flexible_load_kwh": em.total_flexible_load_kwh,
+                "renewable_used_kwh": em.total_renewable_used_kwh,
+                "curtailment_kwh": em.total_renewable_curtailed_kwh,
+                "renewable_penetration_pct": em.renewable_penetration_pct,
+                "renewable_utilization_pct": em.renewable_utilization_pct,
+                "zero_diesel_ratio_pct": em.zero_diesel_ratio_pct,
+                "diesel_liters": rec.fuel_summary.total_liters,
+                "operating_cost_cny": em.operating_cost_cny,
+                "security_passed": rec.security_report.passed,
+                "security_violations": rec.security_report.violations[:6],
+                "coordination_metrics": rec.coordination_metrics,
+            }
+
+        return await _run_milp(_sync)
 
     # =========================================================================
     # C. 写配置与高危写/控机类工具（明确标注 + 高危门禁 confirm=True）
@@ -632,7 +899,7 @@ def create_mcp_server() -> FastMCP:
         annotations=WRITE_CONFIG_ANNOT,
         meta={"module": "schedule", "risk_level": "write", "requires_confirm": False},
     )
-    def schedule_mode_update(
+    async def schedule_mode_update(
         module: ModuleLiteral,
         mode_id: str,
         name: str | None = None,
@@ -644,68 +911,71 @@ def create_mcp_server() -> FastMCP:
         pv_scale: float | None = None,
         demand_scale: float | None = None,
     ) -> dict[str, Any]:
-        mod = _parse_mod(module)
-        ensure_module_modes(api_routes.store, mod)
-        existing = api_routes.store.get_module_mode(mod.value, mode_id)
-        if existing is None:
-            raise ValueError(f"未找到计算模式: {module}/{mode_id}")
+        def _sync() -> dict[str, Any]:
+            mod = _parse_mod(module)
+            ensure_module_modes(api_routes.store, mod)
+            existing = api_routes.store.get_module_mode(mod.value, mode_id)
+            if existing is None:
+                raise ValueError(f"未找到计算模式: {module}/{mode_id}")
 
-        next_algo = dict(existing.algo_params or {})
-        if algo_params_patch:
-            next_algo.update(algo_params_patch)
-        next_algo = validate_algo_params(mod, next_algo)
+            next_algo = dict(existing.algo_params or {})
+            if algo_params_patch:
+                next_algo.update(algo_params_patch)
+            next_algo = validate_algo_params(mod, next_algo)
 
-        c_dump = existing.case_data.model_dump(mode="json")
-        if fuel_price_per_liter is not None:
-            if fuel_price_per_liter < 0:
-                raise ValueError("fuel_price_per_liter 必须 >= 0")
-            c_dump["fuel_price_per_liter"] = float(fuel_price_per_liter)
-            for g in c_dump.get("generators") or []:
-                g["fuel_price_per_liter"] = float(fuel_price_per_liter)
+            c_dump = existing.case_data.model_dump(mode="json")
+            if fuel_price_per_liter is not None:
+                if fuel_price_per_liter < 0:
+                    raise ValueError("fuel_price_per_liter 必须 >= 0")
+                c_dump["fuel_price_per_liter"] = float(fuel_price_per_liter)
+                for g in c_dump.get("generators") or []:
+                    g["fuel_price_per_liter"] = float(fuel_price_per_liter)
 
-        if security_patch:
-            sec = dict(c_dump.get("security") or {})
-            sec.update(security_patch)
-            c_dump["security"] = sec
-            if "renewable_curtailment_penalty" in security_patch:
-                next_algo["curtailment_penalty"] = float(security_patch["renewable_curtailment_penalty"])
+            if security_patch:
+                sec = dict(c_dump.get("security") or {})
+                sec.update(security_patch)
+                c_dump["security"] = sec
+                if "renewable_curtailment_penalty" in security_patch:
+                    next_algo["curtailment_penalty"] = float(security_patch["renewable_curtailment_penalty"])
 
-        fc = json.loads(json.dumps(existing.input_forecast))
-        for field, scale in (("wind_kw", wind_scale), ("pv_kw", pv_scale), ("demand_kw", demand_scale)):
-            if scale is not None:
-                if scale < 0 or scale > 5.0:
-                    raise ValueError(f"{field} 缩放系数超出合理范围 [0, 5.0]: {scale}")
-                fc[field] = [round(max(0.0, float(v) * float(scale)), 3) for v in (fc.get(field) or [])]
+            fc = json.loads(json.dumps(existing.input_forecast))
+            for field, scale in (("wind_kw", wind_scale), ("pv_kw", pv_scale), ("demand_kw", demand_scale)):
+                if scale is not None:
+                    if scale < 0 or scale > 5.0:
+                        raise ValueError(f"{field} 缩放系数超出合理范围 [0, 5.0]: {scale}")
+                    fc[field] = [round(max(0.0, float(v) * float(scale)), 3) for v in (fc.get(field) or [])]
 
-        updated = existing.model_copy(
-            update={
-                "name": name.strip() if name else existing.name,
-                "description": description.strip() if description is not None else existing.description,
-                "algo_params": next_algo,
-                "case_data": CaseData.model_validate(c_dump),
-                "input_forecast": fc,
-                "updated_at": _now(),
-            }
-        )
-        api_routes.store.save_module_mode(updated)
-        api_routes.store.add_module_log(
-            ModuleLogEntry(
-                module=mod,
-                mode_id=mode_id,
-                level="INFO",
-                event="mcp_mode_updated",
-                message=f"[MCP] 更新模式 {updated.name} 参数/预测",
-                created_at=_now(),
+            updated = existing.model_copy(
+                update={
+                    "name": name.strip() if name else existing.name,
+                    "description": description.strip() if description is not None else existing.description,
+                    "algo_params": next_algo,
+                    "case_data": CaseData.model_validate(c_dump),
+                    "input_forecast": fc,
+                    "updated_at": _now(),
+                }
             )
-        )
-        return {
-            "status": "updated",
-            "module": mod.value,
-            "mode_id": updated.mode_id,
-            "name": updated.name,
-            "algo_params": updated.algo_params,
-            "forecast_summary": _forecast_brief(updated.input_forecast),
-        }
+            api_routes.store.save_module_mode(updated)
+            api_routes.store.add_module_log(
+                ModuleLogEntry(
+                    module=mod,
+                    mode_id=mode_id,
+                    level="INFO",
+                    event="mcp_mode_updated",
+                    message=f"[MCP] 更新模式 {updated.name} 参数/预测",
+                    created_at=_now(),
+                )
+            )
+            return {
+                "status": "updated",
+                "module": mod.value,
+                "mode_id": updated.mode_id,
+                "name": updated.name,
+                "algo_params": updated.algo_params,
+                "forecast_summary": _forecast_brief(updated.input_forecast),
+            }
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_mode_reset",
@@ -714,7 +984,7 @@ def create_mcp_server() -> FastMCP:
         annotations=HIGH_RISK_CONTROL_ANNOT,
         meta={"module": "schedule", "risk_level": "high_risk_control", "requires_confirm": True},
     )
-    def schedule_mode_reset(
+    async def schedule_mode_reset(
         module: ModuleLiteral,
         mode_id: str,
         confirm: bool = False,
@@ -725,11 +995,15 @@ def create_mcp_server() -> FastMCP:
                 f"{module}/{mode_id}",
                 "将把该模式的预测曲线、设备参数、安全边界与实时初态恢复为默认初值，现有自定义配置将被覆盖。",
             )
-        try:
-            res = api_routes.reset_module_mode(module, mode_id)
-        except HTTPException as exc:
-            raise ValueError(exc.detail) from exc
-        return {"status": "reset", "module": module, "mode_id": res.get("mode_id"), "name": res.get("name")}
+
+        def _sync() -> dict[str, Any]:
+            try:
+                res = api_routes.reset_module_mode(module, mode_id)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from exc
+            return {"status": "reset", "module": module, "mode_id": res.get("mode_id"), "name": res.get("name")}
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_mode_delete",
@@ -738,7 +1012,7 @@ def create_mcp_server() -> FastMCP:
         annotations=HIGH_RISK_CONTROL_ANNOT,
         meta={"module": "schedule", "risk_level": "high_risk_control", "requires_confirm": True},
     )
-    def schedule_mode_delete(
+    async def schedule_mode_delete(
         module: ModuleLiteral,
         mode_id: str,
         confirm: bool = False,
@@ -749,10 +1023,14 @@ def create_mcp_server() -> FastMCP:
                 f"{module}/{mode_id}",
                 "将永久删除该计算模式配置，删除后不可恢复。",
             )
-        try:
-            return api_routes.delete_module_mode(module, mode_id)
-        except HTTPException as exc:
-            raise ValueError(exc.detail) from exc
+
+        def _sync() -> dict[str, Any]:
+            try:
+                return api_routes.delete_module_mode(module, mode_id)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from exc
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_model_sync_from_db",
@@ -761,18 +1039,22 @@ def create_mcp_server() -> FastMCP:
         annotations=HIGH_RISK_CONTROL_ANNOT,
         meta={"module": "schedule", "risk_level": "high_risk_control", "requires_confirm": True},
     )
-    def schedule_model_sync_from_db(confirm: bool = False) -> dict[str, Any]:
+    async def schedule_model_sync_from_db(confirm: bool = False) -> dict[str, Any]:
         if not confirm:
             return _confirm_gate(
                 "schedule_model_sync_from_db",
                 "schedule.db (全站基准模型与实时初态)",
                 "将用 devices.db 覆盖 schedule.db 中的全站模型并重置设备实时运行初态。",
             )
-        try:
-            res = api_routes.sync_model_from_devices_db()
-        except HTTPException as exc:
-            raise ValueError(exc.detail) from exc
-        return {"status": "synced", "station": (res.get("case") or {}).get("station_name"), "meta": res.get("meta")}
+
+        def _sync() -> dict[str, Any]:
+            try:
+                res = api_routes.sync_model_from_devices_db()
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from exc
+            return {"status": "synced", "station": (res.get("case") or {}).get("station_name"), "meta": res.get("meta")}
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_case_sync_to_modules",
@@ -781,7 +1063,7 @@ def create_mcp_server() -> FastMCP:
         annotations=HIGH_RISK_CONTROL_ANNOT,
         meta={"module": "schedule", "risk_level": "high_risk_control", "requires_confirm": True},
     )
-    def schedule_case_sync_to_modules(
+    async def schedule_case_sync_to_modules(
         scope: SyncScopeLiteral = "all",
         modules: list[ModuleLiteral] | None = None,
         confirm: bool = False,
@@ -793,11 +1075,15 @@ def create_mcp_server() -> FastMCP:
                 f"modules={target_mods}, scope={scope}",
                 f"将把站区基准模型的 {scope} 参数批量覆盖写入 {target_mods} 下的全部计算模式。",
             )
-        req = api_routes.CaseSyncToModulesRequest(scope=scope, modules=target_mods)
-        try:
-            return api_routes.sync_case_to_modules(req)
-        except HTTPException as exc:
-            raise ValueError(exc.detail) from exc
+
+        def _sync() -> dict[str, Any]:
+            req = api_routes.CaseSyncToModulesRequest(scope=scope, modules=target_mods)
+            try:
+                return api_routes.sync_case_to_modules(req)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from exc
+
+        return await _run_io(_sync)
 
     @server.tool(
         name="schedule_control_module",
@@ -806,7 +1092,7 @@ def create_mcp_server() -> FastMCP:
         annotations=HIGH_RISK_CONTROL_ANNOT,
         meta={"module": "schedule", "risk_level": "high_risk_control", "requires_confirm": True},
     )
-    def schedule_control_module(
+    async def schedule_control_module(
         module: ModuleLiteral,
         action: ControlActionLiteral,
         mode_id: str | None = None,
@@ -819,36 +1105,40 @@ def create_mcp_server() -> FastMCP:
                 f"{module} -> {action} (mode_id={mode_id}, run_id={run_id})",
                 f"将对 {module} 模块执行控制指令 `{action}`，直接影响该层级的自动滚动、已发布版本或实时下发状态。",
             )
-        try:
-            if action == "execute":
-                return api_routes.control("execute", plan_id=run_id)
-            return api_routes.module_control_action(module, action, mode_id=mode_id)
-        except HTTPException as exc:
-            raise ValueError(exc.detail) from exc
+
+        def _sync() -> dict[str, Any]:
+            try:
+                if action == "execute":
+                    return api_routes.control("execute", plan_id=run_id)
+                return api_routes.module_control_action(module, action, mode_id=mode_id)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from exc
+
+        return await _run_io(_sync)
 
     # =========================================================================
     # D. 标准只读 MCP Resources（resources/list & resources/read）
     # =========================================================================
 
     @server.resource("schedule://overview", name="全站调度总览与三层评价", mime_type="application/json")
-    def res_overview() -> str:
-        return json.dumps(schedule_system_overview(), ensure_ascii=False, indent=2)
+    async def res_overview() -> str:
+        return json.dumps(await schedule_system_overview(), ensure_ascii=False, indent=2)
 
     @server.resource("schedule://station/model", name="站区电网设备台账与安全边界", mime_type="application/json")
-    def res_station_model() -> str:
-        return json.dumps(schedule_station_model_get(), ensure_ascii=False, indent=2)
+    async def res_station_model() -> str:
+        return json.dumps(await schedule_station_model_get(), ensure_ascii=False, indent=2)
 
     @server.resource("schedule://station/runtime", name="全站实时设备运行初态快照", mime_type="application/json")
-    def res_runtime_state() -> str:
-        return json.dumps(schedule_runtime_state_get(), ensure_ascii=False, indent=2)
+    async def res_runtime_state() -> str:
+        return json.dumps(await schedule_runtime_state_get(), ensure_ascii=False, indent=2)
 
     @server.resource("schedule://datasources/status", name="五大 RTDB/SQLite 数据库诊断状态", mime_type="application/json")
-    def res_datasources_status() -> str:
-        return json.dumps(schedule_datasources_status(), ensure_ascii=False, indent=2)
+    async def res_datasources_status() -> str:
+        return json.dumps(await schedule_datasources_status(), ensure_ascii=False, indent=2)
 
     @server.resource("schedule://modules/{module}/modes", name="指定调度模块的计算模式与跑分清单", mime_type="application/json")
-    def res_module_modes(module: str) -> str:
-        return json.dumps(api_routes.list_module_modes(module), ensure_ascii=False, indent=2)
+    async def res_module_modes(module: str) -> str:
+        return json.dumps(await _run_io(api_routes.list_module_modes, module), ensure_ascii=False, indent=2)
 
     # =========================================================================
     # E. 工程分析 MCP Prompts（prompts/list & prompts/get）

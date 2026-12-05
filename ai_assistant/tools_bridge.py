@@ -5,15 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from mcp_server import mcp as schedule_mcp
 
-# 专用 64 线程工作池，支撑 ≥50 人同时并发调用 MCP 只读/分析工具而零阻塞主事件循环
-_MCP_EXECUTOR = ThreadPoolExecutor(max_workers=64, thread_name_prefix="ai-mcp-worker")
-# 针对高 CPU 占用的 MILP 求解类工具限制同时求解数，防止突发 50 人同点求解打满 CPU
-_MILP_SEMAPHORE = asyncio.Semaphore(8)
+# 静态工具元数据缓存（23 个 MCP 工具 + 1 个前端导航工具，服务运行期间 Schema 不变）
+_TOOL_CATALOG_CACHE: list[dict[str, Any]] | None = None
+_OPENAI_TOOLS_CACHE: tuple[list[dict[str, Any]], dict[str, dict[str, Any]]] | None = None
+
 _HEAVY_COMPUTE_TOOLS = frozenset(
     {
         "schedule_plan_solve",
@@ -22,11 +21,6 @@ _HEAVY_COMPUTE_TOOLS = frozenset(
         "schedule_mode_run",
     }
 )
-
-
-def _call_mcp_tool_in_worker(tool_name: str, args: dict[str, Any]) -> Any:
-    """在独立工作线程中执行 MCP 工具，避免同步 SQLite/HiGHS MILP 计算阻塞主事件循环。"""
-    return asyncio.run(schedule_mcp.call_tool(tool_name, args))
 
 HIGH_RISK_TOOL_NAMES = frozenset(
     {
@@ -114,7 +108,10 @@ def _classify_risk(tool_obj: Any) -> str:
 
 
 async def list_tool_catalog() -> list[dict[str, Any]]:
-    """返回所有可用工具的元数据清单（供前端工具能力抽屉与 Harness 路由使用）。"""
+    """返回所有可用工具的元数据清单（静态缓存，零重复序列化开销）。"""
+    global _TOOL_CATALOG_CACHE
+    if _TOOL_CATALOG_CACHE is not None:
+        return list(_TOOL_CATALOG_CACHE)
     mcp_tools = await schedule_mcp.list_tools()
     catalog: list[dict[str, Any]] = []
     for tool in mcp_tools:
@@ -137,11 +134,15 @@ async def list_tool_catalog() -> list[dict[str, Any]]:
             "parameters": UI_NAVIGATE_SCHEMA["function"]["parameters"],
         }
     )
-    return catalog
+    _TOOL_CATALOG_CACHE = catalog
+    return list(catalog)
 
 
 async def build_openai_tools() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    """构建 DeepSeek Chat Completions 所需的 tools 列表与按名称索引的元数据表。"""
+    """构建 DeepSeek Chat Completions 所需的 tools 列表与按名称索引的元数据表（静态缓存）。"""
+    global _OPENAI_TOOLS_CACHE
+    if _OPENAI_TOOLS_CACHE is not None:
+        return _OPENAI_TOOLS_CACHE
     catalog = await list_tool_catalog()
     openai_tools: list[dict[str, Any]] = []
     meta_by_name: dict[str, dict[str, Any]] = {}
@@ -157,7 +158,8 @@ async def build_openai_tools() -> tuple[list[dict[str, Any]], dict[str, dict[str
                 },
             }
         )
-    return openai_tools, meta_by_name
+    _OPENAI_TOOLS_CACHE = (openai_tools, meta_by_name)
+    return _OPENAI_TOOLS_CACHE
 
 
 def _unwrap_mcp_result(raw: Any) -> Any:
@@ -301,12 +303,8 @@ async def invoke_harness_tool(
         args["confirm"] = bool(allow_high_risk)
 
     try:
-        loop = asyncio.get_running_loop()
-        if tool_name in _HEAVY_COMPUTE_TOOLS:
-            async with _MILP_SEMAPHORE:
-                raw = await loop.run_in_executor(_MCP_EXECUTOR, _call_mcp_tool_in_worker, tool_name, args)
-        else:
-            raw = await loop.run_in_executor(_MCP_EXECUTOR, _call_mcp_tool_in_worker, tool_name, args)
+        # MCP 全部工具已在 mcp_server/server.py 内原生 async + 64/8 独立线程池非阻塞执行，无需重建事件循环
+        raw = await schedule_mcp.call_tool(tool_name, args)
         data = _unwrap_mcp_result(raw)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
         requires_approval = isinstance(data, dict) and data.get("status") == "confirmation_required"

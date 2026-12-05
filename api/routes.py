@@ -548,7 +548,7 @@ def dashboard_snapshot() -> dict:
             case = synced
             rt = rt_init
 
-    ds_full = forecast_reader.status_summary(store.db_path, model_reader.model_db)
+    ds_full = forecast_reader.status_summary(store.db_path, model_reader.model_db, include_row_counts=False)
     ds_compact = {
         k: {
             "path": v["path"],
@@ -560,16 +560,16 @@ def dashboard_snapshot() -> dict:
     }
 
     def _tier_eval_brief(mod_name: str) -> dict:
-        """汇总单层多模式最新有效求解的轻量评价摘要（零 dispatch 反序列化）。"""
-        modes = store.list_module_modes(mod_name)
+        """汇总单层多模式最新有效求解的轻量评价摘要（零 dispatch / case_data 反序列化）。"""
+        modes = store.list_module_mode_briefs(mod_name)
         valid_items: list[dict] = []
         mode_briefs: list[dict] = []
         for m in modes:
-            sm = store.latest_module_run_summary(mod_name, m.mode_id)
+            sm = store.latest_module_run_summary(mod_name, m["mode_id"])
             is_valid = bool(sm and sm.get("status") == "solved")
             item = {
-                "mode_id": m.mode_id,
-                "name": m.name,
+                "mode_id": m["mode_id"],
+                "name": m["name"],
                 "status": sm.get("status") if sm else None,
                 "valid": is_valid,
                 "diesel_liters": round(float(sm.get("diesel_liters", 0.0)), 2) if is_valid else None,

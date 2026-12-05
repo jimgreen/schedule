@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import importlib.util
 import shutil
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
-
-from pyomo.environ import SolverFactory as PyomoSolverFactory
 
 from .schemas import SolveReport, SolverSettings
 
@@ -26,14 +25,23 @@ class SolverInfo:
 
 class SolverFactory:
     _names = ("highs", "cplex", "cbc")
+    _catalog_lock = threading.RLock()
+    _catalog_cache: dict[str, SolverInfo] | None = None
 
     @classmethod
-    def catalog(cls) -> dict[str, SolverInfo]:
-        result: dict[str, SolverInfo] = {}
-        for name in cls._names:
-            available, executable, message = cls._probe(name)
-            result[name] = SolverInfo(name=name, available=available, executable=executable, message=message)
-        return result
+    def catalog(cls, *, refresh: bool = False) -> dict[str, SolverInfo]:
+        """探测可用严格 MILP 求解器并缓存结果，避免每次状态查询反复扫描磁盘 PATH。"""
+        if not refresh and cls._catalog_cache is not None:
+            return dict(cls._catalog_cache)
+        with cls._catalog_lock:
+            if not refresh and cls._catalog_cache is not None:
+                return dict(cls._catalog_cache)
+            result: dict[str, SolverInfo] = {}
+            for name in cls._names:
+                available, executable, message = cls._probe(name)
+                result[name] = SolverInfo(name=name, available=available, executable=executable, message=message)
+            cls._catalog_cache = result
+            return dict(result)
 
     @classmethod
     def default_available(cls) -> str:
@@ -73,6 +81,8 @@ class SolverFactory:
         if normalized == "cplex" and importlib.util.find_spec("cplex") is not None:
             solver_name = "cplex_direct"
         try:
+            from pyomo.environ import SolverFactory as PyomoSolverFactory
+
             solver = PyomoSolverFactory(solver_name)
         except Exception as exc:
             raise SolverUnavailable(f"无法加载 MILP 求解器 '{normalized}': {exc}") from exc
