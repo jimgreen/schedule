@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import base64
 import json
 import os
@@ -13,11 +14,18 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import time
 import urllib.request
 from pathlib import Path
+from typing import Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import config as app_config
+
 ASSETS_DIR = ROOT / "docs" / "manual_assets"
 STEPS_DIR = ASSETS_DIR / "steps"
 BASE = "http://127.0.0.1:8000"
@@ -113,7 +121,21 @@ def _wait_ready(cdp: SimpleCDP, expr: str, timeout: float = 12.0) -> None:
         time.sleep(0.25)
 
 
-def main() -> None:
+def build_arg_parser() -> argparse.ArgumentParser:
+    """构建 AI 说明书截图脚本参数解析器。"""
+    parser = argparse.ArgumentParser(description="通过 Chrome DevTools Protocol 实拍 AI 助手说明书截图")
+    app_config.add_workspace_scene_args(parser)
+    parser.add_argument("--base-url", default=BASE, help=f"调度平台 Web 地址（默认 {BASE}）")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    global BASE
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+    app_config.apply_cli_args(args, sync_env=True)
+    BASE = args.base_url.rstrip("/")
+
     STEPS_DIR.mkdir(parents=True, exist_ok=True)
     port = 9249
     user_dir = (STEPS_DIR / "_cdp_ai_manual").resolve()

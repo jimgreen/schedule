@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+import argparse
 from contextlib import asynccontextmanager
 from pathlib import Path
+import sys
+from typing import Sequence
 from urllib.parse import quote
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+import config as app_config
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
@@ -14,7 +22,7 @@ from ai_assistant import router as ai_assistant_router
 from common.manual_export import MANUAL_HTML_PATH, ensure_manual_pdf
 from mcp_server import mcp as schedule_mcp
 from mcp_server import mcp_streamable_http_endpoint
-from .routes import router
+from api.routes import router
 
 
 class SSEAwareGZipMiddleware:
@@ -145,3 +153,30 @@ def module_subpage(module: str, subpage: str):
     if not page_path.exists():
         raise HTTPException(status_code=404, detail=f"子页面文件缺失: {page_path}")
     return FileResponse(page_path)
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    """构建 Web 调度平台命令行启动参数解析器。"""
+    parser = argparse.ArgumentParser(description="南极秦岭站高比例新能源微电网 MILP 调度平台 Web 服务")
+    app_config.add_workspace_scene_args(parser)
+    parser.add_argument("--host", default="0.0.0.0", help="Web 服务监听主机（默认 0.0.0.0）")
+    parser.add_argument("--port", type=int, default=8000, help="Web 服务监听端口（默认 8000）")
+    parser.add_argument("--reload", action="store_true", help="是否启用 Uvicorn 开发热重载")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """支持通过 --workspace / --scene 指定工作区与场景并启动 Web 服务。"""
+    import uvicorn
+
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+    app_config.apply_cli_args(args, sync_env=True)
+    if args.reload:
+        uvicorn.run("api.main:app", host=args.host, port=args.port, reload=True)
+    else:
+        uvicorn.run(app, host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

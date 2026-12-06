@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+import config as app_config
 from common.coordination import initial_runtime_state
 from common.module_modes import (
     compare_module_modes,
@@ -57,6 +58,17 @@ forecast_reader = ForecastDataSourceReader()
 model_reader = GridModelReader()
 _async_jobs_lock = threading.RLock()
 _async_jobs: dict[str, dict[str, Any]] = {}
+
+
+def reload_datasources() -> None:
+    """根据 config.py 当前生效的 workspace/scene 重新绑定主库、预测库与模型库实例。"""
+    global store, forecast_reader, model_reader
+    store = ScheduleStore()
+    forecast_reader = ForecastDataSourceReader()
+    model_reader = GridModelReader()
+
+
+app_config.register_config_listener(reload_datasources)
 
 
 class ForecastSyncRequest(BaseModel):
@@ -1231,12 +1243,15 @@ def _resolve_db_path(db_key: str):
 @router.get("/datasources/status")
 def datasources_status() -> dict:
     """查看电网模型、新能源/负荷/气象预测库与 schedule.db 五大数据库实时状态及 RTDB 目录信息。"""
-    return forecast_reader.status_summary(store.db_path, model_reader.model_db)
+    summary = forecast_reader.status_summary(store.db_path, model_reader.model_db)
+    summary["workspace"] = str(app_config.get_workspace())
+    summary["scene"] = app_config.get_scene()
+    return summary
 
 
 @router.post("/datasources/sync-model")
 def sync_model_from_devices_db() -> dict:
-    """从 D:\\codex\\workspace\\realtime\\qinling\\sqldb\\model\\devices.db 读取真实电网台账并写入 schedule.db。"""
+    """从当前 workspace/scene 对应的 devices.db 读取真实电网台账并写入 schedule.db。"""
     case, meta = _sync_case_from_db_sources()
     if case is None:
         raise HTTPException(status_code=404, detail=f"未找到可用电网模型库: {model_reader.model_db}")

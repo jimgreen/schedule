@@ -7,16 +7,19 @@
 """
 from __future__ import annotations
 
+import argparse
 import base64
 import html
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import config as app_config
 from common.manual_export import MANUAL_HTML_PATH, ensure_manual_pdf
 
 ASSETS_DIR = ROOT / "docs" / "manual_assets"
@@ -1085,11 +1088,11 @@ def build_manual_html() -> str:
         <table>
           <thead><tr><th>数据库</th><th>默认存放位置</th><th>改路径环境变量</th><th>里面装什么</th></tr></thead>
           <tbody>
-            <tr><td><strong>devices.db</strong></td><td><code>D:\\codex\\workspace\\realtime\\qinling\\sqldb\\model\\devices.db</code></td><td><code>SCHEDULE_MODEL_DB</code></td><td>站里所有风电、光伏、柴发、储能、氢系统的设备台账</td></tr>
-            <tr><td><strong>renewgen.db</strong></td><td><code>D:\\codex\\workspace\\realtime\\qinling\\sqldb\\forecast\\renewgen.db</code></td><td><code>SCHEDULE_RENEWGEN_DB</code></td><td>风电和光伏的周前、日前、超短期发电功率预测</td></tr>
-            <tr><td><strong>load.db</strong></td><td><code>D:\\codex\\workspace\\realtime\\qinling\\sqldb\\forecast\\load.db</code></td><td><code>SCHEDULE_LOAD_DB</code></td><td>全站基荷、采暖和科研可平移负荷预测</td></tr>
-            <tr><td><strong>weather.db</strong></td><td><code>D:\\codex\\workspace\\realtime\\qinling\\sqldb\\forecast\\weather.db</code></td><td><code>SCHEDULE_WEATHER_DB</code></td><td>极地风速 (m/s)、太阳辐照 (W/m²)、气温 (°C) 和天气类型</td></tr>
-            <tr><td><strong>schedule.db</strong></td><td><code>D:\\codex\\workspace\\realtime\\qinling\\sqldb\\schedule\\schedule.db</code></td><td><code>SCHEDULE_DB_PATH</code></td><td>调度主库：各层模式、运行结果、SSE 日志、独立控制状态和 RTDB 扁平宽表 <code>schedule_dispatch_intervals</code></td></tr>
+            <tr><td><strong>devices.db</strong></td><td><code>{html.escape(str(app_config.get_model_db_path()))}</code></td><td><code>SCHEDULE_MODEL_DB</code></td><td>站里所有风电、光伏、柴发、储能、氢系统的设备台账</td></tr>
+            <tr><td><strong>renewgen.db</strong></td><td><code>{html.escape(str(app_config.get_renewgen_db_path()))}</code></td><td><code>SCHEDULE_RENEWGEN_DB</code></td><td>风电和光伏的周前、日前、超短期发电功率预测</td></tr>
+            <tr><td><strong>load.db</strong></td><td><code>{html.escape(str(app_config.get_load_db_path()))}</code></td><td><code>SCHEDULE_LOAD_DB</code></td><td>全站基荷、采暖和科研可平移负荷预测</td></tr>
+            <tr><td><strong>weather.db</strong></td><td><code>{html.escape(str(app_config.get_weather_db_path()))}</code></td><td><code>SCHEDULE_WEATHER_DB</code></td><td>极地风速 (m/s)、太阳辐照 (W/m²)、气温 (°C) 和天气类型</td></tr>
+            <tr><td><strong>schedule.db</strong></td><td><code>{html.escape(str(app_config.get_schedule_db_path()))}</code></td><td><code>SCHEDULE_DB_PATH</code></td><td>调度主库：各层模式、运行结果、SSE 日志、独立控制状态和 RTDB 扁平宽表 <code>schedule_dispatch_intervals</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -1488,7 +1491,17 @@ $env:DEEPSEEK_API_KEY = "sk-your-deepseek-key"
 """
 
 
-def main() -> None:
+def build_arg_parser() -> argparse.ArgumentParser:
+    """构建说明书生成脚本参数解析器。"""
+    parser = argparse.ArgumentParser(description="构建南极秦岭站微电网调度平台离线 HTML 与 PDF 说明书")
+    app_config.add_workspace_scene_args(parser)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+    app_config.apply_cli_args(args, sync_env=True)
     html_text = build_manual_html()
     MANUAL_HTML_PATH.parent.mkdir(parents=True, exist_ok=True)
     MANUAL_HTML_PATH.write_text(html_text, encoding="utf-8")

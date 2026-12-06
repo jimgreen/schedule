@@ -8,7 +8,9 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .rtdb_adapter import DEFAULT_SCHEDULE_DB, sync_rtdb_native_catalog
+import config as app_config
+
+from .rtdb_adapter import sync_rtdb_native_catalog
 from .schemas import (
     Battery,
     CaseData,
@@ -197,8 +199,7 @@ class ScheduleStore:
     """共享 SQLite 持久化仓库，支持风-光-氢-储-柴-荷资产、三层计划、实时状态与审计日志。"""
 
     def __init__(self, db_path: str | Path | None = None):
-        env_path = os.getenv("SCHEDULE_DB_PATH")
-        self.db_path = Path(db_path) if db_path is not None else (Path(env_path) if env_path else DEFAULT_SCHEDULE_DB)
+        self.db_path = Path(db_path) if db_path is not None else app_config.get_schedule_db_path()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._sub_lock = threading.RLock()

@@ -17,12 +17,13 @@
 
 ## 数据源与 RTDB 读写集成
 
-- **默认数据库路径**（均支持环境变量覆盖，人机界面数据 100% 源自数据库，零伪造）：
-  - 电网物理模型输入：`D:\codex\workspace\realtime\qinling\sqldb\model\devices.db`（`SCHEDULE_MODEL_DB`）
-  - 新能源预测输入：`D:\codex\workspace\realtime\qinling\sqldb\forecast\renewgen.db`（`SCHEDULE_RENEWGEN_DB`）
-  - 负荷预测输入：`D:\codex\workspace\realtime\qinling\sqldb\forecast\load.db`（`SCHEDULE_LOAD_DB`）
-  - 气象预测输入：`D:\codex\workspace\realtime\qinling\sqldb\forecast\weather.db`（`SCHEDULE_WEATHER_DB`）
-  - 调度计划结果保存：`D:\codex\workspace\realtime\qinling\sqldb\schedule\schedule.db`（`SCHEDULE_DB_PATH`）
+- **统一配置模块（`config.py`）**：默认在项目根目录 `config.py` 中集中配置 `WORKSPACE`（默认 `D:\codex\workspace\realtime`）与 `SCENE`（默认 `qinling`），所有入口与数据层均从 `config.py` 动态解析，不在业务代码中写死路径。所有入口程序均支持 `--workspace` 与 `--scene` 命令行参数；传入时优先生效，未传入时回退使用环境变量或 `config.py` 默认值。
+- **默认数据库路径**（按 `{workspace}/{scene}/sqldb/...` 自动拼装，仍支持单库环境变量覆盖，人机界面数据 100% 源自数据库，零伪造）：
+  - 电网物理模型输入：`{workspace}/{scene}/sqldb/model/devices.db`（`SCHEDULE_MODEL_DB`）
+  - 新能源预测输入：`{workspace}/{scene}/sqldb/forecast/renewgen.db`（`SCHEDULE_RENEWGEN_DB`）
+  - 负荷预测输入：`{workspace}/{scene}/sqldb/forecast/load.db`（`SCHEDULE_LOAD_DB`）
+  - 气象预测输入：`{workspace}/{scene}/sqldb/forecast/weather.db`（`SCHEDULE_WEATHER_DB`）
+  - 调度计划结果保存：`{workspace}/{scene}/sqldb/schedule/schedule.db`（`SCHEDULE_DB_PATH`）
 - **RTDB 原生读写协议**：`schedule.db` 自动维护 `rtdb_schema_database (storage_format='native')`、`rtdb_schema_tables`、`rtdb_schema_columns` 元数据目录，并同步落盘扁平标量宽表 `schedule_dispatch_intervals`，可被 `D:\codex\rtdb` 引擎直接读写；读端同时兼容 RTDB 原生表与 `rtdb_data_*` 托管分表，并提供 `/api/datasources/status`、`/api/datasources/sync-forecast`、`/api/rtdb/tables`、`/api/rtdb/table/{table}` 与 `/api/rtdb/table/{table}/upsert` 接口。
 
 ## 启动与验证
@@ -30,7 +31,13 @@
 ```powershell
 python -m pip install -r requirements.txt
 pytest
-uvicorn api.main:app --host 0.0.0.0 --port 8000
+# 使用 config.py 中的默认 WORKSPACE 与 SCENE 启动 Web 服务
+python run.py --host 0.0.0.0 --port 8000
+# 或在命令行显式指定 workspace 与 scene（优先级高于 config.py）
+python run.py --workspace D:\codex\workspace\simulation --scene qinling --host 0.0.0.0 --port 8000
+# 也支持通过模块入口或 MCP 入口带参启动
+python -m api.main --workspace D:\codex\workspace\realtime --scene qinling --port 8000
+python -m mcp_server --workspace D:\codex\workspace\realtime --scene qinling --port 8001
 ```
 
 浏览器访问：

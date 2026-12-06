@@ -1,14 +1,15 @@
 """南极秦岭站微电网调度平台 · RTDB 原生读写与外部预测 SQLite 数据源适配器。
 
-默认数据路径（均支持环境变量覆盖）：
-- 新能源预测来源：D:\\codex\\workspace\\realtime\\qinling\\sqldb\\forecast\\renewgen.db (SCHEDULE_RENEWGEN_DB)
-- 负荷预测来源：  D:\\codex\\workspace\\realtime\\qinling\\sqldb\\forecast\\load.db     (SCHEDULE_LOAD_DB)
-- 气象预测来源：  D:\\codex\\workspace\\realtime\\qinling\\sqldb\\forecast\\weather.db  (SCHEDULE_WEATHER_DB)
-- 调度计划结果：  D:\\codex\\workspace\\realtime\\qinling\\sqldb\\schedule\\schedule.db (SCHEDULE_DB_PATH)
+默认数据路径统一由根目录 ``config.py`` 中的 ``WORKSPACE`` / ``SCENE`` 解析（均支持入口参数与环境变量覆盖）：
+- 电网物理模型来源：{workspace}/{scene}/sqldb/model/devices.db    (SCHEDULE_MODEL_DB)
+- 新能源预测来源：  {workspace}/{scene}/sqldb/forecast/renewgen.db (SCHEDULE_RENEWGEN_DB)
+- 负荷预测来源：    {workspace}/{scene}/sqldb/forecast/load.db     (SCHEDULE_LOAD_DB)
+- 气象预测来源：    {workspace}/{scene}/sqldb/forecast/weather.db  (SCHEDULE_WEATHER_DB)
+- 调度计划结果：    {workspace}/{scene}/sqldb/schedule/schedule.db (SCHEDULE_DB_PATH)
 
 RTDB 协议兼容性：
 1. 写端：自动在 schedule.db 维护 RTDB 原生元数据目录（rtdb_schema_database / rtdb_schema_tables / rtdb_schema_columns），
-   使 D:\\codex\\rtdb 的 SQLiteDatabase 与 RTDB Web 端可直接识别、浏览、按主键查询和编辑调度计划库。
+   使 RTDB SQLiteDatabase 与 Web 端可直接识别、浏览、按主键查询和编辑调度计划库。
 2. 读端：同时兼容读取 RTDB 原生表（storage_format='native'）、RTDB 托管分表（rtdb_data_<name> + c0/c1 列映射）
    与标准 SQLite 预测表（如 forecast_pipeline v7 的 energy_forecasts / weather_forecasts）。
 """
@@ -26,36 +27,26 @@ import sqlite3
 import threading
 from typing import Any, Mapping, Sequence
 
-DEFAULT_RENEWGEN_DB = Path(
-    os.environ.get(
-        "SCHEDULE_RENEWGEN_DB",
-        r"D:\codex\workspace\realtime\qinling\sqldb\forecast\renewgen.db",
-    )
-)
-DEFAULT_LOAD_DB = Path(
-    os.environ.get(
-        "SCHEDULE_LOAD_DB",
-        r"D:\codex\workspace\realtime\qinling\sqldb\forecast\load.db",
-    )
-)
-DEFAULT_WEATHER_DB = Path(
-    os.environ.get(
-        "SCHEDULE_WEATHER_DB",
-        r"D:\codex\workspace\realtime\qinling\sqldb\forecast\weather.db",
-    )
-)
-DEFAULT_MODEL_DB = Path(
-    os.environ.get(
-        "SCHEDULE_MODEL_DB",
-        r"D:\codex\workspace\realtime\qinling\sqldb\model\devices.db",
-    )
-)
-DEFAULT_SCHEDULE_DB = Path(
-    os.environ.get(
-        "SCHEDULE_DB_PATH",
-        r"D:\codex\workspace\realtime\qinling\sqldb\schedule\schedule.db",
-    )
-)
+import config as app_config
+
+DEFAULT_RENEWGEN_DB: Path = app_config.get_renewgen_db_path()
+DEFAULT_LOAD_DB: Path = app_config.get_load_db_path()
+DEFAULT_WEATHER_DB: Path = app_config.get_weather_db_path()
+DEFAULT_MODEL_DB: Path = app_config.get_model_db_path()
+DEFAULT_SCHEDULE_DB: Path = app_config.get_schedule_db_path()
+
+
+def refresh_default_db_paths() -> None:
+    """根据 config.py 当前生效的 workspace/scene 同步刷新模块级默认数据库路径。"""
+    global DEFAULT_RENEWGEN_DB, DEFAULT_LOAD_DB, DEFAULT_WEATHER_DB, DEFAULT_MODEL_DB, DEFAULT_SCHEDULE_DB
+    DEFAULT_RENEWGEN_DB = app_config.get_renewgen_db_path()
+    DEFAULT_LOAD_DB = app_config.get_load_db_path()
+    DEFAULT_WEATHER_DB = app_config.get_weather_db_path()
+    DEFAULT_MODEL_DB = app_config.get_model_db_path()
+    DEFAULT_SCHEDULE_DB = app_config.get_schedule_db_path()
+
+
+app_config.register_config_listener(refresh_default_db_paths)
 
 IDENTIFIER_RE = re.compile(r"^[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*$")
 NUMBER_RE = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$")
@@ -996,9 +987,9 @@ class ForecastDataSourceReader:
         load_db: str | Path | None = None,
         weather_db: str | Path | None = None,
     ) -> None:
-        self.renewgen_db = Path(renewgen_db) if renewgen_db is not None else DEFAULT_RENEWGEN_DB
-        self.load_db = Path(load_db) if load_db is not None else DEFAULT_LOAD_DB
-        self.weather_db = Path(weather_db) if weather_db is not None else DEFAULT_WEATHER_DB
+        self.renewgen_db = Path(renewgen_db) if renewgen_db is not None else app_config.get_renewgen_db_path()
+        self.load_db = Path(load_db) if load_db is not None else app_config.get_load_db_path()
+        self.weather_db = Path(weather_db) if weather_db is not None else app_config.get_weather_db_path()
         self.ensure_schemas()
 
     def ensure_schemas(self) -> None:
@@ -1299,8 +1290,8 @@ class ForecastDataSourceReader:
         include_row_counts: bool = True,
     ) -> dict[str, Any]:
         """汇总全部 5 个核心 RTDB/SQLite 数据源连接状态与目录元数据。"""
-        sched_path = Path(schedule_db) if schedule_db is not None else DEFAULT_SCHEDULE_DB
-        mdl_path = Path(model_db) if model_db is not None else DEFAULT_MODEL_DB
+        sched_path = Path(schedule_db) if schedule_db is not None else app_config.get_schedule_db_path()
+        mdl_path = Path(model_db) if model_db is not None else app_config.get_model_db_path()
         return {
             "model": inspect_rtdb_database(mdl_path, include_row_counts=include_row_counts),
             "renewgen": inspect_rtdb_database(self.renewgen_db, include_row_counts=include_row_counts),
@@ -1326,7 +1317,7 @@ class GridModelReader:
     """从秦岭站 RTDB 电网模型库（devices.db）只读解析完整微电网物理台账并构造 CaseData。"""
 
     def __init__(self, model_db: str | Path | None = None) -> None:
-        self.model_db = Path(model_db) if model_db is not None else DEFAULT_MODEL_DB
+        self.model_db = Path(model_db) if model_db is not None else app_config.get_model_db_path()
         self.ensure_schema()
 
     def ensure_schema(self) -> None:
@@ -1381,7 +1372,8 @@ class GridModelReader:
         if not (ac_gens or dc_gens):
             return None, {"available": False, "source": "empty", "path": str(self.model_db)}
 
-        station_tag = str(model_rows[0].get("name") or "qinling") if model_rows else "qinling"
+        default_tag = app_config.get_scene()
+        station_tag = str(model_rows[0].get("name") or default_tag) if model_rows else default_tag
         station_name = f"南极秦岭站微电网 ({station_tag})"
 
         # 1. 柴油发电机组（真实台账 + 由 specific_fuel_consumption 生成分段线性油耗曲线）
