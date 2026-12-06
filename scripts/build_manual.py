@@ -174,6 +174,11 @@ SVG_RTDB_FLOW = """
 
 def build_manual_html() -> str:
     build_date = datetime.now().strftime("%Y-%m-%d")
+    listen_host = app_config.get_host()
+    connect_host = "127.0.0.1" if listen_host in ("0.0.0.0", "::", "") else listen_host
+    web_port = app_config.get_port("web")
+    mcp_port = app_config.get_port("mcp")
+    web_base_url = f"http://{connect_host}:{web_port}"
 
     figs = {
         "home_corr": _figure(
@@ -234,9 +239,9 @@ def build_manual_html() -> str:
     tut1_steps = "".join([
         _step_card(
             1, "打开首页，先确认服务和数据库都在线",
-            "在终端运行 <code>python -m uvicorn api.main:app --host 0.0.0.0 --port 8000</code> 后，用浏览器打开 <code>http://127.0.0.1:8000/</code>（注意 Windows 上别敲 <code>0.0.0.0</code>）。盯住顶栏左上角，看到绿色 <code>SQLite 在线</code> 和 <code>孤岛模式</code>，说明五库连通正常。",
+            f"在终端运行 <code>python run.py</code>（或 <code>python -m uvicorn api.main:app --host {html.escape(listen_host)} --port {web_port}</code>）后，用浏览器打开 <code>{html.escape(web_base_url)}/</code>（注意 Windows 上别敲 <code>0.0.0.0</code>）。盯住顶栏左上角，看到绿色 <code>SQLite 在线</code> 和 <code>孤岛模式</code>，说明五库连通正常。",
             "t1_s1_home_online.jpg",
-            "示例 1 · 步骤 1：打开 http://127.0.0.1:8000 确认顶栏「SQLite 在线」「孤岛模式」与默认 HiGHS 求解器",
+            f"示例 1 · 步骤 1：打开 {web_base_url} 确认顶栏「SQLite 在线」「孤岛模式」与默认 HiGHS 求解器",
             "如果顶栏提示数据库没模型，不用慌，进任意模块的「输入数据」点「同步电网模型」或「手工录入站区模型」即可。",
         ),
         _step_card(
@@ -1263,7 +1268,7 @@ def build_manual_html() -> str:
         {tut8_steps}
         <p><strong>附：15 行 Python 自动化调用与宽表读取代码（直接复制可用）</strong></p>
         <pre><code>import json, urllib.request
-BASE = "http://127.0.0.1:8000"
+BASE = "{html.escape(web_base_url)}"
 
 def call(path, method="GET", body=None):
     data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -1363,12 +1368,12 @@ print("宽表样本数:", len(rows), "首步负荷(kW):", rows[0]["demand_kw"] i
           </tbody>
         </table>
       </div>
-      <pre><code>// AI 客户端 Streamable HTTP 接入配置（亦可改用 http://127.0.0.1:8000/api/mcp）
+      <pre><code>// AI 客户端 Streamable HTTP 接入配置（亦可改用 {html.escape(web_base_url)}/api/mcp）
 {{
   "mcpServers": {{
     "qinling-schedule": {{
       "type": "streamable-http",
-      "url": "http://127.0.0.1:8000/mcp"
+      "url": "{html.escape(web_base_url)}/mcp"
     }}
   }}
 }}</code></pre>
@@ -1386,16 +1391,16 @@ $env:DEEPSEEK_API_KEY = "sk-your-deepseek-key"
 # 3. 跑一遍全量自动化测试，确认求解器、五库读写、网页、MCP 与 AI 助手全部正常
 .\.venv\Scripts\python.exe -m pytest -v
 
-# 4. 启动主 Web 服务（同步开放 http://127.0.0.1:8000/mcp、/api/mcp 与 AI 助手接口）
-.\.venv\Scripts\python.exe -m uvicorn api.main:app --host 0.0.0.0 --port 8000
+# 4. 启动主 Web 服务（默认读取 config.py，同步开放 {html.escape(web_base_url)}/mcp、/api/mcp 与 AI 助手接口）
+.\.venv\Scripts\python.exe run.py
 
-# 5. 可选：独立进程启动 MCP 服务（默认 Streamable HTTP，亦支持 --transport stdio）
-.\.venv\Scripts\python.exe -m mcp_server --transport streamable-http --host 0.0.0.0 --port 8001</code></pre>
+# 5. 可选：独立进程启动 MCP 服务（默认读取 config.HOST 与 config.PORTS["mcp"]={mcp_port}，亦支持 --transport stdio）
+.\.venv\Scripts\python.exe -m mcp_server --transport streamable-http --host {html.escape(listen_host)} --port {mcp_port}</code></pre>
       <div class="tbl-wrap">
         <table>
           <thead><tr><th>碰到什么情况</th><th>多半是什么原因</th><th>怎么最快解决</th></tr></thead>
           <tbody>
-            <tr><td>打开 <code>http://0.0.0.0:8000</code> 连不上</td><td>Windows 浏览器不允许直接访问监听通配地址 <code>0.0.0.0</code></td><td>改敲 <code>http://127.0.0.1:8000</code> 或 <code>http://localhost:8000</code>。</td></tr>
+            <tr><td>打开 <code>http://0.0.0.0:{web_port}</code> 连不上</td><td>Windows 浏览器不允许直接访问监听通配地址 <code>0.0.0.0</code></td><td>改敲 <code>{html.escape(web_base_url)}</code> 或 <code>http://localhost:{web_port}</code>。</td></tr>
             <tr><td>界面指标全是 <code>—</code> 或提示没模型</td><td>刚部署还没拷进 <code>devices.db</code>，库里是自动建好的空表</td><td>检查 <code>SCHEDULE_MODEL_DB</code> 路径后点「同步电网模型」，或点「手工录入站区模型」。</td></tr>
             <tr><td>点求解报 422 提示求解器不可用</td><td>选了本机没装的 <code>cplex</code> 或 <code>cbc</code></td><td>顶栏或「算法与安全」里改选内置的 <code>HiGHS</code> 即可。</td></tr>
             <tr><td>更新后页面样式看着像旧版或刷新变慢</td><td>浏览器缓存了旧版 JS/CSS 或残留旧长连接</td><td>按 <code>Ctrl+F5</code> 强刷加载新版脚本（后台已内置 SSE 零缓冲透传与切页自动断流释放连接）。</td></tr>
@@ -1492,16 +1497,16 @@ $env:DEEPSEEK_API_KEY = "sk-your-deepseek-key"
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    """构建说明书生成脚本参数解析器。"""
+    """构建说明书生成脚本参数解析器（未指定项统一回退 config.py）。"""
     parser = argparse.ArgumentParser(description="构建南极秦岭站微电网调度平台离线 HTML 与 PDF 说明书")
-    app_config.add_workspace_scene_args(parser)
+    app_config.add_config_arguments(parser, service="web", include_server=True)
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
-    app_config.apply_cli_args(args, sync_env=True)
+    app_config.apply_cli_config(args, service="web", sync_env=True)
     html_text = build_manual_html()
     MANUAL_HTML_PATH.parent.mkdir(parents=True, exist_ok=True)
     MANUAL_HTML_PATH.write_text(html_text, encoding="utf-8")

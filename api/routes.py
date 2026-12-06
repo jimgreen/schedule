@@ -1245,6 +1245,7 @@ def datasources_status() -> dict:
     """查看电网模型、新能源/负荷/气象预测库与 schedule.db 五大数据库实时状态及 RTDB 目录信息。"""
     summary = forecast_reader.status_summary(store.db_path, model_reader.model_db)
     summary["workspace"] = str(app_config.get_workspace())
+    summary["runtime"] = app_config.get_runtime()
     summary["scene"] = app_config.get_scene()
     return summary
 

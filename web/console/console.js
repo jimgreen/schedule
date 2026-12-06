@@ -1,3 +1,54 @@
+/** 兼容旧版内网浏览器（Chrome/Edge < 98）的 structuredClone 兜底（支持 Date/RegExp/Map/Set/Array/TypedArray/PlainObject 与循环引用）。 */
+if (typeof globalThis.structuredClone !== 'function') {
+  globalThis.structuredClone = function structuredCloneFallback(value, seen) {
+    if (value === null || typeof value !== 'object') return value;
+    const refs = seen || new WeakMap();
+    if (refs.has(value)) return refs.get(value);
+    if (value instanceof Date) return new Date(value.getTime());
+    if (value instanceof RegExp) {
+      const re = new RegExp(value.source, value.flags);
+      re.lastIndex = value.lastIndex;
+      return re;
+    }
+    if (ArrayBuffer.isView(value)) {
+      if (value instanceof DataView) {
+        return new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+      }
+      return new value.constructor(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+    }
+    if (value instanceof ArrayBuffer) return value.slice(0);
+    if (Array.isArray(value)) {
+      const arr = [];
+      refs.set(value, arr);
+      for (let i = 0; i < value.length; i += 1) {
+        arr[i] = structuredCloneFallback(value[i], refs);
+      }
+      return arr;
+    }
+    if (value instanceof Map) {
+      const map = new Map();
+      refs.set(value, map);
+      value.forEach((v, k) => {
+        map.set(structuredCloneFallback(k, refs), structuredCloneFallback(v, refs));
+      });
+      return map;
+    }
+    if (value instanceof Set) {
+      const set = new Set();
+      refs.set(value, set);
+      value.forEach((v) => {
+        set.add(structuredCloneFallback(v, refs));
+      });
+      return set;
+    }
+    const out = {};
+    refs.set(value, out);
+    Object.keys(value).forEach((k) => {
+      out[k] = structuredCloneFallback(value[k], refs);
+    });
+    return out;
+  };
+}
 (() => {
   'use strict';
 

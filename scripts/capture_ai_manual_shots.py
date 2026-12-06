@@ -28,8 +28,25 @@ import config as app_config
 
 ASSETS_DIR = ROOT / "docs" / "manual_assets"
 STEPS_DIR = ASSETS_DIR / "steps"
-BASE = "http://127.0.0.1:8000"
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+
+
+def resolve_base_url(
+    base_url: str | None = None,
+    *,
+    host: str | None = None,
+    port: int | None = None,
+) -> str:
+    """解析目标 Web 服务 URL（显式 --base-url > --host/--port > config.py）。"""
+    if base_url is not None and str(base_url).strip():
+        return str(base_url).strip().rstrip("/")
+    resolved_host = app_config.get_host(host)
+    connect_host = "127.0.0.1" if resolved_host in ("0.0.0.0", "::", "") else resolved_host
+    resolved_port = 0 if (port == 0 and not isinstance(port, bool)) else app_config.get_port("web", override=port)
+    return f"http://{connect_host}:{resolved_port}"
+
+
+BASE = resolve_base_url()
 
 
 class SimpleCDP:
@@ -122,10 +139,10 @@ def _wait_ready(cdp: SimpleCDP, expr: str, timeout: float = 12.0) -> None:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    """构建 AI 说明书截图脚本参数解析器。"""
+    """构建 AI 说明书截图脚本参数解析器（未指定项统一回退 config.py）。"""
     parser = argparse.ArgumentParser(description="通过 Chrome DevTools Protocol 实拍 AI 助手说明书截图")
-    app_config.add_workspace_scene_args(parser)
-    parser.add_argument("--base-url", default=BASE, help=f"调度平台 Web 地址（默认 {BASE}）")
+    app_config.add_config_arguments(parser, service="web", include_server=True)
+    parser.add_argument("--base-url", default=None, help="调度平台 Web 地址（未指定时由 config.HOST 与 config.PORTS['web'] 自动推导）")
     return parser
 
 
@@ -133,8 +150,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     global BASE
     parser = build_arg_parser()
     args = parser.parse_args(argv)
-    app_config.apply_cli_args(args, sync_env=True)
-    BASE = args.base_url.rstrip("/")
+    app_config.apply_cli_config(args, service="web", sync_env=True)
+    BASE = resolve_base_url(args.base_url, host=args.host, port=args.port)
 
     STEPS_DIR.mkdir(parents=True, exist_ok=True)
     port = 9249

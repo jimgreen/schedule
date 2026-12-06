@@ -365,19 +365,58 @@
     return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
 
+  /** 兼容非 HTTPS 局域网 HTTP 与原生 <dialog open>（Top Layer）焦点拦截的剪贴板写入。 */
+  async function safeCopyText(value) {
+    const str = String(value ?? '');
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(str);
+        return true;
+      } catch (_) {
+        // 非安全上下文（局域网 HTTP）或权限受限时自动回退至同步选区复制
+      }
+    }
+    const openDialogs = document.querySelectorAll('dialog[open]');
+    const host = openDialogs.length ? openDialogs[openDialogs.length - 1] : (document.body || document.documentElement);
+    const prevFocus = document.activeElement;
+    const ta = document.createElement('textarea');
+    ta.value = str;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0;pointer-events:none';
+    host.appendChild(ta);
+    ta.focus({ preventScroll: true });
+    ta.select();
+    try { ta.setSelectionRange(0, str.length); } catch (_) {}
+    let copied = false;
+    const onCopy = (ev) => {
+      if (ev.clipboardData) {
+        ev.clipboardData.setData('text/plain', str);
+        ev.preventDefault();
+        copied = true;
+      }
+    };
+    document.addEventListener('copy', onCopy);
+    try {
+      copied = document.execCommand('copy') || copied;
+    } catch (_) {
+      // 忽略旧环境 execCommand 异常
+    } finally {
+      document.removeEventListener('copy', onCopy);
+      ta.remove();
+      if (prevFocus && typeof prevFocus.focus === 'function') {
+        try { prevFocus.focus({ preventScroll: true }); } catch (_) {}
+      }
+    }
+    return copied;
+  }
+
   async function copyText(text, btn = null) {
     const str = String(text || '');
     if (!str) return;
-    try {
-      await navigator.clipboard.writeText(str);
-    } catch (_) {
-      const ta = document.createElement('textarea');
-      ta.value = str;
-      ta.style.cssText = 'position:fixed;opacity:0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
+    const ok = await safeCopyText(str);
+    if (!ok) {
+      toast('剪贴板受限，请手动使用 Ctrl+C 复制', 'warn');
+      return;
     }
     if (btn) {
       const orig = btn.textContent;

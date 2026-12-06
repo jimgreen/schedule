@@ -10,6 +10,8 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field
 
+import config as app_config
+
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 DEFAULT_MODEL = "deepseek-chat"
 AVAILABLE_MODELS = [
@@ -17,7 +19,7 @@ AVAILABLE_MODELS = [
     {"id": "deepseek-reasoner", "label": "DeepSeek-R1 (deepseek-reasoner)", "supports_tools": True, "reasoning": True},
 ]
 
-CONFIG_PATH = Path(__file__).resolve().parents[1] / "data" / "ai_config.json"
+CONFIG_PATH = app_config.PROJECT_ROOT / "data" / "ai_config.json"
 
 
 class AIConfig(BaseModel):
