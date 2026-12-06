@@ -1,102 +1,217 @@
-"""调度平台全局配置模块：集中管理 workspace 与 scene 路径及运行时参数覆盖。
+"""全平台统一格式运行配置模块（workspace + runtime + scene + host + port/ports）· SCHEDULE。
 
-路径组织规范：
-- 场景根目录：``{workspace}/{scene}``
-- 数据库目录：``{workspace}/{scene}/sqldb``
-  - 电网物理模型库：``sqldb/model/devices.db``
-  - 新能源预测库：  ``sqldb/forecast/renewgen.db``
-  - 负荷预测库：    ``sqldb/forecast/load.db``
-  - 气象预测库：    ``sqldb/forecast/weather.db``
-  - 调度计划主库：  ``sqldb/schedule/schedule.db``
-
-优先级规则：
-1. 入口程序命令行显式传入的 ``--workspace`` / ``--scene`` 或 ``configure(...)``；
-2. 环境变量（``SCHEDULE_WORKSPACE`` / ``SCHEDULE_SCENE``，以及单库覆盖变量
-   ``SCHEDULE_MODEL_DB`` / ``SCHEDULE_RENEWGEN_DB`` / ``SCHEDULE_LOAD_DB`` / ``SCHEDULE_WEATHER_DB`` / ``SCHEDULE_DB_PATH``）；
-3. 本文件顶部 ``WORKSPACE`` 与 ``SCENE`` 默认配置值。
+结构约定：
+1. 【公共标准段】与全平台各模块格式完全一致，管理 ``WORKSPACE``、``RUNTIME``、``SCENE``、
+   ``HOST``、``PORT`` 与多服务 ``PORTS``（``web`` / ``mcp``）；
+2. 【模块专有扩展段】保留调度平台 5 大 SQLite 分库路径（``devices.db`` / ``renewgen.db`` /
+   ``load.db`` / ``weather.db`` / ``schedule.db``）及 ``sync_env``、``get_config_summary()`` 等兼容接口。
 """
 
 from __future__ import annotations
 
 import argparse
+import inspect
 import os
-from pathlib import Path
+import re
 import threading
-from typing import Callable
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any, Callable, Mapping
 
-# ==================== 默认基础配置（未通过命令行或环境变量指定时生效） ====================
-WORKSPACE: str = r"D:\codex\workspace\realtime"
+# ==================== 1. 公共基础配置（各模块仅修改以下默认值） ====================
+MODULE_NAME: str = "schedule"
+ENV_PREFIX: str = "SCHEDULE"
+
+# 本模块仓库根目录（用于解析相对路径形式的 WORKSPACE）
+PROJECT_ROOT: Path = Path(__file__).resolve().parent
+
+# 默认工作区根目录（支持绝对路径，或相对于 PROJECT_ROOT 的相对路径）
+WORKSPACE: str = "../workspace"
+
+# 默认运行态名称（如 "realtime" / "simulation"）
+RUNTIME: str = "realtime"
+
+# 默认场景名称或子路径（如 "qinling"）
 SCENE: str = "qinling"
 
-# 环境变量名常量
-ENV_WORKSPACE = "SCHEDULE_WORKSPACE"
-ENV_SCENE = "SCHEDULE_SCENE"
+# 默认服务监听地址与多服务端口映射（web API / mcp 服务）
+HOST: str = "0.0.0.0"
+PORT: int = 8000
+PORTS: dict[str, int] = {
+    "web": 8000,
+    "mcp": 8001,
+}
 
+
+# ==================== 2. 公共标准配置核心（跨模块格式完全一致） ====================
+def normalize_subpath(value: str | os.PathLike[str] | None, *, field_name: str = "subpath") -> str:
+    """规范化并校验相对子路径（runtime / scene），禁止绝对路径与向上穿越（..）。"""
+    if value is None:
+        return ""
+    raw = os.fspath(value).strip()
+    if not raw or raw in (".", "./", ".\\"):
+        return ""
+    if PureWindowsPath(raw).is_absolute() or PurePosixPath(raw).is_absolute() or raw.startswith(("/", "\\")):
+        raise ValueError(f"{field_name} 必须是相对子路径，不能使用绝对路径：{raw!r}")
+    parts: list[str] = []
+    for part in raw.replace("\\", "/").split("/"):
+        if not part or part == ".":
+            continue
+        if part == "..":
+            raise ValueError(f"{field_name} 不能包含向上穿越路径 '..'：{raw!r}")
+        parts.append(part)
+    return "/".join(parts)
+
+
+def normalize_host(value: str | None, *, default: str = HOST) -> str:
+    if value is None:
+        return str(default).strip() or "127.0.0.1"
+    text = str(value).strip()
+    return text if text else (str(default).strip() or "127.0.0.1")
+
+
+def normalize_port(value: int | str | None, *, default: int = PORT) -> int:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        port = int(default)
+    elif isinstance(value, bool):
+        raise ValueError(f"port 必须为 1..65535 的整数，不能为布尔值：{value!r}")
+    else:
+        try:
+            port = int(str(value).strip())
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"port 必须为 1..65535 的整数：{value!r}") from exc
+    if not (1 <= port <= 65535):
+        raise ValueError(f"port 超出合法范围（1..65535）：{port}")
+    return port
+
+
+def _normalize_service_key(service: str) -> str:
+    key = str(service).strip().lower()
+    if not key:
+        raise ValueError("service 标识不能为空")
+    return key
+
+
+def _service_env_token(service: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", _normalize_service_key(service)).strip("_").upper()
+
+
+def _resolve_workspace_path(
+    value: str | os.PathLike[str],
+    *,
+    base_dir: Path | None = None,
+) -> Path:
+    path = Path(os.fspath(value)).expanduser()
+    if not path.is_absolute():
+        anchor = base_dir.resolve() if base_dir is not None else PROJECT_ROOT
+        path = anchor / path
+    return Path(os.path.abspath(path))
+
+
+@dataclass(frozen=True)
+class BaseRuntimeConfig:
+    """全平台统一运行配置基类（workspace / runtime / scene / host / port + 多服务 ports）。"""
+
+    workspace: Path
+    runtime: str
+    scene: str
+    host: str
+    port: int
+    ports: tuple[tuple[str, int], ...] = ()
+    overridden: bool = False
+    path_overridden: bool = False
+
+    @property
+    def ports_dict(self) -> dict[str, int]:
+        return dict(self.ports)
+
+    def get_port(self, service: str | None = None) -> int:
+        if service is None or not str(service).strip():
+            return self.port
+        key = _normalize_service_key(service)
+        return self.ports_dict.get(key, self.port)
+
+    @property
+    def runtime_dir(self) -> Path:
+        return self.workspace / self.runtime if self.runtime else self.workspace
+
+    @property
+    def scene_dir(self) -> Path:
+        base = self.runtime_dir
+        target = Path(os.path.abspath(base / self.scene)) if self.scene else base
+        try:
+            target.relative_to(self.workspace)
+        except ValueError as exc:
+            raise ValueError(f"scene 路径不能超出 workspace 根目录：{self.scene!r}") from exc
+        return target
+
+    @property
+    def sqldb_dir(self) -> Path:
+        return self.scene_dir / "sqldb"
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "module": MODULE_NAME,
+            "workspace": str(self.workspace),
+            "runtime": self.runtime,
+            "scene": self.scene,
+            "host": self.host,
+            "port": self.port,
+            "ports": self.ports_dict,
+            "scene_dir": str(self.scene_dir),
+            "sqldb_dir": str(self.sqldb_dir),
+        }
+
+
+# ==================== 3. 模块专有配置与路径扩展区（SCHEDULE 五库路径与兼容） ====================
+ENV_WORKSPACE = "SCHEDULE_WORKSPACE"
+ENV_RUNTIME = "SCHEDULE_RUNTIME"
+ENV_SCENE = "SCHEDULE_SCENE"
 ENV_MODEL_DB = "SCHEDULE_MODEL_DB"
 ENV_RENEWGEN_DB = "SCHEDULE_RENEWGEN_DB"
 ENV_LOAD_DB = "SCHEDULE_LOAD_DB"
 ENV_WEATHER_DB = "SCHEDULE_WEATHER_DB"
 ENV_SCHEDULE_DB = "SCHEDULE_DB_PATH"
 
-# 运行时显式覆盖值（由入口程序命令行参数或 configure() 写入）
-_LOCK = threading.RLock()
-_RUNTIME_WORKSPACE: str | None = None
-_RUNTIME_SCENE: str | None = None
-_LISTENERS: list[Callable[[], None]] = []
+
+@dataclass(frozen=True)
+class RuntimeConfig(BaseRuntimeConfig):
+    """SCHEDULE 模块运行配置：扩展五大核心 SQLite 分库路径。"""
+
+    @property
+    def model_db_path(self) -> Path:
+        return self.sqldb_dir / "model" / "devices.db"
+
+    @property
+    def renewgen_db_path(self) -> Path:
+        return self.sqldb_dir / "forecast" / "renewgen.db"
+
+    @property
+    def load_db_path(self) -> Path:
+        return self.sqldb_dir / "forecast" / "load.db"
+
+    @property
+    def weather_db_path(self) -> Path:
+        return self.sqldb_dir / "forecast" / "weather.db"
+
+    @property
+    def schedule_db_path(self) -> Path:
+        return self.sqldb_dir / "schedule" / "schedule.db"
 
 
 def _clean_text(value: str | Path | None) -> str | None:
-    """清理配置值，空白字符串视作未指定。"""
     if value is None:
         return None
     text = str(value).strip()
     return text if text else None
 
 
-def get_workspace() -> Path:
-    """获取当前生效的 workspace 路径（显式指定 > 环境变量 > config.WORKSPACE）。"""
-    with _LOCK:
-        if _RUNTIME_WORKSPACE is not None:
-            return Path(_RUNTIME_WORKSPACE)
-    env_val = _clean_text(os.environ.get(ENV_WORKSPACE))
-    if env_val is not None:
-        return Path(env_val)
-    return Path(WORKSPACE)
-
-
-def get_scene() -> str:
-    """获取当前生效的 scene 名称（显式指定 > 环境变量 > config.SCENE）。"""
-    with _LOCK:
-        if _RUNTIME_SCENE is not None:
-            return _RUNTIME_SCENE
-    env_val = _clean_text(os.environ.get(ENV_SCENE))
-    if env_val is not None:
-        return env_val
-    return SCENE
-
-
 def has_runtime_override() -> bool:
-    """判断当前是否已通过命令行或 configure() 显式指定了 workspace 或 scene。"""
-    with _LOCK:
-        return _RUNTIME_WORKSPACE is not None or _RUNTIME_SCENE is not None
-
-
-def get_scene_dir() -> Path:
-    """获取当前场景根目录：{workspace}/{scene}。"""
-    return get_workspace() / get_scene()
-
-
-def get_sqldb_dir() -> Path:
-    """获取当前场景 SQLite 数据库根目录：{workspace}/{scene}/sqldb。"""
-    return get_scene_dir() / "sqldb"
+    """判断当前是否已通过命令行或 configure() 显式指定了 workspace / runtime / scene。"""
+    return get_config().path_overridden
 
 
 def _resolve_db_path(env_key: str, *rel_parts: str) -> Path:
-    """按优先级解析单个数据库路径。
-
-    若入口显式指定了 workspace/scene，优先按新的 ``{workspace}/{scene}/sqldb/...`` 拼接；
-    否则若设置了对应单库环境变量则优先使用环境变量，再回退到默认拼接路径。
-    """
     if not has_runtime_override():
         env_db = _clean_text(os.environ.get(env_key))
         if env_db is not None:
@@ -145,7 +260,10 @@ def get_config_summary() -> dict[str, str]:
     dbs = get_all_db_paths()
     return {
         "workspace": str(get_workspace()),
+        "runtime": get_runtime(),
         "scene": get_scene(),
+        "host": get_host(),
+        "port": str(get_port()),
         "scene_dir": str(get_scene_dir()),
         "sqldb_dir": str(get_sqldb_dir()),
         "model_db": str(dbs["model"]),
@@ -156,75 +274,381 @@ def get_config_summary() -> dict[str, str]:
     }
 
 
-def register_config_listener(callback: Callable[[], None]) -> None:
-    """注册配置变更监听回调（如用于同步刷新模块内缓存的数据源实例）。"""
-    with _LOCK:
-        if callback not in _LISTENERS:
-            _LISTENERS.append(callback)
-
-
-def _notify_listeners() -> None:
-    with _LOCK:
-        callbacks = list(_LISTENERS)
-    for cb in callbacks:
-        cb()
-
-
-def configure(
-    workspace: str | Path | None = None,
-    scene: str | None = None,
-    *,
-    sync_env: bool = False,
-) -> dict[str, str]:
-    """设置运行时 workspace / scene 覆盖值。
-
-    未传入（为 ``None`` 或空白）的字段不覆盖默认回退行为，仍使用环境变量或 ``config.py`` 默认值。
-    若 ``sync_env=True``，则将显式指定值同步写入当前进程环境变量，以便子进程（如 Uvicorn reload）继承。
-    """
-    global _RUNTIME_WORKSPACE, _RUNTIME_SCENE
-    ws_clean = _clean_text(workspace)
-    sc_clean = _clean_text(scene)
-    with _LOCK:
-        if ws_clean is not None:
-            _RUNTIME_WORKSPACE = ws_clean
-        if sc_clean is not None:
-            _RUNTIME_SCENE = sc_clean
-    if sync_env:
-        if ws_clean is not None:
-            os.environ[ENV_WORKSPACE] = ws_clean
-        if sc_clean is not None:
-            os.environ[ENV_SCENE] = sc_clean
-    _notify_listeners()
-    return get_config_summary()
-
-
 def reset_runtime_config() -> dict[str, str]:
-    """清除运行时显式覆盖值，恢复默认回退规则（主要用于测试隔离）。"""
-    global _RUNTIME_WORKSPACE, _RUNTIME_SCENE
-    with _LOCK:
-        _RUNTIME_WORKSPACE = None
-        _RUNTIME_SCENE = None
-    _notify_listeners()
+    """向后兼容：清除运行时显式覆盖值并恢复默认配置。"""
+    reset_config()
     return get_config_summary()
 
 
 def add_workspace_scene_args(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
-    """为入口程序的 ArgumentParser 统一注册 --workspace 与 --scene 参数。"""
-    parser.add_argument(
-        "--workspace",
-        default=None,
-        help=f"工作区根目录路径（未指定时默认使用 config.py 中的 WORKSPACE={WORKSPACE}）",
-    )
-    parser.add_argument(
-        "--scene",
-        default=None,
-        help=f"场景名称（未指定时默认使用 config.py 中的 SCENE={SCENE}）",
-    )
-    return parser
+    """向后兼容：为入口程序的 ArgumentParser 注册 workspace / runtime / scene 参数。"""
+    return add_config_arguments(parser, include_server=False)
 
 
 def apply_cli_args(args: argparse.Namespace, *, sync_env: bool = True) -> dict[str, str]:
-    """将解析后的 CLI 参数（workspace / scene）应用到全局运行时配置。"""
-    ws = getattr(args, "workspace", None)
-    sc = getattr(args, "scene", None)
-    return configure(workspace=ws, scene=sc, sync_env=sync_env)
+    """向后兼容：将解析后的 CLI 参数应用到全局运行时配置并返回摘要字典。"""
+    configure(
+        workspace=getattr(args, "workspace", None),
+        runtime=getattr(args, "runtime", None),
+        scene=getattr(args, "scene", None),
+        host=getattr(args, "host", None),
+        port=getattr(args, "port", None),
+        sync_env=sync_env,
+    )
+    return get_config_summary()
+
+
+# ==================== 4. 公共运行时管理与统一 CLI 参数接口 ====================
+ConfigListener = Callable[..., None]
+
+_CONFIG_LOCK = threading.RLock()
+_LISTENERS: list[ConfigListener] = []
+
+
+def _read_env(*names: str) -> str | None:
+    for name in names:
+        if name in os.environ:
+            return os.environ[name]
+    return None
+
+
+def _default_ports_map() -> dict[str, int]:
+    merged: dict[str, int] = {}
+    for key, val in PORTS.items():
+        merged[_normalize_service_key(key)] = normalize_port(val, default=PORT)
+    if not merged:
+        merged["default"] = normalize_port(PORT, default=PORT)
+    return merged
+
+
+def resolve_config(
+    workspace: str | os.PathLike[str] | None = None,
+    runtime: str | os.PathLike[str] | None = None,
+    scene: str | os.PathLike[str] | None = None,
+    host: str | None = None,
+    port: int | str | None = None,
+    *,
+    service: str | None = None,
+    ports: Mapping[str, int | str] | None = None,
+    use_env: bool = True,
+    base_dir: Path | None = None,
+) -> RuntimeConfig:
+    """无副作用地解析生效配置：显式参数 > 环境变量 > 本模块默认常量。"""
+    prefix = ENV_PREFIX.strip().upper()
+    ws_override = workspace is not None and bool(os.fspath(workspace).strip())
+    rt_override = runtime is not None
+    sc_override = scene is not None
+    host_override = host is not None and bool(str(host).strip())
+    port_override = port is not None and (not isinstance(port, str) or bool(port.strip()))
+    ports_override = bool(ports)
+
+    if ws_override:
+        ws_raw: str | os.PathLike[str] = workspace  # type: ignore[assignment]
+    else:
+        env_ws = _read_env(f"{prefix}_WORKSPACE", f"{prefix}_WORKSPACE_ROOT") if (use_env and prefix) else None
+        ws_raw = env_ws.strip() if (env_ws is not None and env_ws.strip()) else WORKSPACE
+
+    if rt_override:
+        rt_raw = runtime
+    else:
+        env_rt = _read_env(f"{prefix}_RUNTIME", f"{prefix}_RUNTIME_NAME") if (use_env and prefix) else None
+        rt_raw = env_rt if env_rt is not None else RUNTIME
+
+    if sc_override:
+        sc_raw = scene
+    else:
+        env_sc = _read_env(f"{prefix}_SCENE", f"{prefix}_SCENE_NAME") if (use_env and prefix) else None
+        sc_raw = env_sc if env_sc is not None else SCENE
+
+    if host_override:
+        host_raw: str | None = host
+    else:
+        env_host = _read_env(f"{prefix}_HOST") if (use_env and prefix) else None
+        host_raw = env_host if (env_host is not None and env_host.strip()) else HOST
+
+    resolved_ports = _default_ports_map()
+    if use_env and prefix:
+        for svc_key, default_p in list(resolved_ports.items()):
+            env_svc_port = _read_env(f"{prefix}_{_service_env_token(svc_key)}_PORT")
+            if env_svc_port is not None and env_svc_port.strip():
+                resolved_ports[svc_key] = normalize_port(env_svc_port, default=default_p)
+    if ports:
+        for svc_key, val in ports.items():
+            norm_key = _normalize_service_key(svc_key)
+            resolved_ports[norm_key] = normalize_port(val, default=resolved_ports.get(norm_key, PORT))
+
+    svc_key = _normalize_service_key(service) if (service is not None and str(service).strip()) else None
+    if svc_key is not None:
+        default_svc_port = resolved_ports.get(svc_key, normalize_port(PORT, default=PORT))
+        if port_override:
+            active_port = normalize_port(port, default=default_svc_port)
+        elif use_env and prefix:
+            env_specific = _read_env(f"{prefix}_{_service_env_token(svc_key)}_PORT")
+            active_port = normalize_port(env_specific, default=default_svc_port) if (env_specific is not None and env_specific.strip()) else default_svc_port
+        else:
+            active_port = default_svc_port
+        resolved_ports[svc_key] = active_port
+    else:
+        if port_override:
+            active_port = normalize_port(port, default=PORT)
+        else:
+            env_port = _read_env(f"{prefix}_PORT") if (use_env and prefix) else None
+            active_port = normalize_port(env_port, default=PORT) if (env_port is not None and env_port.strip()) else normalize_port(PORT, default=PORT)
+        if port_override and not ports_override:
+            for k, v in PORTS.items():
+                if v == PORT:
+                    resolved_ports[_normalize_service_key(k)] = active_port
+                    break
+
+    path_overridden = ws_override or rt_override or sc_override
+    return RuntimeConfig(
+        workspace=_resolve_workspace_path(ws_raw, base_dir=base_dir),
+        runtime=normalize_subpath(rt_raw, field_name="runtime"),
+        scene=normalize_subpath(sc_raw, field_name="scene"),
+        host=normalize_host(host_raw, default=HOST),
+        port=active_port,
+        ports=tuple(resolved_ports.items()),
+        overridden=path_overridden or host_override or port_override or ports_override,
+        path_overridden=path_overridden,
+    )
+
+
+_ACTIVE_CONFIG: RuntimeConfig = resolve_config()
+
+
+def get_config() -> RuntimeConfig:
+    with _CONFIG_LOCK:
+        return _ACTIVE_CONFIG
+
+
+def get_workspace(override: str | os.PathLike[str] | None = None) -> Path:
+    if override is not None and os.fspath(override).strip():
+        return _resolve_workspace_path(override)
+    if not get_config().path_overridden:
+        return resolve_config().workspace
+    return get_config().workspace
+
+
+def get_runtime(override: str | os.PathLike[str] | None = None) -> str:
+    if override is not None:
+        return normalize_subpath(override, field_name="runtime")
+    if not get_config().path_overridden:
+        return resolve_config().runtime
+    return get_config().runtime
+
+
+def get_scene(override: str | os.PathLike[str] | None = None) -> str:
+    if override is not None:
+        return normalize_subpath(override, field_name="scene")
+    if not get_config().path_overridden:
+        return resolve_config().scene
+    return get_config().scene
+
+
+def get_host(override: str | None = None) -> str:
+    if override is not None and str(override).strip():
+        return normalize_host(override, default=HOST)
+    return get_config().host
+
+
+def get_port(service: str | None = None, *, override: int | str | None = None) -> int:
+    base_port = get_config().get_port(service)
+    if override is not None and (not isinstance(override, str) or override.strip()):
+        return normalize_port(override, default=base_port)
+    return base_port
+
+
+def get_ports() -> dict[str, int]:
+    return get_config().ports_dict
+
+
+def get_scene_dir(
+    workspace: str | os.PathLike[str] | None = None,
+    runtime: str | os.PathLike[str] | None = None,
+    scene: str | os.PathLike[str] | None = None,
+) -> Path:
+    if workspace is None and runtime is None and scene is None:
+        return resolve_config().scene_dir if not get_config().path_overridden else get_config().scene_dir
+    current = get_config()
+    return RuntimeConfig(
+        workspace=get_workspace(workspace) if workspace is not None else current.workspace,
+        runtime=get_runtime(runtime) if runtime is not None else current.runtime,
+        scene=get_scene(scene) if scene is not None else current.scene,
+        host=current.host,
+        port=current.port,
+        ports=current.ports,
+        overridden=True,
+        path_overridden=True,
+    ).scene_dir
+
+
+def get_sqldb_dir(
+    workspace: str | os.PathLike[str] | None = None,
+    runtime: str | os.PathLike[str] | None = None,
+    scene: str | os.PathLike[str] | None = None,
+) -> Path:
+    return get_scene_dir(workspace=workspace, runtime=runtime, scene=scene) / "sqldb"
+
+
+def register_config_listener(listener: ConfigListener) -> None:
+    """注册配置变更监听回调（兼容无参 ``cb()`` 与带配置参数 ``cb(cfg)`` 两种签名）。"""
+    with _CONFIG_LOCK:
+        if listener not in _LISTENERS:
+            _LISTENERS.append(listener)
+
+
+def _invoke_listener(cb: ConfigListener, cfg: RuntimeConfig) -> None:
+    try:
+        sig = inspect.signature(cb)
+        params = [
+            p for p in sig.parameters.values()
+            if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        ]
+        has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
+        if params or has_varargs:
+            cb(cfg)
+        else:
+            cb()
+    except (TypeError, ValueError):
+        cb()
+
+
+def configure(
+    workspace: str | os.PathLike[str] | None = None,
+    runtime: str | os.PathLike[str] | None = None,
+    scene: str | os.PathLike[str] | None = None,
+    host: str | None = None,
+    port: int | str | None = None,
+    *,
+    service: str | None = None,
+    ports: Mapping[str, int | str] | None = None,
+    sync_env: bool = False,
+    use_env: bool = True,
+) -> RuntimeConfig:
+    """更新当前进程生效配置；``sync_env=True`` 时同步写入环境变量供子进程继承。"""
+    global _ACTIVE_CONFIG
+    cfg = resolve_config(
+        workspace=workspace,
+        runtime=runtime,
+        scene=scene,
+        host=host,
+        port=port,
+        service=service,
+        ports=ports,
+        use_env=use_env,
+    )
+    with _CONFIG_LOCK:
+        _ACTIVE_CONFIG = cfg
+        listeners = tuple(_LISTENERS)
+    if sync_env:
+        if workspace is not None and _clean_text(workspace):
+            os.environ[ENV_WORKSPACE] = str(cfg.workspace)
+        if runtime is not None:
+            os.environ[ENV_RUNTIME] = cfg.runtime
+        if scene is not None:
+            os.environ[ENV_SCENE] = cfg.scene
+    for listener in listeners:
+        _invoke_listener(listener, cfg)
+    return cfg
+
+
+def reset_config(*, use_env: bool = True) -> RuntimeConfig:
+    return configure(workspace=None, runtime=None, scene=None, host=None, port=None, use_env=use_env)
+
+
+def add_config_arguments(
+    parser: argparse.ArgumentParser,
+    *,
+    service: str | None = None,
+    include_server: bool = True,
+) -> argparse.ArgumentParser:
+    parser.add_argument(
+        "--workspace", "--workspace-root", "--workspace-dir",
+        dest="workspace", default=None,
+        help=f"工作区根目录路径（未指定时默认使用 config.WORKSPACE: {WORKSPACE}）",
+    )
+    parser.add_argument(
+        "--runtime", "--runtime-name",
+        dest="runtime", default=None,
+        help=f"运行态目录名称，空串表示跳过（默认 config.RUNTIME: {RUNTIME!r}）",
+    )
+    parser.add_argument(
+        "--scene", "--scene-name", "--scenario",
+        dest="scene", default=None,
+        help=f"场景名称或子路径，空串表示跳过（默认 config.SCENE: {SCENE!r}）",
+    )
+    if include_server:
+        default_port = _default_ports_map().get(_normalize_service_key(service), PORT) if service else PORT
+        port_label = f"config.PORTS[{service!r}]: {default_port}" if service else f"config.PORT: {default_port}"
+        parser.add_argument("--host", dest="host", default=None, help=f"服务监听主机地址（默认 config.HOST: {HOST}）")
+        parser.add_argument("--port", dest="port", type=int, default=None, help=f"服务监听端口（默认 {port_label}）")
+    return parser
+
+
+def apply_cli_config(
+    args: argparse.Namespace,
+    *,
+    service: str | None = None,
+    sync_env: bool = True,
+) -> RuntimeConfig:
+    return configure(
+        workspace=getattr(args, "workspace", None),
+        runtime=getattr(args, "runtime", None),
+        scene=getattr(args, "scene", None),
+        host=getattr(args, "host", None),
+        port=getattr(args, "port", None),
+        service=service,
+        sync_env=sync_env,
+    )
+
+
+__all__ = [
+    "MODULE_NAME",
+    "ENV_PREFIX",
+    "PROJECT_ROOT",
+    "WORKSPACE",
+    "RUNTIME",
+    "SCENE",
+    "HOST",
+    "PORT",
+    "PORTS",
+    "ENV_WORKSPACE",
+    "ENV_RUNTIME",
+    "ENV_SCENE",
+    "ENV_MODEL_DB",
+    "ENV_RENEWGEN_DB",
+    "ENV_LOAD_DB",
+    "ENV_WEATHER_DB",
+    "ENV_SCHEDULE_DB",
+    "BaseRuntimeConfig",
+    "RuntimeConfig",
+    "normalize_subpath",
+    "normalize_host",
+    "normalize_port",
+    "resolve_config",
+    "get_config",
+    "get_workspace",
+    "get_runtime",
+    "get_scene",
+    "get_host",
+    "get_port",
+    "get_ports",
+    "get_scene_dir",
+    "get_sqldb_dir",
+    "has_runtime_override",
+    "get_model_db_path",
+    "get_renewgen_db_path",
+    "get_load_db_path",
+    "get_weather_db_path",
+    "get_schedule_db_path",
+    "get_all_db_paths",
+    "get_config_summary",
+    "configure",
+    "reset_config",
+    "reset_runtime_config",
+    "register_config_listener",
+    "add_config_arguments",
+    "add_workspace_scene_args",
+    "apply_cli_config",
+    "apply_cli_args",
+]
