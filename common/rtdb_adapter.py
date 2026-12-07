@@ -25,6 +25,7 @@ from pathlib import Path
 import re
 import sqlite3
 import threading
+import time
 from typing import Any, Mapping, Sequence
 
 import config as app_config
@@ -564,67 +565,109 @@ def rtdb_read_rows(
         conn.close()
 
 
+def _is_sqlite_busy_error(exc: BaseException) -> bool:
+    """判断异常是否为 SQLite 并发锁冲突（SQLITE_BUSY / database is locked）。"""
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    msg = str(exc).lower()
+    return ("locked" in msg) or ("busy" in msg)
+
+
+def _run_sqlite_write_with_retry(
+    fn,
+    *,
+    max_attempts: int = 6,
+    base_delay: float = 0.05,
+    max_delay: float = 0.5,
+):
+    """对 SQLite 写事务执行轻量指数退避重试，缓解跨进程瞬时 SQLITE_BUSY / locked。"""
+    delay = base_delay
+    for attempt in range(max(1, int(max_attempts))):
+        try:
+            return fn()
+        except sqlite3.OperationalError as exc:
+            if not _is_sqlite_busy_error(exc) or attempt + 1 >= max_attempts:
+                raise
+            time.sleep(min(delay, max_delay))
+            delay = min(delay * 2.0, max_delay)
+
+
 def rtdb_upsert_rows(
     db_path: str | Path,
     table: str,
     rows: Sequence[Mapping[str, Any]],
 ) -> int:
-    """向 RTDB 原生表或托管表按主键原子 Upsert 写入行数据。"""
+    """向 RTDB 原生表或托管表按主键原子 Upsert 写入行数据（显式 BEGIN IMMEDIATE + 锁冲突重试）。"""
     if not rows:
         return 0
     path = Path(db_path)
     if not path.is_file():
         raise FileNotFoundError(f"数据库不存在: {path}")
 
-    conn = sqlite3.connect(path, timeout=30, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA foreign_keys = ON")
-        phys, col_map, pks = _resolve_physical_table(conn, table)
-        logical_to_phys = {logical: physical for physical, logical in col_map}
-        is_managed = phys.startswith("rtdb_data_")
+    def _do_upsert() -> int:
+        # 使用 isolation_level=None 配合显式 BEGIN IMMEDIATE，避免 DEFERRED 读升写绕过 busy_timeout
+        conn = sqlite3.connect(path, timeout=30, check_same_thread=False, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA busy_timeout = 30000")
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                phys, col_map, pks = _resolve_physical_table(conn, table)
+                logical_to_phys = {logical: physical for physical, logical in col_map}
+                is_managed = phys.startswith("rtdb_data_")
 
-        written = 0
-        with conn:
-            for item in rows:
-                valid_cols = [k for k in item.keys() if k in logical_to_phys]
-                if not valid_cols:
-                    continue
-                if pks and not all(pk in valid_cols for pk in pks):
-                    raise ValueError(f"表 {table} 写入缺少主键字段: {pks}")
-                phys_cols = [_quote(logical_to_phys[k]) for k in valid_cols]
-                placeholders = ", ".join(["?"] * len(valid_cols))
-                values = [item[k] for k in valid_cols]
+                written = 0
+                for item in rows:
+                    valid_cols = [k for k in item.keys() if k in logical_to_phys]
+                    if not valid_cols:
+                        continue
+                    if pks and not all(pk in valid_cols for pk in pks):
+                        raise ValueError(f"表 {table} 写入缺少主键字段: {pks}")
+                    phys_cols = [_quote(logical_to_phys[k]) for k in valid_cols]
+                    placeholders = ", ".join(["?"] * len(valid_cols))
+                    values = [item[k] for k in valid_cols]
 
-                if is_managed and pks:
-                    pk_where = " AND ".join(f"{_quote(logical_to_phys[pk])}=?" for pk in pks)
-                    pk_vals = [item[pk] for pk in pks]
-                    exists = conn.execute(
-                        f"SELECT 1 FROM {_quote(phys)} WHERE {pk_where} LIMIT 1", pk_vals
-                    ).fetchone()
-                    if exists:
-                        non_pk = [k for k in valid_cols if k not in pks]
-                        if non_pk:
-                            set_expr = ", ".join(f"{_quote(logical_to_phys[k])}=?" for k in non_pk)
+                    if is_managed and pks:
+                        pk_where = " AND ".join(f"{_quote(logical_to_phys[pk])}=?" for pk in pks)
+                        pk_vals = [item[pk] for pk in pks]
+                        exists = conn.execute(
+                            f"SELECT 1 FROM {_quote(phys)} WHERE {pk_where} LIMIT 1", pk_vals
+                        ).fetchone()
+                        if exists:
+                            non_pk = [k for k in valid_cols if k not in pks]
+                            if non_pk:
+                                set_expr = ", ".join(f"{_quote(logical_to_phys[k])}=?" for k in non_pk)
+                                conn.execute(
+                                    f"UPDATE {_quote(phys)} SET {set_expr} WHERE {pk_where}",
+                                    [item[k] for k in non_pk] + pk_vals,
+                                )
+                        else:
                             conn.execute(
-                                f"UPDATE {_quote(phys)} SET {set_expr} WHERE {pk_where}",
-                                [item[k] for k in non_pk] + pk_vals,
+                                f"INSERT INTO {_quote(phys)} ({', '.join(phys_cols)}) VALUES ({placeholders})",
+                                values,
                             )
                     else:
                         conn.execute(
-                            f"INSERT INTO {_quote(phys)} ({', '.join(phys_cols)}) VALUES ({placeholders})",
+                            f"INSERT OR REPLACE INTO {_quote(phys)} ({', '.join(phys_cols)}) VALUES ({placeholders})",
                             values,
                         )
-                else:
-                    conn.execute(
-                        f"INSERT OR REPLACE INTO {_quote(phys)} ({', '.join(phys_cols)}) VALUES ({placeholders})",
-                        values,
-                    )
-                written += 1
-        invalidate_rtdb_cache(path)
-        return written
-    finally:
-        conn.close()
+                    written += 1
+                conn.execute("COMMIT")
+                return written
+            except Exception:
+                if conn.in_transaction:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                raise
+        finally:
+            conn.close()
+
+    written = _run_sqlite_write_with_retry(_do_upsert)
+    invalidate_rtdb_cache(path)
+    return written
 
 
 # ==================== 外部四库（renewgen / load / weather / devices）标准建表 DDL ====================
@@ -855,24 +898,28 @@ CREATE TABLE IF NOT EXISTS DCLoad (
 
 
 def _ensure_sqlite_schema(db_path: str | Path, ddl: str, db_name: str, db_label: str) -> None:
-    """若目标数据库文件或核心表不存在，则幂等创建标准表结构与 RTDB 元数据目录（绝不写入假数据行）。"""
+    """仅当外部数据库文件不存在或为空文件（0 字节）时按需初始化空表结构与 RTDB 元数据目录。
+    对于已存在且非空的外部库，作为只读解析器绝不以读写方式打开、绝不执行 DDL 或改写其元数据。
+    """
     path = Path(db_path)
     try:
+        if path.is_file() and path.stat().st_size > 0:
+            return
+    except OSError:
+        return
+    try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path, timeout=15, check_same_thread=False)
+        conn = sqlite3.connect(path, timeout=30, check_same_thread=False)
         conn.row_factory = sqlite3.Row
     except (OSError, sqlite3.Error):
         return
     try:
-        # 若该库已是 rtdb_managed（rtdb_data_* 托管分表），严禁破坏其原有存储格式
-        has_managed = False
-        if conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rtdb_schema_database'"
-        ).fetchone():
-            fmt_row = conn.execute("SELECT storage_format FROM rtdb_schema_database WHERE version=1").fetchone()
-            if fmt_row and str(fmt_row["storage_format"]) == "rtdb_managed":
-                has_managed = True
-        if has_managed:
+        conn.execute("PRAGMA busy_timeout = 30000")
+        # 双重检查：避免并发进程刚完成初始化后重复建表
+        has_any_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1"
+        ).fetchone()
+        if has_any_table is not None:
             return
         conn.executescript(ddl)
         sync_rtdb_native_catalog(conn, database_name=db_name, database_label=db_label)
@@ -993,7 +1040,7 @@ class ForecastDataSourceReader:
         self.ensure_schemas()
 
     def ensure_schemas(self) -> None:
-        """若三大预测数据库或核心预测表不存在，自动构造标准空表结构（不插入任何假数据）。"""
+        """仅在三大预测数据库文件不存在或为空文件时初始化标准空表结构；已存在非空外部库保持严格只读。"""
         ensure_renewgen_schema(self.renewgen_db)
         ensure_load_schema(self.load_db)
         ensure_weather_schema(self.weather_db)
@@ -1321,7 +1368,7 @@ class GridModelReader:
         self.ensure_schema()
 
     def ensure_schema(self) -> None:
-        """若电网模型库或核心设备表不存在，自动构造标准空表结构（不插入任何假设备）。"""
+        """仅在电网模型库文件不存在或为空文件时初始化标准空表结构；已存在非空外部库保持严格只读。"""
         ensure_model_schema(self.model_db)
 
     def _safe_rows(self, table: str) -> list[dict[str, Any]]:

@@ -363,3 +363,87 @@ def test_missing_dbs_auto_create_empty_schemas_without_fake_data(monkeypatch, tm
     portal_js = (Path(__file__).resolve().parents[1] / "web" / "portal" / "portal.js").read_text(encoding="utf-8")
     assert "50.00 Hz" not in portal_js
     assert "400V / 50Hz" not in portal_js
+
+
+def test_existing_non_empty_external_dbs_are_never_mutated_by_readers(tmp_path):
+    """验证已存在且非空的外部四库（devices/renewgen/load/weather）被只读解析器打开时，绝不执行 DDL 或改写元数据。"""
+    ren_db = tmp_path / "renewgen.db"
+    load_db = tmp_path / "load.db"
+    wth_db = tmp_path / "weather.db"
+    dev_db = tmp_path / "devices.db"
+
+    _seed_renewgen_native_db(ren_db)
+    _seed_load_rtdb_managed_db(load_db)
+    _seed_weather_native_db(wth_db)
+    # 构造最小非空外部 devices.db（刻意不含 rtdb_schema_* 与其余表）
+    conn_dev = sqlite3.connect(dev_db)
+    conn_dev.execute("CREATE TABLE custom_external_marker (id INTEGER PRIMARY KEY, note TEXT)")
+    conn_dev.execute("INSERT INTO custom_external_marker VALUES (1, 'readonly-external')")
+    conn_dev.commit()
+    conn_dev.close()
+
+    before_bytes = {p.name: p.read_bytes() for p in (ren_db, load_db, wth_db, dev_db)}
+
+    reader = ForecastDataSourceReader(renewgen_db=ren_db, load_db=load_db, weather_db=wth_db)
+    reader.ensure_schemas()
+    m_reader = GridModelReader(model_db=dev_db)
+    m_reader.ensure_schema()
+
+    # 正常只读查询仍然完全可用
+    w_ren, ren_meta = reader.load_renewgen("intraday", 16, 15)
+    assert ren_meta["available"] is True and w_ren is not None
+    u_wth, wth_meta = reader.load_weather("intraday", 16, 15)
+    assert wth_meta["available"] is True and u_wth is not None
+
+    # 四个外部库字节内容必须 100% 逐字节保持原样，绝无新增表或元数据改写
+    for p in (ren_db, load_db, wth_db, dev_db):
+        assert p.read_bytes() == before_bytes[p.name], f"只读解析器意外改写了已存在的外部库：{p.name}"
+
+
+def test_rtdb_upsert_rows_uses_begin_immediate_and_retries_on_busy(tmp_path):
+    """验证 rtdb_upsert_rows 在短时锁竞争与瞬时 SQLITE_BUSY 错误下可通过 BEGIN IMMEDIATE + 退避重试成功写入。"""
+    import threading
+    import time
+    from common import rtdb_adapter
+
+    # 1. 验证重试辅助函数在瞬时 locked 后自动成功，非锁错误立即透传
+    calls = [0]
+
+    def _flaky():
+        calls[0] += 1
+        if calls[0] < 3:
+            raise sqlite3.OperationalError("database is locked")
+        return 42
+
+    assert rtdb_adapter._run_sqlite_write_with_retry(_flaky, max_attempts=5, base_delay=0.005) == 42
+    assert calls[0] == 3
+
+    # 2. 验证真实短时写锁竞争下 rtdb_upsert_rows 成功提交
+    sched_db = tmp_path / "schedule.db"
+    store = ScheduleStore(sched_db)
+    store.save_case(default_case())
+
+    lock_ready = threading.Event()
+
+    def _hold_write_lock():
+        con = sqlite3.connect(sched_db, timeout=5)
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            lock_ready.set()
+            time.sleep(0.12)
+            con.rollback()
+        finally:
+            con.close()
+
+    t = threading.Thread(target=_hold_write_lock, daemon=True)
+    t.start()
+    assert lock_ready.wait(timeout=2.0)
+    written = rtdb_upsert_rows(
+        sched_db,
+        "station_meta",
+        [{"id": 1, "station_name": "并发重试验证", "fuel_price_per_liter": 15.8, "updated_at": "2026-12-07T00:00:00Z"}],
+    )
+    t.join(timeout=2.0)
+    assert written == 1
+    rows = rtdb_read_rows(sched_db, "station_meta", where={"id": 1})
+    assert rows[0]["station_name"] == "并发重试验证"
