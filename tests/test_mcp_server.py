@@ -73,10 +73,19 @@ def test_mcp_streamable_http_protocol_metadata_and_safety_annotations():
                 assert name.startswith("schedule_"), f"工具缺少模块前缀: {name}"
 
             # 2. 只读工具必须标注 readOnlyHint=True & destructiveHint=False
-            for ro_name in ("schedule_system_overview", "schedule_mode_list", "schedule_mode_compare", "schedule_rtdb_read"):
+            for ro_name in (
+                "schedule_system_overview",
+                "schedule_mode_list",
+                "schedule_mode_compare",
+                "schedule_rtdb_read",
+                "schedule_runtime_logs_list",
+                "schedule_runtime_logs_query",
+                "schedule_runtime_log_retention_get",
+            ):
                 ann = by_name[ro_name]["annotations"]
                 assert ann["readOnlyHint"] is True
                 assert ann["destructiveHint"] is False
+            assert by_name["schedule_runtime_log_retention_set"]["annotations"]["destructiveHint"] is True
 
             # 3. 高危写/控机类工具必须标注 destructiveHint=True、描述醒目提示且带 confirm 参数
             for hr_name in HIGH_RISK_TOOLS:
@@ -219,3 +228,90 @@ def test_mcp_tools_end_to_end_milp_and_high_risk_confirm_gate(tmp_path):
             assert rtdb_rows["count"] >= 1
     finally:
         routes.store = orig_store
+
+
+def test_mcp_runtime_log_tools_end_to_end(tmp_path):
+    """在隔离临时日志目录上验证 Schedule 按天运行日志 4 个 MCP 工具的完整闭环。"""
+    from datetime import date, timedelta
+    from common import runtime_log as rlog_mod
+
+    orig_logger = rlog_mod._GLOBAL_LOGGER
+    try:
+        log_dir = tmp_path / "schedule_logs"
+        logger = rlog_mod.configure_runtime_logger(log_dir, module="schedule", env_prefix="SCHEDULE")
+        today_str = date.today().isoformat()
+        old_day = (date.today() - timedelta(days=40)).strftime("%Y%m%d")
+        old_file = log_dir / f"schedule-runtime-{old_day}.log"
+        old_file.write_text("2025-01-01 00:00:00.000 [INFO] [sys] [old] expired schedule log\n", encoding="utf-8")
+
+        logger.log("INFO", "milp", "solve_ok", "weekly MILP solved")
+        logger.log("WARNING", "rtdb", "stale_data", "forecast stale warning")
+        logger.log("ERROR", "solver", "infeasible", "solver error keyword_sched")
+
+        with TestClient(app) as client:
+            listed = _call_tool(
+                client,
+                "/mcp",
+                "schedule_runtime_logs_list",
+                {"date": today_str, "filename": "schedule"},
+                req_id=101,
+            )
+            assert len(listed["files"]) == 1
+            today_fname = listed["files"][0]["name"]
+
+            queried = _call_tool(
+                client,
+                "/api/mcp",
+                "schedule_runtime_logs_query",
+                {"date": today_str, "filename": today_fname, "keyword": "keyword_sched", "level": "ERROR", "limit": 20},
+                req_id=102,
+            )
+            assert queried["matched_lines"] == 1
+            assert queried["items"][0]["level"] == "ERROR"
+
+            warn_res = _call_tool(
+                client,
+                "/mcp",
+                "schedule_runtime_logs_query",
+                {"level": "WARNING", "limit": 10},
+                req_id=103,
+            )
+            assert warn_res["matched_lines"] == 1
+            assert warn_res["items"][0]["level"] == "WARNING"
+
+            # 非法保留天数与路径穿越必须报错
+            bad_ret = _rpc(
+                client,
+                "/mcp",
+                "tools/call",
+                {"name": "schedule_runtime_log_retention_set", "arguments": {"retention_days": 0}},
+                req_id=104,
+            )
+            assert bad_ret.get("isError") is True
+            bad_file = _rpc(
+                client,
+                "/mcp",
+                "tools/call",
+                {"name": "schedule_runtime_logs_query", "arguments": {"filename": "../escape.log"}},
+                req_id=105,
+            )
+            assert bad_file.get("isError") is True
+
+            cfg = _call_tool(client, "/mcp", "schedule_runtime_log_retention_get", {}, req_id=106)
+            assert cfg["retention_days"] == 90
+
+            updated = _call_tool(
+                client,
+                "/mcp",
+                "schedule_runtime_log_retention_set",
+                {"retention_days": 10},
+                req_id=107,
+            )
+            assert updated["retention_days"] == 10
+            assert updated["removed_files"] == 1
+            assert not old_file.exists()
+
+            cfg2 = _call_tool(client, "/mcp", "schedule_runtime_log_retention_get", {}, req_id=108)
+            assert cfg2["retention_days"] == 10
+    finally:
+        rlog_mod._GLOBAL_LOGGER = orig_logger

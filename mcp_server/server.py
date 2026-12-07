@@ -24,6 +24,7 @@ from common.module_modes import (
     validate_algo_params,
 )
 from common.rtdb_adapter import inspect_rtdb_database, rtdb_read_rows
+from common.runtime_log import _parse_retention_days, get_runtime_logger
 from common.schemas import (
     CaseData,
     ControlEvent,
@@ -68,6 +69,33 @@ DbKeyLiteral = Literal["schedule", "model", "renewgen", "load", "weather"]
 SyncScopeLiteral = Literal["all", "assets", "security"]
 
 _T = TypeVar("_T")
+_ALLOWED_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR"}
+
+
+def _normalize_query_level(level: str | None) -> str:
+    """校验并规整运行日志级别过滤参数（支持 INFO / WARNING / ERROR 或留空）。"""
+    raw = str(level or "").strip().upper()
+    if raw in {"", "ALL"}:
+        return ""
+    if raw == "WARN":
+        return "WARNING"
+    if raw in {"CRITICAL", "FATAL"}:
+        return "ERROR"
+    if raw in _ALLOWED_LOG_LEVELS:
+        return raw
+    raise ValueError("level 仅支持 INFO / WARNING / ERROR（或留空表示全部）")
+
+
+def _split_filename_filter(filename: str | None) -> tuple[str, str]:
+    """区分精确 .log 文件名与模糊名称子串，并拦截路径穿越字符。"""
+    clean = str(filename or "").strip()
+    if not clean:
+        return "", ""
+    if "/" in clean or "\\" in clean or ".." in clean:
+        raise ValueError("无效的日志文件名")
+    if clean.lower().endswith(".log"):
+        return clean, ""
+    return "", clean
 # 读写分离专用线程池：64 路轻量 I/O 与 8 路重型 MILP 求解物理隔离，彻底杜绝同步工具阻塞主事件循环
 _MCP_IO_EXECUTOR = ThreadPoolExecutor(max_workers=64, thread_name_prefix="mcp-io-worker")
 _MCP_SOLVE_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="mcp-milp-worker")
@@ -659,6 +687,70 @@ def create_mcp_server() -> FastMCP:
         return await _run_io(_sync)
 
     @server.tool(
+        name="schedule_runtime_logs_list",
+        title="列出按天运行日志文件",
+        description="只读列出调度平台按天滚动存储的运行日志文件（.log）清单，支持按日期（YYYY-MM-DD）和文件名子串过滤。",
+        annotations=READ_ONLY_ANNOT,
+        meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
+    )
+    async def schedule_runtime_logs_list(
+        date: str = "",
+        filename: str = "",
+    ) -> dict[str, Any]:
+        def _sync() -> dict[str, Any]:
+            rlog = get_runtime_logger()
+            assert rlog is not None
+            return rlog.list_files(date_str=str(date or "").strip(), name_filter=str(filename or "").strip())
+
+        return await _run_io(_sync)
+
+    @server.tool(
+        name="schedule_runtime_logs_query",
+        title="查询按天运行日志内容",
+        description="只读查询指定日期或文件中的按天运行日志内容，支持关键字、日志级别（INFO/WARNING/ERROR）与返回条数上限过滤。",
+        annotations=READ_ONLY_ANNOT,
+        meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
+    )
+    async def schedule_runtime_logs_query(
+        date: str = "",
+        filename: str = "",
+        keyword: str = "",
+        level: str = "",
+        limit: int = 200,
+    ) -> dict[str, Any]:
+        def _sync() -> dict[str, Any]:
+            file_name_arg, name_filter_arg = _split_filename_filter(filename)
+            norm_level = _normalize_query_level(level)
+            max_n = max(1, min(5000, int(limit)))
+            rlog = get_runtime_logger()
+            assert rlog is not None
+            return rlog.read_logs(
+                file_name=file_name_arg,
+                date_str=str(date or "").strip(),
+                name_filter=name_filter_arg,
+                level=norm_level,
+                keyword=str(keyword or "").strip(),
+                limit=max_n,
+            )
+
+        return await _run_io(_sync)
+
+    @server.tool(
+        name="schedule_runtime_log_retention_get",
+        title="获取运行日志保留策略",
+        description="只读获取调度平台按天运行日志的当前保留天数、日志目录与默认保留天数。",
+        annotations=READ_ONLY_ANNOT,
+        meta={"module": "schedule", "risk_level": "read", "requires_confirm": False},
+    )
+    async def schedule_runtime_log_retention_get() -> dict[str, Any]:
+        def _sync() -> dict[str, Any]:
+            rlog = get_runtime_logger()
+            assert rlog is not None
+            return rlog.get_config()
+
+        return await _run_io(_sync)
+
+    @server.tool(
         name="schedule_rtdb_tables",
         title="列出 RTDB/SQLite 数据库表清单",
         description="只读检查指定数据库(schedule/model/renewgen/load/weather)内全部表名、行数与存储格式。",
@@ -973,6 +1065,34 @@ def create_mcp_server() -> FastMCP:
                 "name": updated.name,
                 "algo_params": updated.algo_params,
                 "forecast_summary": _forecast_brief(updated.input_forecast),
+            }
+
+        return await _run_io(_sync)
+
+    @server.tool(
+        name="schedule_runtime_log_retention_set",
+        title="[写配置] 设置运行日志保留天数并清理过期日志",
+        description="[写配置] 设置调度平台按天运行日志保留天数（1..3650）并立即扫描删除已过期的 .log 文件。",
+        annotations=ToolAnnotations(
+            readOnlyHint=False,
+            destructiveHint=True,
+            idempotentHint=True,
+            openWorldHint=False,
+        ),
+        meta={"module": "schedule", "risk_level": "write", "requires_confirm": False},
+    )
+    async def schedule_runtime_log_retention_set(retention_days: int) -> dict[str, Any]:
+        def _sync() -> dict[str, Any]:
+            days = _parse_retention_days(retention_days)
+            rlog = get_runtime_logger()
+            assert rlog is not None
+            cfg = rlog.set_retention_days(days)
+            cleanup = rlog.cleanup_expired(force=True)
+            return {
+                **cfg,
+                "cleanup": cleanup,
+                "removed_files": cleanup.get("removed_files", 0),
+                "freed_bytes": cleanup.get("freed_bytes", 0),
             }
 
         return await _run_io(_sync)
