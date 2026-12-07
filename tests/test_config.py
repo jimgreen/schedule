@@ -45,7 +45,7 @@ def _restore_config_after_test(monkeypatch):
 def test_defaults_come_from_config_module():
     """未传入参数或环境变量时，严格使用 config.py 中的 WORKSPACE / RUNTIME / SCENE / HOST / PORTS。"""
     expected_ws = Path(os.path.abspath(app_config.PROJECT_ROOT / app_config.WORKSPACE))
-    expected_root = expected_ws / app_config.RUNTIME / app_config.SCENE / "sqldb"
+    expected_root = expected_ws / app_config.SCENE / app_config.RUNTIME / "sqldb"
     assert app_config.get_workspace() == expected_ws
     assert app_config.get_runtime() == app_config.RUNTIME
     assert app_config.get_scene() == app_config.SCENE
@@ -79,8 +79,8 @@ def test_dynamic_getters_reflect_module_constants_and_env_without_configure(tmp_
     assert app_config.get_port("web") == 8100
     assert app_config.get_port("mcp") == 8101
     assert app_config.get_ports() == {"web": 8100, "mcp": 8101}
-    assert app_config.get_scene_dir() == dyn_ws / "simulation" / "taishan"
-    assert app_config.get_scene_dir(scene="kunlun") == dyn_ws / "simulation" / "kunlun"
+    assert app_config.get_scene_dir() == dyn_ws / "taishan" / "simulation"
+    assert app_config.get_scene_dir(scene="kunlun") == dyn_ws / "kunlun" / "simulation"
 
     # 环境变量实时生效（无需重新调用 configure）
     monkeypatch.setenv("SCHEDULE_HOST", "192.168.10.5")
@@ -103,7 +103,7 @@ def test_partial_override_falls_back_to_config_defaults(tmp_path, monkeypatch):
     assert app_config.get_runtime() == app_config.RUNTIME
     assert app_config.get_scene() == app_config.SCENE
     assert app_config.get_schedule_db_path() == (
-        custom_ws / app_config.RUNTIME / app_config.SCENE / "sqldb" / "schedule" / "schedule.db"
+        custom_ws / app_config.SCENE / app_config.RUNTIME / "sqldb" / "schedule" / "schedule.db"
     )
 
     app_config.reset_runtime_config()
@@ -111,12 +111,12 @@ def test_partial_override_falls_back_to_config_defaults(tmp_path, monkeypatch):
     assert app_config.get_workspace() == default_ws
     assert app_config.get_scene() == "changcheng"
     assert app_config.get_model_db_path() == (
-        default_ws / app_config.RUNTIME / "changcheng" / "sqldb" / "model" / "devices.db"
+        default_ws / "changcheng" / app_config.RUNTIME / "sqldb" / "model" / "devices.db"
     )
 
 
 def test_cli_override_takes_precedence_over_env_and_updates_datasources(tmp_path, monkeypatch):
-    """命令行显式指定的 workspace/runtime/scene 优先于环境变量与默认值，且实时刷新所有数据源。"""
+    """命令行显式指定的 workspace/scene/runtime 优先于环境变量与默认值，且实时刷新所有数据源。"""
     env_ws = tmp_path / "env_ws"
     cli_ws = tmp_path / "cli_ws"
     monkeypatch.setenv(app_config.ENV_WORKSPACE, str(env_ws))
@@ -127,7 +127,7 @@ def test_cli_override_takes_precedence_over_env_and_updates_datasources(tmp_path
     assert app_config.get_scene() == "env_scene"
 
     app_config.configure(workspace=cli_ws, runtime="simulation", scene="demo_site")
-    expected_sqldb = cli_ws / "simulation" / "demo_site" / "sqldb"
+    expected_sqldb = cli_ws / "demo_site" / "simulation" / "sqldb"
 
     assert app_config.get_workspace() == cli_ws
     assert app_config.get_runtime() == "simulation"

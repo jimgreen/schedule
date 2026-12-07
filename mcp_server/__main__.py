@@ -90,7 +90,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_arg_parser()
     args = parser.parse_args(raw_argv)
-    # 在延迟导入 server 与 api.routes 之前应用 workspace/runtime/scene/host/port 配置
+    # 在延迟导入 server 与 api.routes 之前应用 workspace/scene/runtime/host/port 配置
     app_config.apply_cli_config(args, service="mcp", sync_env=True)
     host, port = resolve_mcp_bind(args)
 

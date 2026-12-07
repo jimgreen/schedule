@@ -162,11 +162,11 @@ def _seed_weather_native_db(path: Path) -> None:
 
 
 def test_default_workspace_db_paths_match_qinling_spec():
-    assert str(DEFAULT_MODEL_DB).endswith(r"realtime\qinling\sqldb\model\devices.db")
-    assert str(DEFAULT_RENEWGEN_DB).endswith(r"realtime\qinling\sqldb\forecast\renewgen.db")
-    assert str(DEFAULT_LOAD_DB).endswith(r"realtime\qinling\sqldb\forecast\load.db")
-    assert str(DEFAULT_WEATHER_DB).endswith(r"realtime\qinling\sqldb\forecast\weather.db")
-    assert str(DEFAULT_SCHEDULE_DB).endswith(r"realtime\qinling\sqldb\schedule\schedule.db")
+    assert str(DEFAULT_MODEL_DB).endswith(r"qinling\realtime\sqldb\model\devices.db")
+    assert str(DEFAULT_RENEWGEN_DB).endswith(r"qinling\realtime\sqldb\forecast\renewgen.db")
+    assert str(DEFAULT_LOAD_DB).endswith(r"qinling\realtime\sqldb\forecast\load.db")
+    assert str(DEFAULT_WEATHER_DB).endswith(r"qinling\realtime\sqldb\forecast\weather.db")
+    assert str(DEFAULT_SCHEDULE_DB).endswith(r"qinling\realtime\sqldb\schedule\schedule.db")
 
 
 def test_real_devices_db_loads_qinling_grid_and_solves_milp():

@@ -1,8 +1,8 @@
 """调度平台根目录统一启动入口。
 
 用法示例：
-  python run.py                                                       # 使用 config.py 默认 WORKSPACE/RUNTIME/SCENE/HOST/PORT
-  python run.py --workspace D:\\codex\\workspace --runtime simulation --scene qinling
+  python run.py                                                       # 使用 config.py 默认 WORKSPACE/SCENE/RUNTIME/HOST/PORT
+  python run.py --workspace D:\\codex\\workspace --scene qinling --runtime simulation
   python run.py --scene test_station --host 0.0.0.0 --port 8000
 """
 
@@ -81,7 +81,7 @@ def resolve_server_bind(args: argparse.Namespace) -> tuple[str, int]:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """先解析并生效 workspace/runtime/scene/host/port 配置，再加载应用并启动 Uvicorn。"""
+    """先解析并生效 workspace/scene/runtime/host/port 配置，再加载应用并启动 Uvicorn。"""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_arg_parser()
     args = parser.parse_args(raw_argv)
