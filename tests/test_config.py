@@ -240,3 +240,57 @@ def test_all_entrypoints_accept_workspace_scene_host_port_and_port_zero(tmp_path
     assert capture_tutorial_shots.resolve_base_url() == "http://127.0.0.1:8300"
     assert capture_ai_manual_shots.resolve_base_url("http://10.1.2.3:8888/") == "http://10.1.2.3:8888"
     assert capture_tutorial_shots.resolve_base_url(host="10.1.2.3", port=8888) == "http://10.1.2.3:8888"
+
+
+def test_web_daemon_reload_guard_and_stdio_mcp_never_daemonize(monkeypatch):
+    """验证 schedule Web 入口后台脱离、--reload 防冲突处理，以及 stdio MCP 绝不转后台。"""
+    from unittest.mock import MagicMock
+    import run as root_run
+    from api import main as api_main
+    from mcp_server import __main__ as mcp_main
+    import uvicorn
+
+    # 1. run.py --daemon 正常触发 _maybe_daemonize 并提前返回
+    mock_run_daemon = MagicMock(return_value=(True, []))
+    mock_uv_run = MagicMock()
+    monkeypatch.setattr(root_run, "_maybe_daemonize", mock_run_daemon)
+    monkeypatch.setattr(uvicorn, "run", mock_uv_run)
+    root_run.main(["--daemon"])
+    mock_run_daemon.assert_called_once()
+    mock_uv_run.assert_not_called()
+
+    # 2. run.py --reload（无 --daemon）留在前台热重载，不自动转后台
+    mock_run_daemon.reset_mock()
+    monkeypatch.delenv("SCADA_DAEMON", raising=False)
+    root_run.main(["--reload"])
+    mock_run_daemon.assert_not_called()
+    mock_uv_run.assert_called_once()
+    assert mock_uv_run.call_args.kwargs.get("reload") is True
+
+    # 3. run.py --daemon --reload 传给 _maybe_daemonize 时自动剥离 --reload，防止后台冲突
+    mock_run_daemon.reset_mock()
+    mock_uv_run.reset_mock()
+    root_run.main(["--daemon", "--reload", "--port", "8123"])
+    mock_run_daemon.assert_called_once()
+    assert "--reload" not in list(mock_run_daemon.call_args.kwargs["argv"])
+    mock_uv_run.assert_not_called()
+
+    # 4. api/main.py --daemon 正常触发 _maybe_daemonize
+    mock_api_daemon = MagicMock(return_value=(True, []))
+    monkeypatch.setattr(api_main, "_maybe_daemonize", mock_api_daemon)
+    api_main.main(["--daemon"])
+    mock_api_daemon.assert_called_once()
+
+    # 5. mcp_server --transport stdio 严禁调用 _maybe_daemonize
+    import mcp_server.server as mcp_srv_mod
+    mock_mcp_daemon = MagicMock(return_value=(True, []))
+    mock_mcp_run = MagicMock()
+    monkeypatch.setattr(mcp_main, "_maybe_daemonize", mock_mcp_daemon)
+    monkeypatch.setattr(mcp_srv_mod.mcp, "run", mock_mcp_run)
+    mcp_main.main(["--transport", "stdio", "--daemon"])
+    mock_mcp_daemon.assert_not_called()
+    mock_mcp_run.assert_called_once_with(transport="stdio")
+
+    # 6. mcp_server --transport streamable-http 允许转后台
+    mcp_main.main(["--transport", "streamable-http", "--daemon"])
+    mock_mcp_daemon.assert_called_once()
