@@ -749,27 +749,81 @@ if (typeof globalThis.structuredClone !== 'function') {
         ctx.stroke();
       });
 
-      const lines = [config.labels ? config.labels[idx] : `#${idx}`];
-      series.forEach((s) => lines.push(`${s.label}: ${s.values[idx].toFixed(1)}`));
+      const title = String(config.labels ? config.labels[idx] : `#${idx}`);
+      const rows = series.map((s) => ({
+        label: String(s.label ?? ''),
+        val: `${Number(s.values[idx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`,
+        color: s.color,
+      }));
+      const truncateText = (text, maxW) => {
+        const str = String(text ?? '');
+        if (!str || maxW <= 0) return '';
+        if (ctx.measureText(str).width <= maxW) return str;
+        const ell = '…';
+        const ellW = ctx.measureText(ell).width;
+        if (ellW > maxW) return '';
+        let lo = 0;
+        let hi = str.length;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          if (ctx.measureText(str.slice(0, mid)).width + ellW <= maxW) lo = mid;
+          else hi = mid - 1;
+        }
+        return lo > 0 ? `${str.slice(0, lo)}${ell}` : ell;
+      };
+
+      ctx.save();
+      ctx.font = '600 11px "JetBrains Mono", Consolas, monospace';
+      const titleW = ctx.measureText(title).width + 16;
       ctx.font = '11px "JetBrains Mono", Consolas, monospace';
-      const boxW = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16;
-      const boxH = lines.length * 15 + 10;
-      const bx = hx + 10 + boxW > W - 6 ? Math.max(pad.l + 4, hx - boxW - 10) : hx + 10;
-      const by = pad.t + 4;
+      const measured = rows.map((r) => {
+        const labelW = ctx.measureText(r.label).width;
+        const valW = ctx.measureText(r.val).width;
+        // 左侧留白+色点共 19px，名称与数值间距 12px，右侧留白 8px
+        return { ...r, labelW, valW, rowW: 19 + labelW + 12 + valW + 8 };
+      });
+      const naturalW = Math.ceil(Math.max(titleW, ...measured.map((r) => r.rowW)));
+      const maxBoxW = Math.max(120, Math.floor(pw - 12));
+      const boxW = Math.min(maxBoxW, Math.max(124, naturalW));
+      const boxH = 22 + measured.length * 15;
+
+      // 水平翻转并严格钳位在绘图区安全边界内，纵向防底部越界
+      const rawBx = hx + 10 + boxW > pad.l + pw - 4 ? hx - boxW - 10 : hx + 10;
+      const minBx = pad.l + 4;
+      const maxBx = Math.max(minBx, pad.l + pw - boxW - 4);
+      const bx = Math.max(minBx, Math.min(maxBx, rawBx));
+      const minBy = pad.t + 4;
+      const maxBy = Math.max(minBy, pad.t + ph - boxH - 4);
+      const by = Math.max(minBy, Math.min(maxBy, pad.t + 4));
 
       ctx.fillStyle = pal.labelBg;
       ctx.strokeStyle = pal.labelBorder;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(bx, by, boxW, boxH, 6);
+      if (ctx.roundRect) ctx.roundRect(bx, by, boxW, boxH, 6); else ctx.rect(bx, by, boxW, boxH);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = pal.labelText;
+      ctx.font = '600 11px "JetBrains Mono", Consolas, monospace';
       ctx.textAlign = 'left';
-      lines.forEach((ln, li) => {
-        ctx.fillText(ln, bx + 8, by + 14 + li * 15);
+      ctx.fillText(truncateText(title, boxW - 16), bx + 8, by + 14);
+
+      ctx.font = '11px "JetBrains Mono", Consolas, monospace';
+      measured.forEach((r, ri) => {
+        const ry = by + 29 + ri * 15;
+        ctx.fillStyle = r.color;
+        ctx.fillRect(bx + 8, ry - 7, 7, 7);
+        // 优先完整绘制右侧数值，绝不截断
+        ctx.fillStyle = pal.labelText;
+        ctx.textAlign = 'right';
+        ctx.fillText(r.val, bx + boxW - 8, ry);
+        // 左侧名称仅超宽时省略
+        const availLabelW = boxW - 19 - 8 - r.valW - 10;
+        ctx.textAlign = 'left';
+        ctx.fillText(truncateText(r.label, availLabelW), bx + 19, ry);
       });
+      ctx.restore();
     }
 
     if (!canvas._hoverBound) {

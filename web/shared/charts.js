@@ -29,6 +29,44 @@
     return color;
   }
 
+  /**
+   * 按 Canvas 当前字体宽度裁剪文本，仅超宽时末尾附加省略号。
+   */
+  function truncateCanvasText(ctx, text, maxW) {
+    const str = String(text ?? '');
+    if (!str || maxW <= 0) return '';
+    if (ctx.measureText(str).width <= maxW) return str;
+    const ellipsis = '…';
+    const ellW = ctx.measureText(ellipsis).width;
+    if (ellW > maxW) return '';
+    let lo = 0;
+    let hi = str.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (ctx.measureText(str.slice(0, mid)).width + ellW <= maxW) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return lo > 0 ? `${str.slice(0, lo)}${ellipsis}` : ellipsis;
+  }
+
+  /**
+   * 计算悬浮提示框位置：自动左右翻转并严格钳位在绘图区安全边界内（含纵向防越界）。
+   */
+  function clampTooltipPos(hx, boxW, boxH, pad, pw, ph, preferY, gap = 10) {
+    const rawX = hx + gap + boxW > pad.l + pw - 4 ? hx - boxW - gap : hx + gap;
+    const minX = pad.l + 4;
+    const maxX = Math.max(minX, pad.l + pw - boxW - 4);
+    const bx = Math.max(minX, Math.min(maxX, rawX));
+
+    const minY = pad.t + 4;
+    const maxY = Math.max(minY, pad.t + ph - boxH - 4);
+    const by = Math.max(minY, Math.min(maxY, preferY));
+    return { bx, by };
+  }
+
   function rowsMetrics(rows, intervalMinutes = 60) {
     const dtH = intervalMinutes > 0 ? intervalMinutes / 60 : 1;
     const labels = [], wind = [], pv = [], renewable = [], curtail = [], fc = [], ely = [], diesel = [], batNet = [];
@@ -272,19 +310,56 @@
         ctx.beginPath(); ctx.arc(hx, hy, 2.9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       });
 
-      const lines = [cfg.labels ? cfg.labels[idx] : `T${idx}`];
-      series.forEach((s) => lines.push(`${s.label}: ${s.values[idx].toFixed(1)}`));
+      const title = String(cfg.labels ? cfg.labels[idx] : `T${idx}`);
+      const rows = series.map((s) => ({
+        label: String(s.label ?? ''),
+        val: `${Number(s.values[idx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`,
+        color: s.color,
+      }));
+      ctx.save();
+      ctx.font = '600 11px "JetBrains Mono", Consolas, monospace';
+      const titleW = ctx.measureText(title).width + 16;
       ctx.font = '11px "JetBrains Mono", Consolas, monospace';
-      const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 14;
-      const bh = lines.length * 14 + 8;
-      const bx = hx + 10 + bw > W - 6 ? Math.max(pad.l + 4, hx - bw - 10) : hx + 10;
-      const by = pad.t + 4;
+      const measured = rows.map((r) => {
+        const labelW = ctx.measureText(r.label).width;
+        const valW = ctx.measureText(r.val).width;
+        // 左侧留白+色点共 19px，名称与数值间距 12px，右侧留白 8px
+        return { ...r, labelW, valW, rowW: 19 + labelW + 12 + valW + 8 };
+      });
+      const naturalW = Math.ceil(Math.max(titleW, ...measured.map((r) => r.rowW)));
+      const maxBoxW = Math.max(120, Math.floor(pw - 12));
+      const bw = Math.min(maxBoxW, Math.max(124, naturalW));
+      const bh = 22 + measured.length * 15;
+      const { bx, by } = clampTooltipPos(hx, bw, bh, pad, pw, ph, pad.t + 4, 10);
+
       ctx.fillStyle = P.labelBg;
       ctx.strokeStyle = P.labelBorder;
-      ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = P.text;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 5); else ctx.rect(bx, by, bw, bh);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = P.labelText || P.text;
+      ctx.font = '600 11px "JetBrains Mono", Consolas, monospace';
       ctx.textAlign = 'left';
-      lines.forEach((ln, li) => ctx.fillText(ln, bx + 7, by + 13 + li * 14));
+      ctx.fillText(truncateCanvasText(ctx, title, bw - 16), bx + 8, by + 14);
+
+      ctx.font = '11px "JetBrains Mono", Consolas, monospace';
+      measured.forEach((r, ri) => {
+        const ry = by + 29 + ri * 15;
+        ctx.fillStyle = r.color;
+        ctx.fillRect(bx + 8, ry - 7, 7, 7);
+        // 优先完整绘制右侧数值，绝不截断
+        ctx.fillStyle = P.labelText || P.text;
+        ctx.textAlign = 'right';
+        ctx.fillText(r.val, bx + bw - 8, ry);
+        // 仅在左侧名称超出剩余可用宽度时省略
+        const availLabelW = bw - 19 - 8 - r.valW - 10;
+        ctx.textAlign = 'left';
+        ctx.fillText(truncateCanvasText(ctx, r.label, availLabelW), bx + 19, ry);
+      });
+      ctx.restore();
     }
 
     if (!canvas._bound) {
@@ -623,18 +698,35 @@
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
 
-      const lbl = cfg.labels ? cfg.labels[idx] : `T${idx}`;
-      const txt = `${lbl} · ${active.label}: ${active.values[idx].toFixed(1)} ${cfg.unit || 'kW'}`;
+      const lbl = String(cfg.labels ? cfg.labels[idx] : `T${idx}`);
+      const leftTxt = `${lbl} · ${String(active.label ?? '')}`;
+      const valTxt = `${Number(active.values[idx]).toFixed(1)} ${cfg.unit || 'kW'}`;
+      ctx.save();
       ctx.font = '11px "JetBrains Mono", Consolas, monospace';
-      const bw = ctx.measureText(txt).width + 16;
-      const bx = hx + 10 + bw > W - 6 ? Math.max(pad.l + 4, hx - bw - 10) : hx + 10;
-      const by = Math.max(pad.t + 4, Math.min(pad.t + ph - 26, hy - 12));
+      const leftW = ctx.measureText(leftTxt).width;
+      const valW = ctx.measureText(valTxt).width;
+      const naturalW = Math.ceil(8 + leftW + 12 + valW + 8);
+      const maxBoxW = Math.max(120, Math.floor(pw - 12));
+      const bw = Math.min(maxBoxW, Math.max(120, naturalW));
+      const bh = 22;
+      const { bx, by } = clampTooltipPos(hx, bw, bh, pad, pw, ph, hy - 12, 10);
+
       ctx.fillStyle = P.labelBg;
       ctx.strokeStyle = P.labelBorder;
-      ctx.beginPath(); ctx.roundRect(bx, by, bw, 22, 5); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = P.text;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 5); else ctx.rect(bx, by, bw, bh);
+      ctx.fill();
+      ctx.stroke();
+
+      // 优先完整右对齐绘制数值，超宽时仅省略左侧名称部分
+      ctx.fillStyle = P.labelText || P.text;
+      ctx.textAlign = 'right';
+      ctx.fillText(valTxt, bx + bw - 8, by + 14.5);
+      const availLeftW = bw - 8 - 8 - valW - 10;
       ctx.textAlign = 'left';
-      ctx.fillText(txt, bx + 8, by + 14.5);
+      ctx.fillText(truncateCanvasText(ctx, leftTxt, availLeftW), bx + 8, by + 14.5);
+      ctx.restore();
     }
 
     // 绑定连续拖拽绘制事件（幂等）
@@ -983,14 +1075,27 @@
       });
 
       if (typeof cfg.hoverIdx === 'number') {
+        const title = String(cfg.labels?.[activeIdx] ?? `T${activeIdx}`);
         const rows = [
-          ...visLeft.map((s) => ({ label: s.label, val: `${Number(s.values[activeIdx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`, color: s.color })),
-          ...visRight.map((s) => ({ label: s.label, val: `${Number(s.values[activeIdx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`, color: s.color })),
+          ...visLeft.map((s) => ({ label: String(s.label ?? ''), val: `${Number(s.values[activeIdx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`, color: s.color })),
+          ...visRight.map((s) => ({ label: String(s.label ?? ''), val: `${Number(s.values[activeIdx]).toFixed(1)}${s.unit ? ' ' + s.unit : ''}`, color: s.color })),
         ];
-        const boxW = 166;
-        const boxH = 22 + rows.length * 15;
-        const bx = hx + 10 + boxW > W - pad.r ? Math.max(pad.l + 4, hx - boxW - 10) : hx + 10;
-        const by = pad.t + 6;
+        ctx.save();
+        ctx.font = '600 11px "JetBrains Mono", Consolas, monospace';
+        const titleW = ctx.measureText(title).width + 16;
+        ctx.font = '11px "JetBrains Mono", Consolas, monospace';
+        const measured = rows.map((r) => {
+          const labelW = ctx.measureText(r.label).width;
+          const valW = ctx.measureText(r.val).width;
+          // 色点及左距占 19px，名称与数值安全间距 12px，右距 8px
+          return { ...r, labelW, valW, rowW: 19 + labelW + 12 + valW + 8 };
+        });
+        const naturalW = Math.ceil(Math.max(titleW, ...measured.map((r) => r.rowW)));
+        const maxBoxW = Math.max(130, Math.floor(pw - 12));
+        const boxW = Math.min(maxBoxW, Math.max(140, naturalW));
+        const boxH = 22 + measured.length * 15;
+        const { bx, by } = clampTooltipPos(hx, boxW, boxH, pad, pw, ph, pad.t + 6, 10);
+
         ctx.fillStyle = P.labelBg;
         ctx.strokeStyle = P.labelBorder;
         ctx.lineWidth = 1;
@@ -998,21 +1103,27 @@
         ctx.roundRect ? ctx.roundRect(bx, by, boxW, boxH, 6) : ctx.rect(bx, by, boxW, boxH);
         ctx.fill();
         ctx.stroke();
+
         ctx.fillStyle = P.labelText;
         ctx.font = '600 11px "JetBrains Mono", Consolas, monospace';
         ctx.textAlign = 'left';
-        ctx.fillText(cfg.labels?.[activeIdx] ?? `T${activeIdx}`, bx + 8, by + 14);
+        ctx.fillText(truncateCanvasText(ctx, title, boxW - 16), bx + 8, by + 14);
+
         ctx.font = '11px "JetBrains Mono", Consolas, monospace';
-        rows.forEach((r, ri) => {
+        measured.forEach((r, ri) => {
           const ry = by + 29 + ri * 15;
           ctx.fillStyle = r.color;
           ctx.fillRect(bx + 8, ry - 7, 7, 7);
+          // 右对齐数值始终 100% 完整绘制
           ctx.fillStyle = P.labelText;
-          ctx.textAlign = 'left';
-          ctx.fillText(r.label, bx + 19, ry);
           ctx.textAlign = 'right';
           ctx.fillText(r.val, bx + boxW - 8, ry);
+          // 左侧名称仅超宽时省略
+          const availLabelW = boxW - 19 - 8 - r.valW - 10;
+          ctx.textAlign = 'left';
+          ctx.fillText(truncateCanvasText(ctx, r.label, availLabelW), bx + 19, ry);
         });
+        ctx.restore();
       }
     }
 
