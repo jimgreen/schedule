@@ -124,15 +124,38 @@ class HourlyPlanner(PlanRunner):
                     override["wind_kw"].append(round(max(0.0, base_fc["wind_kw"][k] * (1.0 + wind_perturbation_pct * decay)), 4))
                     override["pv_kw"].append(round(max(0.0, base_fc["pv_kw"][k] * (1.0 + pv_perturbation_pct * decay)), 4))
 
+            def _step_warn_cb(level: str, event: str, message: str) -> None:
+                lv = str(level or "INFO").upper()
+                if lv in {"WARN", "WARNING", "ERROR"}:
+                    if progress_callback is not None:
+                        try:
+                            progress_callback(lv, event, f"[step {current_step}] {message}")
+                        except Exception:
+                            pass
+                    from common.runtime_log import get_runtime_logger
+                    rlog = get_runtime_logger()
+                    if rlog is not None:
+                        rlog.log_throttled(f"schedule:rolling:{event}", lv, "intraday", event, f"滚动步 {current_step}: {message}", cooldown_sec=30.0)
+
             step_res = self.run_step(
                 daily_plan=daily_plan,
                 start_step=current_step,
                 runtime_state=state,
                 forecast_override=override,
                 executed_before=prior_daily_rows + executed_rows,
+                progress_callback=_step_warn_cb,
             )
             step_plan_ids.append(step_res.plan_id)
             if not step_res.executed_dispatch:
+                from common.runtime_log import get_runtime_logger
+                rlog = get_runtime_logger()
+                if rlog is not None:
+                    rlog.log("ERROR", "intraday", "rolling_aborted", f"日内滚动仿真在第 {current_step} 步无可行解，已提前中止（status={step_res.status}）")
+                if progress_callback is not None:
+                    try:
+                        progress_callback("ERROR", "rolling_aborted", f"第 {current_step} 步求解无可行解（status={step_res.status}），滚动仿真中止")
+                    except Exception:
+                        pass
                 break
 
             exec_row = dict(step_res.executed_dispatch[0])

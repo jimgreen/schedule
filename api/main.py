@@ -142,6 +142,21 @@ def software_manual_download_pdf():
     )
 
 
+@app.get("/runtime-logs", include_in_schema=False)
+def runtime_logs_viewer():
+    """按天运行日志文件 (.log) 高密度人机界面。"""
+    from fastapi.responses import HTMLResponse
+    from common.runtime_log import render_runtime_log_viewer_html
+
+    return HTMLResponse(
+        render_runtime_log_viewer_html(
+            module_title="Schedule 运行日志文件 (.log)",
+            api_prefix="/api/runtime-logs",
+            back_url="/",
+        )
+    )
+
+
 @app.get("/{module}/{subpage}", include_in_schema=False)
 def module_subpage(module: str, subpage: str):
     """周前 / 日前 / 日内 3 模块 × 4 子目录独立子页面（input/run/output/logs；security 自动跳转至 run）。"""

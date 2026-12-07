@@ -9,10 +9,11 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 import config as app_config
+from common.runtime_log import get_runtime_logger
 from common.coordination import initial_runtime_state
 from common.module_modes import (
     compare_module_modes,
@@ -293,11 +294,19 @@ def _run_plan(kind: str, request: PlanRequest):
     settings = _build_solver_settings(request)
     ctrl = store.control_state()
 
+    def _make_progress_cb(mod_type: str):
+        rlog = get_runtime_logger()
+        def _cb(level: str, event: str, message: str) -> None:
+            lv = str(level or "INFO").upper()
+            if lv in {"WARN", "WARNING", "ERROR"} and rlog is not None:
+                rlog.log(lv, mod_type, event, message)
+        return _cb
+
     try:
         if normalized == "weekly":
             planner = WeeklyPlanner(case, solver_name=request.solver, solver_settings=settings)
             rt = request.runtime_state or (ensure_runtime_state(case) if request.use_runtime_state else None)
-            result = planner.run(runtime_state=rt, forecast_override=request.forecast_override)
+            result = planner.run(runtime_state=rt, forecast_override=request.forecast_override, progress_callback=_make_progress_cb("weekly"))
             ctrl.active_weekly_plan_id = result.plan_id
         elif normalized == "daily":
             parent_id = request.parent_plan_id or ctrl.active_weekly_plan_id
@@ -309,6 +318,7 @@ def _run_plan(kind: str, request: PlanRequest):
                 day_index=request.day_index,
                 runtime_state=rt,
                 forecast_override=request.forecast_override,
+                progress_callback=_make_progress_cb("daily"),
             )
             ctrl.active_daily_plan_id = result.plan_id
         else:
@@ -322,13 +332,25 @@ def _run_plan(kind: str, request: PlanRequest):
                 start_step=start_step,
                 runtime_state=rt,
                 forecast_override=request.forecast_override,
+                progress_callback=_make_progress_cb("intraday"),
             )
             if result.terminal_state is not None and request.use_runtime_state:
                 store.save_runtime_state(result.terminal_state)
     except SolverUnavailable as exc:
+        rlog = get_runtime_logger()
+        if rlog is not None:
+            rlog.log("ERROR", normalized, "solver_unavailable", f"{normalized} 求解器不可用", exc=exc)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
+        rlog = get_runtime_logger()
+        if rlog is not None:
+            rlog.log("ERROR", normalized, "solve_failed", f"{normalized} MILP 求解失败", exc=exc)
         raise HTTPException(status_code=422, detail=f"MILP 求解失败: {exc}") from exc
+
+    if result.status != "solved":
+        rlog = get_runtime_logger()
+        if rlog is not None:
+            rlog.log("WARNING", normalized, "plan_not_solved", f"{normalized} 调度求解未得到可行解 status={result.status} plan_id={result.plan_id}")
 
     store.save_plan(result)
     store.update_control(ctrl)
@@ -366,8 +388,14 @@ def simulate_intraday_rolling(request: RollingSimRequest):
             demand_perturbation_pct=request.demand_perturbation_pct,
         )
     except SolverUnavailable as exc:
+        rlog = get_runtime_logger()
+        if rlog is not None:
+            rlog.log("ERROR", "intraday", "rolling_solver_unavailable", "日内滚动仿真求解器不可用", exc=exc)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
+        rlog = get_runtime_logger()
+        if rlog is not None:
+            rlog.log("ERROR", "intraday", "rolling_sim_failed", "日内滚动闭环仿真失败", exc=exc)
         raise HTTPException(status_code=422, detail=f"日内滚动闭环仿真失败: {exc}") from exc
 
     store.save_runtime_state(sim.final_state)
@@ -400,8 +428,14 @@ def solve_cascade(request: PlanRequest):
         )
         store.save_plan(h_plan)
     except SolverUnavailable as exc:
+        rlog = get_runtime_logger()
+        if rlog is not None:
+            rlog.log("ERROR", "cascade", "cascade_solver_unavailable", "三层联动求解器不可用", exc=exc)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
+        rlog = get_runtime_logger()
+        if rlog is not None:
+            rlog.log("ERROR", "cascade", "cascade_solve_failed", "三层联动 MILP 求解失败", exc=exc)
         raise HTTPException(status_code=422, detail=f"三层联动 MILP 求解失败: {exc}") from exc
 
     ctrl = store.control_state()
@@ -1053,6 +1087,9 @@ def run_module_mode_async(module: str, mode_id: str) -> dict:
                     }
                 )
         except Exception as exc:
+            rlog = get_runtime_logger()
+            if rlog is not None:
+                rlog.log("ERROR", str(mod), "async_job_failed", f"异步求解任务失败 job_id={job_id} mode={mode_id}", exc=exc)
             with _async_jobs_lock:
                 _async_jobs[job_id].update(
                     {
@@ -1389,3 +1426,73 @@ def upsert_rtdb_table(table: str, req: RtdbUpsertRequest) -> dict:
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"db": key, "table": table, "written": written}
+
+
+@router.get("/runtime-logs/files")
+def list_runtime_log_files(date: str = "", name: str = "") -> dict:
+    """按日期/名称列出按天存储的运行 .log 日志文件。"""
+    return get_runtime_logger().list_files(date_str=date, name_filter=name)
+
+
+@router.get("/runtime-logs/read")
+def read_runtime_log_file(
+    file: str = "",
+    date: str = "",
+    name: str = "",
+    level: str = "",
+    type: str = "",
+    keyword: str = "",
+    limit: int = 500,
+    order: str = "desc",
+) -> dict:
+    """读取并按类型/级别/关键字过滤 .log 文件内容。"""
+    try:
+        return get_runtime_logger().read_logs(
+            file_name=file,
+            date_str=date,
+            name_filter=name,
+            level=level,
+            log_type=type,
+            keyword=keyword,
+            limit=limit,
+            order=order,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/runtime-logs/download")
+def download_runtime_log_file(file: str = ""):
+    """下载指定运行 .log 文件。"""
+    try:
+        fpath = get_runtime_logger().resolve_file_path(file)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(fpath, media_type="text/plain; charset=utf-8", filename=fpath.name)
+
+
+@router.get("/runtime-logs/config")
+def get_runtime_log_config() -> dict:
+    """读取运行日志保留天数配置（默认 90 天）。"""
+    return get_runtime_logger().get_config()
+
+
+@router.put("/runtime-logs/config")
+def update_runtime_log_config(payload: dict[str, Any]) -> dict:
+    """更新运行日志保留天数（1..3650 天）。"""
+    if "retention_days" not in payload:
+        raise HTTPException(status_code=400, detail="缺少 retention_days 参数")
+    try:
+        return get_runtime_logger().set_retention_days(payload["retention_days"])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/runtime-logs/cleanup")
+def cleanup_runtime_log_files() -> dict:
+    """按当前保留天数立即清理过期 .log 文件。"""
+    return get_runtime_logger().cleanup_expired(force=True)

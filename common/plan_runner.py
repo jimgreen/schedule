@@ -505,6 +505,13 @@ class PlanRunner:
                     model = model_ref
                     report = report_ref
                     solved = True
+                else:
+                    msg_ref = f"[4/6] 电池防环流互斥重算失败（termination={report_ref.termination}），已沿用原解"
+                    _emit("WARN", "battery_excl_refine_failed", msg_ref)
+                    from common.runtime_log import get_runtime_logger
+                    rlog = get_runtime_logger()
+                    if rlog is not None:
+                        rlog.log("WARNING", "optimizer", "battery_excl_refine_failed", msg_ref)
 
         obj_txt = f"{report.objective:.2f}" if report.objective is not None else "—"
         if not solved and report.termination.lower() == "maxtimelimit":
@@ -530,11 +537,20 @@ class PlanRunner:
         )
         metrics = compute_energy_metrics(self.case, dispatch, self.horizon.step_hours, fuel_summary)
         security_report = verify_plan_security(self.case, dispatch, interval_minutes=self.horizon.interval_minutes)
-        _emit(
-            "INFO" if security_report.passed else "WARN",
-            "security_checked",
-            f"[5/6] 后验安全校核: {'PASS' if security_report.passed else 'ALERT'} | 最大功率偏差 {security_report.max_power_imbalance_kw:.3f} kW | 最小备用余量 {security_report.min_reserve_slack_kw:.1f} kW",
+        viol_preview = ""
+        if not security_report.passed and getattr(security_report, "violations", None):
+            viol_preview = " | 越限项: " + " ; ".join(str(v) for v in security_report.violations[:4])
+        sec_msg = (
+            f"[5/6] 后验安全校核: {'PASS' if security_report.passed else 'ALERT'} "
+            f"| 最大功率偏差 {security_report.max_power_imbalance_kw:.3f} kW "
+            f"| 最小备用余量 {security_report.min_reserve_slack_kw:.1f} kW{viol_preview}"
         )
+        _emit("INFO" if security_report.passed else "WARN", "security_checked", sec_msg)
+        if not security_report.passed:
+            from common.runtime_log import get_runtime_logger
+            rlog = get_runtime_logger()
+            if rlog is not None:
+                rlog.log("WARNING", "security", "security_alert", sec_msg)
 
         terminal_state: RuntimeState | None = None
         ref_slice = executed if executed else dispatch

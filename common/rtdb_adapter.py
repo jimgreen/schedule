@@ -1327,7 +1327,11 @@ class GridModelReader:
     def _safe_rows(self, table: str) -> list[dict[str, Any]]:
         try:
             return rtdb_read_rows(self.model_db, table, limit=1000)
-        except (FileNotFoundError, KeyError, ValueError, sqlite3.Error):
+        except (FileNotFoundError, KeyError, ValueError, sqlite3.Error) as exc:
+            from .runtime_log import get_runtime_logger
+            rlog = get_runtime_logger()
+            if rlog is not None:
+                rlog.log_throttled(f"rtdb_safe_rows:{self.model_db.name}:{table}", "WARNING", "rtdb", "device_table_read_failed", f"读取模型库设备表 {table} 失败，已降级为空", cooldown_sec=60.0, exc=exc)
             return []
 
     def load_case_from_devices_db(
